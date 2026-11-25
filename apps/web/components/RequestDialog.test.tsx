@@ -1,6 +1,6 @@
 import type { ComponentProps, PropsWithChildren } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RequestDialog } from './RequestDialog';
 import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
@@ -26,7 +26,7 @@ vi.mock('@/lib/logger/client', () => ({
 // not the chrome.
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DialogContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  DialogContent: ({ children, ...props }: ComponentProps<'div'>) => <div {...props}>{children}</div>,
   DialogHeader: ({ children }: PropsWithChildren) => <div>{children}</div>,
   DialogFooter: ({ children }: PropsWithChildren) => <div>{children}</div>,
   DialogTitle: ({ children }: PropsWithChildren) => <h2>{children}</h2>,
@@ -310,6 +310,20 @@ describe('RequestDialog: attachments', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(screen.queryAllByTestId('attach-thumb')).toHaveLength(0);
+  });
+
+  it('adds dropped files and pasted images, while leaving pasted text alone', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    render(<RequestDialog open onOpenChange={() => {}} />);
+    const dialog = screen.getByLabelText('Send a request');
+    const image = fakeFile('drop.png', 'image/png');
+    fireEvent.drop(dialog, { dataTransfer: { files: [image] } });
+    expect(await screen.findByTitle('drop.png, 1 KB')).toBeInTheDocument();
+    fireEvent.paste(screen.getByPlaceholderText('Short name, e.g. Sleep timer'), { clipboardData: { files: [fakeFile('paste.png', 'image/png')], getData: () => 'hello' } });
+    expect(await screen.findByTitle('paste.png, 1 KB')).toBeInTheDocument();
+    fireEvent.paste(screen.getByPlaceholderText('Short name, e.g. Sleep timer'), { clipboardData: { files: [], getData: () => 'hello' } });
+    expect(screen.getAllByTestId('attach-thumb')).toHaveLength(2);
   });
 });
 
