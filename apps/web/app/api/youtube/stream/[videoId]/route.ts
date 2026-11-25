@@ -40,6 +40,7 @@ import { newFetchLimitResponse, signedInMember, signInToFetchResponse } from '@/
 import { tooLargeResponse } from '@/lib/mediaLimits';
 import { streamTokenUser } from '@/lib/streamToken';
 import { STREAM_RETRY_PARAM } from '@/lib/playback/unplayable';
+import { getReplacementVideoId, replacementVideoId } from '@/lib/sources/youtubeReplacement';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.m4a': 'audio/mp4',
@@ -321,6 +322,11 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
     return new Response('invalid videoId', { status: 400 });
   }
   const range = request.headers.get('range');
+  const replacementRedirect = (id: string) => {
+    const target = new URL(request.url);
+    target.pathname = `/api/youtube/stream/${id}`;
+    return Response.redirect(target, 307);
+  };
   // The auto cache fetching an upcoming song (lib/prefetch). Low priority:
   // rate limited per listener, and never allowed to make a playing listener
   // wait for a download slot.
@@ -348,11 +354,22 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
       return serveFile(cached, range, intentCached, fileHeaders);
     }
 
+    // Keep the playlist/catalog id stable while transparently redirecting its
+    // stream to a replacement upload remembered after a confirmed 410.
+    const replacement = await getReplacementVideoId(videoId);
+    if (replacement) return replacementRedirect(replacement);
+
     // Known dead (or failed a moment ago): answer now, before anything below
     // spends a download slot and seconds of yt-dlp on the same refusal. A
     // copy on disk (above) still wins: it plays whatever YouTube says.
     const known = await knownFailureResponse(videoId, request.nextUrl.searchParams.get(STREAM_RETRY_PARAM) === '1');
-    if (known) return known;
+    if (known) {
+      if (known.status === 410) {
+        const found = await replacementVideoId(videoId);
+        if (found) return replacementRedirect(found);
+      }
+      return known;
+    }
 
     // Everything below can make the host fetch from YouTube, with its own
     // cookies and disk: members only, on a per-member budget (security audit
@@ -385,7 +402,10 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
           queueCacheWarm(videoId, { delayMs: 0 });
           return busyResponse(e.retryAfter);
         }
-        if (isUnavailableError(e)) return answerUnavailable(videoId, e);
+        if (isUnavailableError(e)) {
+          const found = await replacementVideoId(videoId);
+          return found ? replacementRedirect(found) : answerUnavailable(videoId, e);
+        }
         return cannotLoadResponse(videoId, e instanceof Error ? e.message : 'the download failed');
       }
     }
@@ -421,7 +441,10 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
         // A removed video has no live stream either, so don't fall through
         // to proxy mode below: a second yt-dlp run only adds seconds before
         // the same definitive failure.
-        if (isUnavailableError(e)) return answerUnavailable(videoId, e);
+        if (isUnavailableError(e)) {
+          const found = await replacementVideoId(videoId);
+          return found ? replacementRedirect(found) : answerUnavailable(videoId, e);
+        }
         // A save-to-disk request has nowhere else to go.
         if (isDownload) throw e;
         // Otherwise: don't let a failed download mean silence. yt-dlp's
@@ -504,11 +527,21 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
       return serveFile(filePath, range, intentDl);
     }
 
-    // Any other refusal from upstream, with the download already gone: say so
-    // rather than forwarding an HTML/JSON error body under an audio status,
-    // which a player can only discover by failing to decode it.
-    if (!upstream.ok && downloadFailure) {
-      return cannotLoadResponse(videoId, `the live stream answered ${upstream.status}`);
+    // Never pass an upstream error document to an audio decoder. A short
+    // lived CDN URL can fail after extraction; use yt-dlp's fresh download
+    // path for any non-success status, not only a 403.
+    if (!upstream.ok) {
+      try {
+        const filePath = await ensureDownloaded(videoId);
+        void clearIfFlagged(videoId);
+        return serveFile(filePath, range, downloadIntent(request, path.extname(filePath).slice(1)));
+      } catch (e) {
+        if (isUnavailableError(e)) {
+          const found = await replacementVideoId(videoId);
+          return found ? replacementRedirect(found) : answerUnavailable(videoId, e);
+        }
+        return cannotLoadResponse(videoId, `the live stream answered ${upstream.status}`);
+      }
     }
 
     const respHeaders = new Headers({ [SOURCE_HEADER]: 'live' });
@@ -538,7 +571,11 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
     return new Response(guarded, { status: upstream.status, headers: withDownload(respHeaders, intent) });
   } catch (e) {
     if (isTooLargeError(e)) return tooLargeResponse(e.message);
-    if (isUnavailableError(e)) return answerUnavailable(videoId, e);
+    if (isUnavailableError(e)) {
+      const replacement = await replacementVideoId(videoId);
+      if (replacement) return replacementRedirect(replacement);
+      return answerUnavailable(videoId, e);
+    }
     // A live stream that could not even be reached, when the download had
     // already failed, is the "nothing can serve this" case: answer it as such
     // instead of a bare 500 whose message ("fetch failed") means nothing.
