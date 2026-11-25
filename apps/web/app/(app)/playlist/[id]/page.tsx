@@ -35,6 +35,8 @@ import { useTrackActions } from '@/hooks/useTrackActions';
 import { isAlreadyInPlaylist } from '@/lib/playlistAdd';
 import { countLabel, pinIdFor } from '@/lib/collections';
 import { useCollectionPlayback } from '@/hooks/useCollectionPlayback';
+import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
+import { PLAYLIST_PAGE_SIZE } from '@/lib/playlistPaging';
 import { useCollectionSort } from '@/hooks/useCollectionSort';
 import { useTrackSelection } from '@/hooks/useTrackSelection';
 import { DEFAULT_PLAYLIST_SORT, sameSort, sortCollection } from '@/lib/playlistCopy';
@@ -53,6 +55,7 @@ import {
   useExecuteUpdatePlaylistArtwork,
   isPlaylistGone,
   useQueryPlaylist,
+  useQueryPlaylistPage,
   QK,
 } from '@/hooks/useLibrary';
 import type { CollectionTrack, Track } from '@/types/track';
@@ -69,7 +72,25 @@ const addedBy = (t: Track) => (t as CollectionTrack).addedBy;
 function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { data, isLoading, error, refetch } = useQueryPlaylist(id);
+  // A big playlist opens on its first page only. Anything that needs every
+  // song at once (another sort, search, select, edit order, an import, a
+  // download, offline) flips `needAll`, and the whole playlist loads then.
+  const [needAll, setNeedAll] = useState(false);
+  const [pageNo, setPageNo] = useState(1);
+  const [sort, setSort] = useCollectionSort(`playlist:${id}`, DEFAULT_PLAYLIST_SORT);
+  const isOnline = useOnline();
+  const ref = { kind: 'playlist', id } as const;
+  const isPinned = useOfflineStore((s) => s.downloaded.includes(pinIdFor(ref)));
+  const wantAll = needAll || !sameSort(sort, DEFAULT_PLAYLIST_SORT) || !isOnline || isPinned;
+  const fullQ = useQueryPlaylist(id, wantAll);
+  const pageQ = useQueryPlaylistPage(id, pageNo, !wantAll);
+  // The whole playlist once it is in; until then (and when it was never
+  // asked for) the page. A full copy cached from elsewhere is not used
+  // while pages are in charge: an edit would leave it stale.
+  const useFull = wantAll && (!!fullQ.data || !pageQ.data);
+  const { data, isLoading, error, refetch } = useFull ? fullQ : pageQ;
+  const pageInfo = !useFull ? pageQ.data : undefined;
+  const totalSongs = pageInfo ? pageInfo.totalItems : (data?.tracks.length ?? 0);
   const deletePlaylist = useExecuteDeletePlaylist();
   const removeFromPlaylist = useExecuteRemoveFromPlaylist();
   const addToPlaylist = useExecuteAddToPlaylist();
@@ -98,15 +119,37 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   // here on first render.
   const rawTracks = data?.tracks ?? NO_TRACKS;
   const name = data?.playlist.name ?? '';
-  const ref = { kind: 'playlist', id } as const;
   const context = { type: 'playlist' as const, playlistId: id, playlistName: name };
   // Sort is a view, remembered on this device per playlist: Play and
   // Shuffle follow the order on screen.
-  const [sort, setSort] = useCollectionSort(`playlist:${id}`, DEFAULT_PLAYLIST_SORT);
-  const tracks = useMemo(() => sortCollection(rawTracks, sort, DEFAULT_PLAYLIST_SORT), [rawTracks, sort]);
+  const sortedTracks = useMemo(() => sortCollection(rawTracks, sort, DEFAULT_PLAYLIST_SORT), [rawTracks, sort]);
+  const tracks = useFull ? sortedTracks : rawTracks;
   const selection = useTrackSelection(tracks);
-  const playback = useCollectionPlayback(tracks, context);
-  const download = useOfflinePin(ref, name, tracks);
+  const fullPlayback = useCollectionPlayback(tracks, context);
+  const pagedPlayback = usePlaylistPlayback(id, tracks, context);
+  const playback = useFull ? fullPlayback : pagedPlayback;
+  const pinButton = useOfflinePin(ref, name, tracks);
+  // Download and update save every song: on a page, load them first.
+  const pendingSave = useRef<'onDownload' | 'onUpdate' | null>(null);
+  const askSave = (which: 'onDownload' | 'onUpdate') => {
+    pendingSave.current = which;
+    setNeedAll(true);
+  };
+  const download = pinButton && !useFull
+    ? { ...pinButton, onDownload: () => askSave('onDownload'), onUpdate: () => askSave('onUpdate') }
+    : pinButton;
+  useEffect(() => {
+    if (!pendingSave.current || !useFull || !pinButton) return;
+    const which = pendingSave.current;
+    pendingSave.current = null;
+    pinButton[which]();
+  }, [useFull, pinButton]);
+  // Edit order starts from the whole list, so it waits for it.
+  const [pendingEdit, setPendingEdit] = useState(false);
+  if (pendingEdit && useFull) {
+    setPendingEdit(false);
+    setDraftOrder(rawTracks);
+  }
   const trackActions = useTrackActions();
 
   // An imported playlist: follow its job, and refetch the tracks whenever
@@ -122,11 +165,27 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
     if (progressKey) void qc.invalidateQueries({ queryKey: QK.playlist(id) });
   }, [progressKey, qc, id]);
 
+  // An imported playlist shows its own rows, which need every song.
+  const importing0 = !!data?.playlist.import_job;
+  if (importing0 && !needAll) setNeedAll(true);
+  // Songs were removed from the last page: step back to the new last one.
+  const lastPage = Math.max(1, Math.ceil(totalSongs / PLAYLIST_PAGE_SIZE));
+  if (!useFull && pageInfo && pageNo > lastPage) setPageNo(lastPage);
+  // The next page, ready before it is asked for.
+  const nextPageNo = pageNo + 1;
+  const hasNext = !useFull && !!pageInfo && nextPageNo <= lastPage;
+  useEffect(() => {
+    if (!hasNext) return;
+    void qc.prefetchQuery({
+      queryKey: QK.playlistPage(id, nextPageNo, PLAYLIST_PAGE_SIZE),
+      queryFn: () => api.getPlaylistPage(id, nextPageNo, PLAYLIST_PAGE_SIZE),
+      staleTime: 30_000,
+    });
+  }, [hasNext, qc, id, nextPageNo]);
+
   // Offline, the remote cover URL can't load. When this playlist is pinned,
   // fall back to whichever downloaded track has local art, so the header
   // isn't blank instead of the actual cover.
-  const isOnline = useOnline();
-  const isPinned = useOfflineStore((s) => s.downloaded.includes(pinIdFor(ref)));
   const artFiles = useOfflineStore((s) => s.artFiles);
   const localCoverSrc = !isOnline && isPinned
     ? (tracks.map((t) => localArtFor(t, artFiles)).find((src) => src) ?? null)
@@ -184,8 +243,8 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   const toReview = items.filter((i) => i.status === 'review' || i.status === 'missing').length;
   const importing = !!job && isActive(job.status);
   const meta = job
-    ? [`From ${SOURCE_NAME[job.source]}`, importing ? `${job.cursor} of ${job.total} songs` : countLabel(tracks.length)]
-    : [countLabel(tracks.length)];
+    ? [`From ${SOURCE_NAME[job.source]}`, importing ? `${job.cursor} of ${job.total} songs` : countLabel(totalSongs)]
+    : [countLabel(totalSongs)];
   // Yours: the people chip opens the share sheet. Shared with you: the
   // "Shared by" badge under the title says whose it is.
   const me = { name: user?.name || 'You', avatarUrl: user?.avatarUrl ?? null };
@@ -197,6 +256,11 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   // Edit order: everyone who can open the playlist can reorder it. It
   // edits the playlist's own order, so it starts by showing that order.
   const startEditOrder = () => {
+    if (!useFull) {
+      setNeedAll(true);
+      setPendingEdit(true);
+      return;
+    }
     if (!sameSort(sort, DEFAULT_PLAYLIST_SORT)) setSort(DEFAULT_PLAYLIST_SORT);
     setDraftOrder(rawTracks);
   };
@@ -344,7 +408,18 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
       onReplaceTrack={setPendingReplace}
       emptyMessage="No tracks yet."
       sort={{ value: sort, onChange: setSort }}
-      selection={selection}
+      selection={useFull ? selection : { ...selection, enter: () => { setNeedAll(true); selection.enter(); } }}
+      remote={
+        pageInfo
+          ? {
+              page: pageInfo.page,
+              total: pageInfo.totalItems,
+              onPage: setPageNo,
+              onNeedAll: () => setNeedAll(true),
+              onPlayRow: pagedPlayback.playFrom,
+            }
+          : undefined
+      }
       addedLabel={addedLabel}
       addedBy={collaborative ? addedBy : undefined}
       reorder={

@@ -16,6 +16,7 @@ import { DownloadButton, type DownloadButtonProps } from '@/components/library/D
 import type { CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { cn } from '@/lib/utils';
 import { filterTracks } from '@/lib/listSearch';
+import { PLAYLIST_PAGE_SIZE } from '@/lib/playlistPaging';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { ListSearchBox } from '@/components/library/ListSearchBox';
 import type { PlaybackContext, PlaylistPerson, Track } from '@/types/track';
@@ -106,6 +107,19 @@ export interface CollectionPageProps {
   /** Edit order, for someone who can change the playlist: "Edit order" in
    *  the ⋯ menu; while `editing`, `tracks` (the page's draft order) show
    *  with arrows and drag handles, and Done above the list saves. */
+  /** A big playlist that is loaded one page at a time: `tracks` is just the
+   *  page on screen (`page`, 1-based) of `total` songs. The pager asks the
+   *  page for another; searching, selecting and the like need every song, so
+   *  they ask for it with `onNeedAll` (and the page passes the whole list in,
+   *  without `remote`, once it has it). `onPlayRow` plays a tapped song with
+   *  the whole playlist queued behind it. */
+  remote?: {
+    page: number;
+    total: number;
+    onPage: (page: number) => void;
+    onNeedAll: () => void;
+    onPlayRow: (track: Track) => void;
+  };
   reorder?: {
     editing: boolean;
     tracks: Track[];
@@ -116,7 +130,7 @@ export interface CollectionPageProps {
   };
 }
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = PLAYLIST_PAGE_SIZE;
 
 /** Page numbers to show: always first, last and the current one with a
  *  neighbour each side, gaps as null, so the pager fits a 390px phone. */
@@ -169,6 +183,7 @@ export function CollectionPage({
   selectionBar,
   addedLabel,
   addedBy,
+  remote,
   reorder,
 }: CollectionPageProps) {
   // No empty action bar (offline, nothing to play or download): the header
@@ -191,19 +206,28 @@ export function CollectionPage({
   const boxVisible = canSearch && (isDesktop || searchOpen || filtering);
   // Desktop: soft box in the action row. Phone: underline box above the songs.
   // Pages of 50 on the plain list only; edit order works on the whole list.
-  const paginated = !list && !editingOrder && shown.length > PAGE_SIZE;
-  const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const remoteList = !!remote && !list && !editingOrder;
+  // Search reaches every song: the page holds one page of them, so it asks
+  // for the rest and waits (below) rather than searching its slice.
+  const needAll = remote?.onNeedAll;
+  const waitingForAll = remoteList && filtering;
+  useEffect(() => {
+    if (waitingForAll) needAll?.();
+  }, [waitingForAll, needAll]);
+  const total = remoteList && remote ? remote.total : shown.length;
+  const paginated = !list && !editingOrder && total > PAGE_SIZE;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const sortKey = sort ? JSON.stringify(sort.value) : '';
   // Back to page 1 when the list's inputs change. Compared during render so
   // the old page never paints against the new list.
   const [pageState, setPageState] = useState({ page: 1, tracks, q, sortKey });
-  const stale = pageState.tracks !== tracks || pageState.q !== q || pageState.sortKey !== sortKey;
+  const stale = !remoteList && (pageState.tracks !== tracks || pageState.q !== q || pageState.sortKey !== sortKey);
   if (stale) setPageState({ page: 1, tracks, q, sortKey });
   // Clamped: removing songs can leave the stored page past the new last one.
-  const page = stale ? 1 : Math.min(pageState.page, pageCount);
+  const page = remoteList && remote ? Math.min(remote.page, pageCount) : stale ? 1 : Math.min(pageState.page, pageCount);
   const pageTracks = useMemo(
-    () => (paginated ? shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : shown),
-    [paginated, shown, page],
+    () => (paginated && !remoteList ? shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : shown),
+    [paginated, remoteList, shown, page],
   );
   // Only the pager's own clicks scroll: a reset from searching must not.
   const listAnchor = useRef<HTMLDivElement>(null);
@@ -217,18 +241,22 @@ export function CollectionPage({
   const goTo = (n: number) => {
     if (n === page) return;
     scrollPending.current = true;
-    setPageState({ page: n, tracks, q, sortKey });
+    if (remoteList && remote) remote.onPage(n);
+    else setPageState({ page: n, tracks, q, sortKey });
   };
   // Playing a filtered or paged row queues the whole list, starting at that
   // song. A paged list queues `shown` (what paging reaches), never the
-  // 50-song slice; an unpaged search keeps queueing every track.
+  // 50-song slice; an unpaged search keeps queueing every track. A remote
+  // page asks for the whole playlist to be queued from that song.
   const queue = paginated ? shown : tracks;
   const listActions = useMemo<TrackActions>(
     () =>
-      filtering || paginated
-        ? { ...trackActions, onPlay: (t, _l, c) => trackActions.onPlay(t, queue, c) }
-        : trackActions,
-    [filtering, paginated, trackActions, queue],
+      remoteList && remote
+        ? { ...trackActions, onPlay: (t) => remote.onPlayRow(t) }
+        : filtering || paginated
+          ? { ...trackActions, onPlay: (t, _l, c) => trackActions.onPlay(t, queue, c) }
+          : trackActions,
+    [remoteList, remote, filtering, paginated, trackActions, queue],
   );
   const canReorder = !!reorder && !list && tracks.length > 1 && !selecting && !filtering;
   const showSort = !!sort && !list && tracks.length > 0 && !editingOrder;
@@ -377,6 +405,8 @@ export function CollectionPage({
             )}
             {editingOrder && reorder ? (
               <ReorderList tracks={reorder.tracks} onMove={reorder.onMove} />
+            ) : waitingForAll ? (
+              <EmptyState>Searching all songs…</EmptyState>
             ) : filtering && shown.length === 0 ? (
               <EmptyState action={{ label: 'Clear', onClick: () => setQuery('') }}>
                 No songs match &ldquo;{q.trim()}&rdquo;
@@ -401,7 +431,7 @@ export function CollectionPage({
                 {paginated && (
                   <nav aria-label="Pages" data-testid="pager" className="flex flex-col items-center gap-cluster pt-cluster">
                     <p data-testid="pager-range" className="text-sm text-muted-foreground">
-                      Songs {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, shown.length)} of {shown.length}
+                      Songs {(page - 1) * PAGE_SIZE + 1} to {Math.min(page * PAGE_SIZE, total)} of {total}
                     </p>
                     <div className="flex items-center gap-inset">
                       <button

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { skipToken, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, skipToken, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger/client';
 import { LIKED_PIN, RECENT_PIN, pinLiked, pinList, playableFor } from '@/lib/offline';
 import { nativeOfflinePresent } from '@/lib/offlineNative';
 import { planMoves } from '@/lib/collab';
+import { PLAYLIST_PAGE_SIZE } from '@/lib/playlistPaging';
 import type { CollectionTrack, Playlist, Track } from '@/types/track';
 
 /** How often an open collaborative playlist asks for other people's
@@ -27,6 +28,10 @@ export const QK = {
   history: ['history'] as const,
   playlists: ['playlists'] as const,
   playlist: (id: string) => ['playlist', id] as const,
+  // Under the playlist's key, so every edit that invalidates the playlist
+  // refreshes its pages and its id index too.
+  playlistPage: (id: string, page: number, perPage: number) => ['playlist', id, 'page', page, perPage] as const,
+  playlistIds: (id: string) => ['playlist', id, 'ids'] as const,
   trending: ['trending'] as const,
   charts: ['charts'] as const,
   newReleases: ['new-releases'] as const,
@@ -176,12 +181,27 @@ export function playlistPollMs(state: { status: string; data?: PlaylistData; err
   return state.data?.playlist.collaborative ? COLLAB_POLL_MS : false;
 }
 
-export function useQueryPlaylist(id: string) {
+/** `enabled: false` holds the whole-playlist fetch until something needs
+ *  every song at once (sort, search, select, edit order, a download). */
+export function useQueryPlaylist(id: string, enabled = true) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: QK.playlist(id),
     queryFn: fetchPlaylist(qc, id),
     refetchInterval: (q) => playlistPollMs(q.state),
+    enabled,
+  });
+}
+
+/** One page of the playlist (the playlist page's own view of a big
+ *  playlist): the previous page stays on screen while the next one loads. */
+export function useQueryPlaylistPage(id: string, page: number, enabled: boolean) {
+  return useQuery({
+    queryKey: QK.playlistPage(id, page, PLAYLIST_PAGE_SIZE),
+    queryFn: () => api.getPlaylistPage(id, page, PLAYLIST_PAGE_SIZE),
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => playlistPollMs({ status: q.state.status, data: q.state.data, error: q.state.error }),
+    enabled,
   });
 }
 
