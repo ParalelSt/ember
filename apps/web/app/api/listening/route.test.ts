@@ -51,6 +51,38 @@ vi.mock('@/lib/logger/withRequestLog', () => ({
 const { GET } = await import('./route');
 
 describe('GET /api/listening', () => {
+  it('returns multiple opted-in members newest first, hides sharing-off members, and keeps track artwork', async () => {
+    const before = plays;
+    const newest = play({ name: 'Latest', share_listening: true }, 'u5');
+    newest.played_at = '2026-10-04 10:02:00.000Z';
+    (newest.expand.track as Record<string, unknown>).artwork_url = 'https://img.test/cover.jpg';
+    const older = play({ name: '', username: 'listener42', share_listening: true }, 'u6');
+    older.played_at = '2026-10-04 10:01:00.000Z';
+    plays = [newest, play({ name: 'Private', share_listening: false }, 'u7'), older];
+    try {
+      const res = await (GET as unknown as () => Promise<Response>)();
+      const body = (await res.json()) as { items: { userName: string; track: { artworkUrl: string | null } }[] };
+      expect(body.items.map((i) => i.userName)).toEqual(['Latest', 'listener42']);
+      expect(body.items[0].track.artworkUrl).toBe('https://img.test/cover.jpg');
+    } finally {
+      plays = before;
+    }
+  });
+
+  it('includes an opted-in member latest play even when it is older than 30 minutes', async () => {
+    const before = plays;
+    const old = play({ name: 'Last heard', share_listening: true }, 'u8');
+    old.played_at = '2026-10-04 08:00:00.000Z';
+    plays = [old];
+    try {
+      const res = await (GET as unknown as () => Promise<Response>)();
+      const body = (await res.json()) as { items: { userName: string }[] };
+      expect(body.items.map((i) => i.userName)).toEqual(['Last heard']);
+    } finally {
+      plays = before;
+    }
+  });
+
   it('never shows a member by their email address', async () => {
     const res = await (GET as unknown as () => Promise<Response>)();
     const body = (await res.json()) as { items: { userName: string }[] };
