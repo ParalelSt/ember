@@ -86,6 +86,10 @@ async function takeDesktopResumeNote(): Promise<string | null> {
 
 /** Loads the page again past any cache: a WebView can keep serving the old
  *  build for a plain reload, so the address carries a fresh query value. */
+export function reloadForUpdate(): void {
+  cacheBustingReload();
+}
+
 function cacheBustingReload(): void {
   try {
     const url = new URL(window.location.href);

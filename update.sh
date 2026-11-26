@@ -120,12 +120,46 @@ require_lsof() {
 }
 
 STOPPED=0
+UPDATING_PID=""
+stop_updating_server() {
+  if [ -n "$UPDATING_PID" ]; then
+    kill "$UPDATING_PID" 2>/dev/null || true
+    for _ in $(seq 1 30); do
+      kill -0 "$UPDATING_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$UPDATING_PID" 2>/dev/null; then kill -KILL "$UPDATING_PID" 2>/dev/null || true; fi
+    wait "$UPDATING_PID" 2>/dev/null || true
+    UPDATING_PID=""
+  fi
+}
+start_updating_server() {
+  if [ -n "$UPDATING_PID" ]; then
+    local existing_headers
+    existing_headers="$(curl -sS -m 1 -D - "http://127.0.0.1:$PORT/api/version" -o /dev/null 2>/dev/null || true)"
+    if [[ "$existing_headers" =~ [Xx]-[Ee]mber-[Uu]pdating:[[:space:]]*1 ]]; then return 0; fi
+    stop_updating_server
+  fi
+  node "$ROOT/scripts/updating-server.mjs" "$PORT" &
+  UPDATING_PID=$!
+  for _ in $(seq 1 50); do
+    kill -0 "$UPDATING_PID" 2>/dev/null || return 1
+    local headers
+    headers="$(curl -sS -m 1 -D - "http://127.0.0.1:$PORT/api/version" -o /dev/null 2>/dev/null || true)"
+    if [[ "$headers" =~ [Xx]-[Ee]mber-[Uu]pdating:[[:space:]]*1 ]]; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
 stop_everything() {
   STOPPED=1
   require_lsof
   stop_watchdog
-  stop_on_port "$PORT" "the web app"
+  if [ -z "$UPDATING_PID" ]; then stop_on_port "$PORT" "the web app"; fi
   stop_on_port "$PB_PORT" "PocketBase"
+  if [ "$MODE" != "no-start" ]; then
+    start_updating_server || { echo "  ⚠ updating screen did not start"; stop_updating_server; }
+  fi
 }
 
 # Ember brings its own ffmpeg: the imageio-ffmpeg package ships a static
@@ -253,6 +287,7 @@ release_lock() {
 # is none at all (a rollback on a host that never had one) does start-static
 # build. LAUNCH_RC is the exit status once Ember is up: 1 after a rollback.
 launch_ember() {
+  stop_updating_server
   local flag="--no-build"
   [ -f "$ROOT/apps/web/.next/BUILD_ID" ] || flag=""
   if [ "$RELAUNCH" = here ]; then
@@ -453,7 +488,7 @@ roll_back() {
 
 # shellcheck disable=SC2329  # called from a trap
 on_exit() {
-  if [ "$ARMED" = 1 ] && [ "$1" != 0 ]; then roll_back; fi
+  if [ "$ARMED" = 1 ] && [ "$1" != 0 ]; then roll_back; else stop_updating_server; fi
 }
 trap 'on_exit $?; release_lock' EXIT
 trap 'fail "interrupted"' INT TERM HUP
@@ -524,6 +559,7 @@ stop_everything
 # The build replaces apps/web/.next, which the old version was serving; set
 # the old one aside, but lend the new build its cache so it stays as fast.
 echo "▶ building the web app (production, webpack)…"
+start_updating_server || { echo "  ⚠ updating screen did not start; continuing with build"; stop_updating_server; }
 set_aside apps/web/.next
 if [ -d apps/web/.next.update-prev/cache ]; then
   mkdir -p apps/web/.next

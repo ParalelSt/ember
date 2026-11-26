@@ -64,6 +64,21 @@ describe('req(): an answer that is not from Ember', () => {
     expect(vi.mocked(logger.error).mock.calls[0][2]).toMatchObject({ method: 'GET', path: '/playlists', network: true });
   });
 
+  it('the tagged updating response enters update mode without outage logs or a connection-back signal', async () => {
+    const { isEmberUpdating, resetEmberUpdatingForTests } = await import('./emberUpdating');
+    resetEmberUpdatingForTests();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ updating: true }), {
+      status: 503,
+      headers: { 'content-type': 'application/json', 'x-ember-updating': '1' },
+    })));
+
+    await expect(api.listPlaylists()).rejects.toMatchObject({ status: 503, emberUpdating: true });
+    expect(isEmberUpdating()).toBe(true);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(connectionOk).not.toHaveBeenCalled();
+    resetEmberUpdatingForTests();
+  });
+
   it("Ember's own 502 (JSON) is still its answer: not retried, status kept", async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ error: 'YouTube said no' }, 502));
     vi.stubGlobal('fetch', fetchMock);

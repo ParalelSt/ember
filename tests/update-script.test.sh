@@ -63,6 +63,7 @@ not_running() { ! kill -0 "$1" 2>/dev/null; }
 file_has() { grep -q -- "$2" "$1" 2>/dev/null; }
 file_lacks() { ! grep -q -- "$2" "$1" 2>/dev/null; }
 served() { [ "$(curl -fsS -m 1 "http://127.0.0.1:$1/" 2>/dev/null)" = "$2" ]; }
+not_updating() { ! curl -sS -m 1 -D - "http://127.0.0.1:$1/api/version" -o /dev/null 2>/dev/null | grep -qi "^X-Ember-Updating: 1"; }
 watchdog_pid() { tr -dc '0-9' 2>/dev/null <"$HOST/logs/watchdog.pid"; }
 watchdog_up() { local p; p="$(watchdog_pid)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 watchdog_is_update() { [ "$(watchdog_pid)" = "$UPD" ]; }
@@ -85,7 +86,7 @@ mkdir -p "$TMP/bin"
 # FAKE_NPM_FAIL=1.
 cat >"$TMP/bin/npm" <<'EOF'
 #!/usr/bin/env bash
-if curl -fsS -m 1 "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then up=web-up; else up=web-down; fi
+if curl -sS -m 1 -D - "http://127.0.0.1:$PORT/api/version" -o /dev/null 2>/dev/null | grep -qi "^X-Ember-Updating: 1"; then up=web-updating; elif curl -fsS -m 1 "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then up=web-up; else up=web-down; fi
 echo "npm $* ($up)" >>"$FAKE_LOG"
 # Like the real npm ci: every node_modules goes first.
 [ "$1" = ci ] && rm -rf node_modules apps/*/node_modules
@@ -101,7 +102,7 @@ EOF
 # FAKE_BUILD_FAIL=1, takes 30 s when FAKE_BUILD_SLOW=1.
 cat >"$TMP/bin/npx" <<'EOF'
 #!/usr/bin/env bash
-if curl -fsS -m 1 "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then up=web-up; else up=web-down; fi
+if curl -sS -m 1 -D - "http://127.0.0.1:$PORT/api/version" -o /dev/null 2>/dev/null | grep -qi "^X-Ember-Updating: 1"; then up=web-updating; elif curl -fsS -m 1 "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then up=web-up; else up=web-down; fi
 echo "npx $* ($up)" >>"$FAKE_LOG"
 if [ "$1 $2" = "next build" ]; then
   mkdir -p .next && find .next -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
@@ -187,6 +188,7 @@ new_host() {
   mkdir -p "$TMP/seed/scripts" "$TMP/seed/apps/web"
   cp "$REPO/start-static.sh" "$REPO/update.sh" "$TMP/seed/"
   cp "$REPO/scripts/crash-report.mjs" "$TMP/seed/scripts/"
+  cp "$REPO/scripts/updating-server.mjs" "$TMP/seed/scripts/"
   [ -f "$REPO/scripts/read-env.mjs" ] && cp "$REPO/scripts/read-env.mjs" "$TMP/seed/scripts/"
   echo '{"name":"web","version":"0.0.1"}' >"$TMP/seed/apps/web/package.json"
   echo '{"lock":1}' >"$TMP/seed/package-lock.json"
@@ -493,7 +495,7 @@ check "failed npm ci: update.sh finishes" update_returned 60
 reap_update
 check "and exits 1" [ "$UPD_RC" = 1 ]
 check "it says the update failed and was rolled back" file_has "$TMP/update.out" "UPDATE FAILED"
-check "npm ci did run (with Ember stopped, as before)" file_has "$FAKE_LOG" "npm ci (web-down)"
+check "npm ci did run with the updating screen" file_has "$FAKE_LOG" "npm ci (web-updating)"
 check "the code is back at the previous commit" head_is "$V1"
 check "the previous node_modules are back" file_is "$HOST/node_modules/installed-from" v1-deps
 check "without the half-installed files" [ ! -e "$HOST/node_modules/partial" ]
@@ -516,6 +518,7 @@ check "and exits 1" [ "$UPD_RC" = 1 ]
 check "it names the step that failed" file_has "$TMP/update.out" "the build failed"
 check "the code is back at the previous commit" head_is "$V1"
 check "the site serves the previous build again" wait_until 20 served "$WEB_PORT" "$V1_SHORT"
+check "the stand-in stopped before the old app restarted" not_updating "$WEB_PORT"
 check "the previous build was restored, not rebuilt" [ "$(grep -c 'next build' "$FAKE_LOG")" = 1 ]
 check "the build cache survived" file_is "$HOST/apps/web/.next/cache/webpack" warm
 check "nothing set aside is left behind" no_aside_left
@@ -544,8 +547,8 @@ check "the site comes back on the previous version" wait_until 20 served "$WEB_P
 check "at the previous commit" head_is "$V1"
 stop_ember
 
-# A good update with new dependencies: exactly one install, one build, both
-# with Ember stopped, then the new version.
+# A good update with new dependencies: exactly one install and one build while
+# the updating screen covers Ember, then the new version.
 NEW_LOCK=1 new_host
 PATH="$TMP/bin:$BASE_PATH"
 start_ember
@@ -554,8 +557,8 @@ check "good update: update.sh finishes" update_returned 60
 reap_update
 check "and exits 0" [ "$UPD_RC" = 0 ]
 check "the new version is served" wait_until 20 served "$WEB_PORT" "$V2_SHORT"
-check "one npm ci, with Ember stopped" [ "$(grep -c 'npm ci (web-down)' "$FAKE_LOG")" = 1 ]
-check "one build, with Ember stopped" [ "$(grep -c 'next build --webpack (web-down)' "$FAKE_LOG")" = 1 ]
+check "one npm ci, with the updating screen" [ "$(grep -c 'npm ci (web-updating)' "$FAKE_LOG")" = 1 ]
+check "one build, with the updating screen" [ "$(grep -c 'next build --webpack (web-updating)' "$FAKE_LOG")" = 1 ]
 check "node_modules match the new lockfile" file_is "$HOST/node_modules/installed-from" "$(git -C "$HOST" hash-object package-lock.json)"
 check "the stamp matches it too" file_is "$HOST/.node_modules.stamp" "$(git -C "$HOST" hash-object package-lock.json)"
 check "the build cache was kept for the build" file_is "$HOST/apps/web/.next/cache/webpack" warm
