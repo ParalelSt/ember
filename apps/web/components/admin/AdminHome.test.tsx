@@ -35,9 +35,10 @@ describe('AdminHome on a phone', () => {
     expect(grid).toHaveClass('grid', 'grid-cols-2', 'md:hidden');
     const links = within(grid).getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/admin/users', '/admin/invites', '/admin/tracks', '/admin/pranks', '/admin/backups', '/admin/car',
+      '/admin/users', '/admin/invites', '/admin/tracks', '/admin/pranks', '/admin/backups', '/admin/car', '/admin/health',
     ]);
     expect(links[5]).toHaveTextContent('Car and Android Auto');
+    expect(links[6]).toHaveTextContent('Server health');
     expect(links.every((l) => l.querySelector('svg'))).toBe(true);
     expect(state.replace).not.toHaveBeenCalled();
   });
@@ -50,6 +51,7 @@ describe('AdminHome on a phone', () => {
     expect(screen.getByTestId('admin-tile-count-backups')).toHaveTextContent('2');
     expect(screen.getByTestId('admin-tile-count-car')).toHaveTextContent('2devices');
     expect(screen.getByTestId('admin-tile-count-pranks')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('admin-tile-count-health')).toBeEmptyDOMElement();
   });
 
   it('leaves the Car count out until the device log is in', () => {
