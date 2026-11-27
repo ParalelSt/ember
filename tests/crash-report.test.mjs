@@ -14,6 +14,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   resolveWebhook,
+  resolveCrashDestination,
+  shouldNotifyIncident,
   extractDefaultWebhook,
   readEnvFile,
   scrubText,
@@ -29,6 +31,10 @@ const check = (name, pass, detail = '') => {
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-report-test-'));
 const FIXTURE_ROUTE = 'tests/fixtures/crash-report/bug-report-route.txt';
+
+check('bug report webhook is routed to the private perf thread', new URL(resolveCrashDestination({ env: { DISCORD_BUG_REPORT_WEBHOOK_URL: 'https://discord.test/api/webhooks/1/token' }, envFile: path.join(TMP, 'missing'), routeFile: FIXTURE_ROUTE })).searchParams.get('thread_id') === '1574541246045618378');
+check('explicit crash webhook is used directly', resolveCrashDestination({ env: { DISCORD_CRASH_WEBHOOK_URL: 'https://discord.test/api/webhooks/2/token', DISCORD_PERF_THREAD_ID: '123' }, envFile: path.join(TMP, 'missing'), routeFile: FIXTURE_ROUTE }) === 'https://discord.test/api/webhooks/2/token');
+check('incident posts open once, cap repeats, escalate and recover once', shouldNotifyIncident({}, 'opening') && !shouldNotifyIncident({ opening: true }, 'opening') && shouldNotifyIncident({ repeats: 1 }, 'repeat') && !shouldNotifyIncident({ repeats: 2 }, 'repeat') && shouldNotifyIncident({}, 'give_up') && !shouldNotifyIncident({ giveUp: true }, 'give_up') && shouldNotifyIncident({}, 'recovery') && !shouldNotifyIncident({ recovery: true }, 'recovery'));
 
 // ── webhook resolution ────────────────────────────────────────────────────
 {
@@ -123,6 +129,7 @@ const FIXTURE_ROUTE = 'tests/fixtures/crash-report/bug-report-route.txt';
   const out = scrubText('GET /api/x Authorization: Bearer abcdefghijklmnop.qrs\ncookie: pb_auth=secret; a=b\nfine line');
   check('scrubs a bearer token', !out.includes('abcdefghijklmnop') && out.includes('[scrubbed]'), out.split('\n')[0]);
   check('scrubs a cookie header', !out.includes('pb_auth=secret'));
+  check('removes ping syntax from report content', !scrubText('@everyone <@&123> <@123> @here').match(/@everyone|@here|<@/i));
   check('leaves ordinary lines alone', out.includes('fine line'));
 
   // The Google sign-in of a YouTube Music transfer (apps/web/lib/import/redact.ts):
@@ -261,6 +268,7 @@ function runCli(args, env) {
   const payload = payloadPart ? JSON.parse(payloadPart.content) : null;
   const embed = payload?.embeds?.[0];
   check('embed carries the title and text', embed?.title === 'Ember: Next crashed' && embed?.description.includes('exit code 1'));
+  check('Discord payload disables all mentions', payload?.allowed_mentions?.parse?.length === 0);
 
   await runCli(['--title', 'Server error: fetch ?token=hunter2hunter2 failed', '--text', 'x'], {
     DISCORD_CRASH_WEBHOOK_URL: sink.url,
@@ -271,8 +279,8 @@ function runCli(args, env) {
   check('the title is scrubbed too', !!titledEmbed && !titledEmbed.title.includes('hunter2') && titledEmbed.title.includes('?token=[scrubbed]'), titledEmbed?.title);
   check('mentions are disabled', Array.isArray(payload?.allowed_mentions?.parse) && payload.allowed_mentions.parse.length === 0);
   check(
-    'footer has hostname, git sha and time',
-    typeof embed?.footer?.text === 'string' && embed.footer.text.includes(os.hostname()) && /\d{4}-\d{2}-\d{2}T/.test(embed.footer.text),
+    'footer has host alias, git sha and time, not the real hostname',
+    typeof embed?.footer?.text === 'string' && embed.footer.text.startsWith('Ember host') && !embed.footer.text.includes(os.hostname()) &&/\d{4}-\d{2}-\d{2}T/.test(embed.footer.text),
     embed?.footer?.text,
   );
   check('log tail attached as a file', filePart?.filename === 'next.log.txt');

@@ -423,6 +423,21 @@ discard_aside() {
 
 fail() { FAIL_STEP="$1"; exit 1; }
 
+report_failed_update() {
+  local outcome="$1" incident="" result_file writer_pid tries=0
+  result_file="$(mktemp "${TMPDIR:-/tmp}/ember-crash.XXXXXX" 2>/dev/null)" || return 0
+  EMBER_LOG_DIR="$ROOT/logs" node "$ROOT/scripts/crash-record.mjs" update failed_update "${FAIL_STEP:-update failed}" "$ROOT/logs/update.log" 1 "$outcome" >"$result_file" 2>/dev/null &
+  writer_pid=$!
+  while kill -0 "$writer_pid" 2>/dev/null && [ "$tries" -lt 20 ]; do sleep 0.1; tries=$((tries + 1)); done
+  if kill -0 "$writer_pid" 2>/dev/null; then kill -KILL "$writer_pid" 2>/dev/null; fi
+  wait "$writer_pid" 2>/dev/null || true
+  incident="$(cat "$result_file" 2>/dev/null)"
+  rm -f "$result_file"
+  if [ -n "$incident" ]; then
+    ( node "$ROOT/scripts/crash-report.mjs" --event opening --incident-id "$incident" --title "Ember update failed" --text "Step: ${FAIL_STEP:-unknown}; rollback: $outcome" ) </dev/null >>"$ROOT/logs/watchdog.log" 2>&1 &
+  fi
+}
+
 # shellcheck disable=SC2329  # called from the EXIT trap
 roll_back() {
   set +e
@@ -436,11 +451,13 @@ roll_back() {
   restore_aside
   if [ "$STOPPED" = 0 ]; then
     echo "  Ember was not stopped: it still runs the previous version."
+    report_failed_update "previous version remained running"
     release_lock
     exit 1
   fi
   if [ "$MODE" = "no-start" ]; then
     echo "  Ember was stopped for the install and stays stopped (--no-start)."
+    report_failed_update "previous files restored; service left stopped by --no-start"
     release_lock
     exit 1
   fi
@@ -448,6 +465,8 @@ roll_back() {
   # Back to default signals: an ignored one would stay ignored in start-static.
   trap - INT TERM HUP
   LAUNCH_RC=1
+  # launch_ember ends the script (exit or exec), so the record comes first.
+  report_failed_update "previous files restored; restarting the previous version"
   launch_ember
 }
 

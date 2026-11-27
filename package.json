@@ -109,6 +109,7 @@
     "test:update-script": "bash tests/update-script.test.sh",
     "test:auto-update": "bash tests/auto-update.test.sh",
     "test:crash-report": "node tests/crash-report.test.mjs",
+    "test:crash-record": "node tests/crash-record.test.mjs",
     "test:import": "node tests/import.test.mjs",
     "test:import-ui": "node tests/import-ui.test.mjs",
     "test:player-match": ".venv/bin/python -m unittest tests/test_player_match.py"

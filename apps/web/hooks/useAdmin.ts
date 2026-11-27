@@ -3,17 +3,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { NativeSurface } from '@/lib/logger/types';
-import type { PublicAdminHealthPayload, HealthRange } from '@/app/api/admin/health/route';
+import type { PublicAdminHealthPayload, HealthRange } from '@/lib/health/publicPayload';
 
 export const ADMIN_QK = {
   users: ['admin', 'users'] as const,
   tracks: (page: number, q: string) => ['admin', 'tracks', page, q] as const,
 };
 
-export function useServerHealth(range: HealthRange) {
+export function useServerHealth(range: HealthRange, service = 'all', kind = 'all') {
   return useQuery({
-    queryKey: ['admin', 'server-health', range] as const,
-    queryFn: () => api.admin.health(range),
+    queryKey: ['admin', 'server-health', range, service, kind] as const,
+    queryFn: () => api.admin.health(range, service, kind),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
