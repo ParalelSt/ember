@@ -134,6 +134,46 @@ describe('requestUpdate', () => {
     expect(requestUpdate()).toBe('now');
     await vi.waitFor(() => expect(installDesktop).toHaveBeenCalledTimes(2));
   });
+
+  it('lets a slow desktop download continue while progress moves for over three minutes', async () => {
+    vi.useFakeTimers();
+    let progress = () => {};
+    const pendingInstall = vi.fn(() => new Promise<boolean>(() => {}));
+    setApplyDepsForTests({
+      subscribeDesktopProgress: (cb) => { progress = cb; return () => {}; },
+      installDesktop: pendingInstall,
+    });
+    offer('shell');
+    const applying = performUpdate();
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(50_000);
+      progress();
+    }
+    expect(useUpdateStore.getState().applying).toBe(true);
+    expect(useUpdateStore.getState().applyFailed).toBe(false);
+    expect(pendingInstall).toHaveBeenCalledTimes(1);
+    // The test dependency owns a pending promise; finish via timeout.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await applying;
+    expect(useUpdateStore.getState().applyFailed).toBe(true);
+  });
+
+  it('times out after 60 seconds without progress and Retry reuses the pending install', async () => {
+    vi.useFakeTimers();
+    let resolveInstall!: (value: boolean) => void;
+    const installDesktop = vi.fn(() => new Promise<boolean>((resolve) => { resolveInstall = resolve; }));
+    setApplyDepsForTests({ installDesktop });
+    offer('shell');
+    const first = performUpdate();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await first;
+    expect(useUpdateStore.getState().applying).toBe(false);
+    expect(useUpdateStore.getState().applyFailed).toBe(true);
+    const retry = performUpdate();
+    expect(installDesktop).toHaveBeenCalledTimes(1);
+    resolveInstall(true);
+    expect(await retry).toBe(true);
+  });
 });
 
 describe('takeUpdateResume', () => {

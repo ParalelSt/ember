@@ -24,7 +24,7 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::applog;
@@ -134,11 +134,13 @@ async fn fetch(app: &AppHandle) -> Result<tauri_plugin_updater::Update, String> 
 }
 
 /// Downloads `update` and keeps it, unless that version is kept already.
-async fn download_and_keep(dir: &Path, update: &tauri_plugin_updater::Update) -> Result<(), String> {
+async fn download_and_keep(app: &AppHandle, dir: &Path, update: &tauri_plugin_updater::Update) -> Result<(), String> {
     if plan(staged_version(dir).as_deref(), &update.version) == Step::AlreadyStaged {
         return Ok(());
     }
-    let bytes = crate::gate::download_unless_stalled(crate::gate::DOWNLOAD_STALL, |_chunk, _total| {}, |on_chunk| async move {
+    let bytes = crate::gate::download_unless_stalled(crate::gate::DOWNLOAD_STALL, |chunk, total| {
+        let _ = app.emit("update.progress", serde_json::json!({ "chunk": chunk, "total": total }));
+    }, |on_chunk| async move {
         update.download(on_chunk, || {}).await.map_err(|e| e.to_string())
     })
     .await?;
@@ -169,7 +171,7 @@ pub async fn update_download(app: AppHandle) -> Result<String, String> {
     let dir = update_dir(&app).ok_or("no app data folder")?;
     let update = fetch(&app).await?;
     log_line(&app, "INFO", &format!("update {}: downloading (tapped)", update.version));
-    if let Err(e) = download_and_keep(&dir, &update).await {
+    if let Err(e) = download_and_keep(&app, &dir, &update).await {
         event(&app, "update.failed", serde_json::json!({ "stage": "download", "version": update.version, "error": e }));
         return Err(e);
     }
@@ -188,7 +190,7 @@ pub async fn update_install(app: AppHandle, resume: Option<String>) -> Result<()
     }
     let dir = update_dir(&app).ok_or("no app data folder")?;
     let update = fetch(&app).await?;
-    if let Err(e) = download_and_keep(&dir, &update).await {
+    if let Err(e) = download_and_keep(&app, &dir, &update).await {
         event(&app, "update.failed", serde_json::json!({ "stage": "download", "version": update.version, "error": e }));
         return Err(e);
     }
