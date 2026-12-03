@@ -34,6 +34,10 @@ import { findUpdates, newer, pickOffer, type UpdateOffer } from './check';
  *  Updates stay optional: nothing here runs without a tap. */
 
 const RESUME_KEY = 'ember.update.resume';
+/** An install command that never answers must not leave the shared UI locked
+ *  in "Updating". A retry is offered after this window. */
+export const INSTALL_TIMEOUT_MS = 60_000;
+export const INSTALL_MAX_MS = 15 * 60_000;
 /** A resume note older than this is from some other day: ignored. An app
  *  install can take a while (a download, an installer, a tap on "Ember
  *  updated" to come back). */
@@ -54,11 +58,21 @@ export interface ApplyDeps {
   installDesktop: (resume: string | null) => Promise<boolean>;
   installAndroid: (resume: string | null) => Promise<boolean>;
   openInstallSettings: () => Promise<boolean>;
+  subscribeDesktopProgress: (onProgress: () => void) => () => void;
 }
 
 async function tauriInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke(cmd, args);
+}
+
+async function subscribeTauriDesktopProgress(onProgress: () => void): Promise<() => void> {
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    return await listen('update.progress', onProgress);
+  } catch {
+    return () => {};
+  }
 }
 
 /** The desktop app installs (and ends): resolves false only when the update
@@ -101,11 +115,60 @@ const defaultDeps: ApplyDeps = {
   installDesktop: installDesktopViaTauri,
   installAndroid: installAppUpdateWithResume,
   openInstallSettings,
+  subscribeDesktopProgress: (onProgress) => {
+    let unlisten: (() => void) | null = null;
+    void subscribeTauriDesktopProgress(onProgress).then((stop) => { unlisten = stop; });
+    return () => unlisten?.();
+  },
 };
 let deps: ApplyDeps = defaultDeps;
+let desktopInstallPromise: Promise<boolean> | null = null;
+let desktopProgressAt = 0;
+let desktopInstallStartedAt = 0;
+let stopDesktopProgress: (() => void) | null = null;
 /** Test seam: what "reload", "install" and "download" do. */
 export function setApplyDepsForTests(d: Partial<ApplyDeps> | null): void {
   deps = d ? { ...defaultDeps, ...d } : defaultDeps;
+}
+
+function startOrReuseDesktopInstall(resume: string | null): Promise<boolean> {
+  if (!desktopInstallPromise) {
+    desktopInstallStartedAt = desktopProgressAt = Date.now();
+    stopDesktopProgress = deps.subscribeDesktopProgress(() => { desktopProgressAt = Date.now(); });
+    desktopInstallPromise = deps.installDesktop(resume).finally(() => {
+      stopDesktopProgress?.();
+      stopDesktopProgress = null;
+      desktopInstallPromise = null;
+    });
+  } else {
+    // A Retry observes the same native command and gets a fresh stall window.
+    // The install wide cap below still bounds the total time.
+    desktopProgressAt = Date.now();
+  }
+  return desktopInstallPromise;
+}
+
+async function waitForDesktopInstall(): Promise<boolean> {
+  const install = desktopInstallPromise;
+  if (!install) return false;
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (value: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const check = () => {
+      const elapsed = Date.now() - desktopInstallStartedAt;
+      const idle = Date.now() - desktopProgressAt;
+      if (elapsed >= INSTALL_MAX_MS || idle >= INSTALL_TIMEOUT_MS) return finish(false);
+      timer = setTimeout(check, Math.min(INSTALL_TIMEOUT_MS - idle, INSTALL_MAX_MS - elapsed));
+    };
+    install.then(finish, () => finish(false));
+    check();
+  });
 }
 
 function resumeNote(target: ResumeTarget, now: number): string {
@@ -175,23 +238,41 @@ export async function performUpdate(resume: ResumeTarget | null = null, now: num
   if (!offer?.canApply) return false;
   if (resume) writeResume(resume, now);
   store.set({ pending: false, applying: true, applyFailed: false });
-  if (offer.via === 'android') {
-    // Downloads first when the tap's download has not finished; the app
-    // then installs it and Android replaces it.
-    lastAndroidNote = resume ? resumeNote(resume, now) : null;
-    if (await deps.installAndroid(lastAndroidNote)) return true;
-    clearResume();
-    useUpdateStore.getState().set({ applying: false, applyFailed: true });
-    return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (offer.via === 'desktop') {
+      startOrReuseDesktopInstall(resume ? resumeNote(resume, now) : null);
+      if (await waitForDesktopInstall()) return true;
+      clearResume();
+      useUpdateStore.getState().set({ applying: false, applyFailed: true });
+      return false;
+    }
+    const install = offer.via === 'android'
+      ? (() => {
+          // Downloads first when the tap's download has not finished; the app
+          // then installs it and Android replaces it.
+          lastAndroidNote = resume ? resumeNote(resume, now) : null;
+          return deps.installAndroid(lastAndroidNote);
+        })()
+      : null;
+    if (install) {
+      const succeeded = await Promise.race([
+        install,
+        new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), INSTALL_TIMEOUT_MS); }),
+      ]);
+      if (succeeded) return true;
+    } else {
+      deps.reload();
+      return true;
+    }
+  } catch {
+    // Installer rejection follows the same retry path as a reported failure.
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  if (offer.via === 'desktop') {
-    if (await deps.installDesktop(resume ? resumeNote(resume, now) : null)) return true;
-    clearResume();
-    useUpdateStore.getState().set({ applying: false, applyFailed: true });
-    return false;
-  }
-  deps.reload();
-  return true;
+  clearResume();
+  useUpdateStore.getState().set({ applying: false, applyFailed: true });
+  return false;
 }
 
 // A required web update (lib/update/required.ts) goes in without a tap. The
@@ -422,6 +503,10 @@ function sameOffer(a: UpdateOffer | null, b: UpdateOffer | null): boolean {
 
 /** Test seam. */
 export function resetUpdateForTests(): void {
+  stopDesktopProgress?.();
+  stopDesktopProgress = null;
+  desktopInstallPromise = null;
+  desktopInstallStartedAt = desktopProgressAt = 0;
   checking = null;
   askedPermission = false;
   lastAndroidNote = null;

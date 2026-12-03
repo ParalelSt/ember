@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { UpdateReminder, resetUpdateReminderForTests } from './UpdateReminder';
 import { REMINDER_WORDING } from './updateReminderLook';
-import { resetUpdateForTests, setApplyDepsForTests, takeUpdateResume } from '@/lib/update/apply';
+import { requestUpdate, resetUpdateForTests, setApplyDepsForTests, takeUpdateResume } from '@/lib/update/apply';
 import { makeTrack } from '@/test-utils/fakeBackend';
 import { QUIET_AFTER_PLAY_MS } from '@/lib/update/reminder';
 import { usePlayerStore } from '@/stores/usePlayerStore';
@@ -405,6 +405,31 @@ describe('UpdateReminder on a desktop width: the corner card', () => {
     offer();
     click('update-reminder-action');
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a desktop shell card tap uses the install path once, and ignores repeated taps while it runs', async () => {
+    let finish!: (ok: boolean) => void;
+    const install = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    setApplyDepsForTests({ reload, installDesktop: install });
+    render(<UpdateReminder />);
+    act(() => useUpdateStore.getState().set({ status: 'available', offer: { kind: 'shell', version: '0.4.28', canApply: true, via: 'desktop' } }));
+    click('update-reminder-action');
+    expect(requestUpdate()).toBe('none');
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(useUpdateStore.getState().applying).toBe(true);
+    await act(async () => { finish(true); });
+  });
+
+  it('a hung desktop install returns the card to Retry', async () => {
+    const install = vi.fn(() => new Promise<boolean>(() => {}));
+    setApplyDepsForTests({ reload, installDesktop: install });
+    render(<UpdateReminder />);
+    act(() => useUpdateStore.getState().set({ status: 'available', offer: { kind: 'shell', version: '0.4.28', canApply: true, via: 'desktop' } }));
+    click('update-reminder-action');
+    await act(async () => { vi.advanceTimersByTime(60_001); });
+    expect(useUpdateStore.getState().applying).toBe(false);
+    expect(useUpdateStore.getState().applyFailed).toBe(true);
+    expect(screen.getByTestId('update-reminder-action')).toHaveTextContent(REMINDER_WORDING.retry);
   });
 
   it('the Updating state never auto-hides and has no button', () => {
