@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { TrackRow } from './TrackRow';
 import { EmptyState } from '@/components/page/EmptyState';
 import { canonicalId } from '@/lib/trackIdentity';
+import { songPageHref } from '@/lib/songPage';
 import type { PlaybackContext, PlaylistPerson, Track } from '@/types/track';
 
 /** What a page has to hand a track list: who is playing, what is liked, and
@@ -118,6 +119,8 @@ export function TrackList({
           key={t.id}
           className="px-row @3xl:col-span-full @3xl:grid-cols-subgrid"
           track={t}
+          songHref={songPageHref(t)}
+          titleOpensSong
           index={indexOffset + i}
           density="list"
           showRank={showRank}

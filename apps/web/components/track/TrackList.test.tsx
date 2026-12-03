@@ -56,6 +56,15 @@ describe('TrackList', () => {
     expect(screen.getAllByText('Third Rail')[0]).toBeInTheDocument();
   });
 
+  it('links each song title to its track page without turning it into a play action', () => {
+    const onPlay = vi.fn();
+    render(<TrackList tracks={tracks} {...actions({ onPlay })} />);
+    const title = screen.getByRole('link', { name: 'Midnight Drive' });
+    expect(title).toHaveAttribute('href', '/track/a1');
+    fireEvent.click(title);
+    expect(onPlay).not.toHaveBeenCalled();
+  });
+
   // Playlists, liked songs, recents and the artist page all render this.
   it('scrolls every row title when it overflows', () => {
     render(<TrackList tracks={tracks} {...actions()} />);

@@ -11,6 +11,11 @@ import { BAR_MESSAGE_MS } from '@/lib/playback/unplayableBar';
 import type { UnplayableNotice } from '@/lib/playback/unplayable';
 import { makeTrack } from '@/test-utils/fakeBackend';
 
+// next/link reads the app router context, which no test renders.
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: React.ComponentProps<'a'>) => <a href={href} {...rest}>{children}</a>,
+}));
+
 vi.mock('@/components/ui/slider', () => ({
   Slider: ({ className }: { className?: string }) => <input type="range" aria-label="progress" className={className} readOnly />,
 }));

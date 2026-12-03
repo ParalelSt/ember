@@ -370,6 +370,22 @@ describe('PlayerBar', () => {
       fireEvent.click(screen.getByTestId('phone-player-row'));
       expect(usePlayerStore.getState().nowPlayingOpen).toBe(true);
     });
+
+    it('links the title and artist without opening the full-screen player', () => {
+      render(<PlayerBar />);
+      const title = screen.getByRole('link', { name: TRACK.title });
+      expect(title).toHaveAttribute('href', '/track/v1');
+      fireEvent.click(title);
+      expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
+      const artist = screen.getByRole('link', { name: TRACK.artist });
+      expect(artist).toHaveAttribute('href', '/artist/a1');
+    });
+  });
+
+  it('links the desktop player title to its song page', () => {
+    desktopBar();
+    const title = screen.getByRole('link', { name: TRACK.title });
+    expect(title).toHaveAttribute('href', '/track/v1');
   });
 
   describe('party mode is desktop-only', () => {

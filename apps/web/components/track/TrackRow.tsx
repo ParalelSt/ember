@@ -165,7 +165,7 @@ export function TrackRow({
   // Where the song's own page is reachable from the row: the cover always
   // (when given a page), the title only where the caller asks for it.
   const coverLink = !compact && !selecting && songHref ? songHref : null;
-  const titleLink = coverLink && titleOpensSong ? coverLink : null;
+  const titleLink = !selecting && titleOpensSong ? songHref ?? null : null;
   // A link inside the row: following it is never also a click on the row.
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 

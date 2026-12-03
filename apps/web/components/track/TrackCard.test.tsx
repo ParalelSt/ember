@@ -36,7 +36,7 @@ describe('TrackCard', () => {
 
   it('renders the artist as plain text when there is no artist id', () => {
     render(<TrackCard track={{ ...track, artistId: null }} onActivate={() => {}} />);
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'The Nulls' })).toBeNull();
     expect(screen.getByText('The Nulls')).toBeInTheDocument();
   });
 
@@ -51,11 +51,15 @@ describe('TrackCard', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
-  it('calls onActivate from the card and from the button', () => {
+  it('opens the song from its title and activates from the card and button', () => {
     const onActivate = vi.fn();
     render(<TrackCard track={track} onActivate={onActivate} />);
 
     fireEvent.click(screen.getByText('Midnight Drive'));
+    expect(screen.getByRole('link', { name: 'Midnight Drive' })).toHaveAttribute('href', '/track/a1');
+    expect(onActivate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('link', { name: 'The Nulls' }).parentElement!);
     expect(onActivate).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -130,10 +134,10 @@ describe('TrackCard tile (the phone Home row)', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toHaveClass('opacity-100');
   });
 
-  it('activates from a tap on the tile or its button, not from the artist link', () => {
+  it('opens the song from its title and activates from the tile or button, not the artist link', () => {
     const onActivate = vi.fn();
     render(<TrackCard track={track} variant="tile" onActivate={onActivate} />);
-    fireEvent.click(screen.getByText('Midnight Drive'));
+    fireEvent.click(screen.getByText('Midnight Drive').parentElement!.parentElement!);
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(onActivate).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('link', { name: 'The Nulls' }));

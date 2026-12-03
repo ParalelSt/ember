@@ -39,20 +39,24 @@ describe('NowPlayingSummary', () => {
 
   it('renders the artist as plain text when asked not to link it', () => {
     render(<NowPlayingSummary track={makeTrack()} size="sm" artistLink={false} />);
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'The Nulls' })).toBeNull();
     expect(screen.getByText('The Nulls')).toBeInTheDocument();
   });
 
   it('renders the artist as plain text when the track has no artist page', () => {
     render(<NowPlayingSummary track={makeTrack({ artistId: null })} size="sm" />);
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'The Nulls' })).toBeNull();
+    expect(screen.getByText('The Nulls')).toBeInTheDocument();
   });
 
   it('opens on a tap of the cluster, but not when the artist link is followed', () => {
     const onOpen = vi.fn();
-    render(<NowPlayingSummary track={makeTrack()} size="sm" onOpen={onOpen} />);
+    const { container } = render(<NowPlayingSummary track={makeTrack()} size="sm" onOpen={onOpen} />);
 
-    fireEvent.click(screen.getByText('Midnight Drive'));
+    fireEvent.click(container.firstChild!);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Midnight Drive' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('link', { name: 'The Nulls' }));

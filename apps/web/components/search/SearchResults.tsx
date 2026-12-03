@@ -221,7 +221,7 @@ export function SearchResults({
           trailingPlayControl={trailingPlayControl}
           unavailable={!!isUnavailable?.(t)}
           songHref={songPageHref(t)}
-          titleOpensSong={desktop}
+          titleOpensSong
           marqueeTitle
         />
       </Arrival>
@@ -286,7 +286,7 @@ export function SearchResults({
               trailingPlayControl={trailingPlayControl}
               unavailable={unavailable}
               songHref={songPageHref(t)}
-              titleOpensSong={desktop}
+              titleOpensSong
               // Long names scroll on every screen; ones that fit stay still.
               marqueeTitle
             />

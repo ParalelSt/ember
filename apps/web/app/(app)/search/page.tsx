@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { TrackRow } from '@/components/track/TrackRow';
+import { songPageHref } from '@/lib/songPage';
 import { TrackMenu, renderTrackMenu } from '@/components/track/menus/TrackMenu';
 import { SearchResults } from '@/components/search/SearchResults';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -77,6 +78,8 @@ function NewSearchPage() {
           <TrackRow
             key={t.id}
             track={t}
+            songHref={songPageHref(t)}
+            titleOpensSong
             density="compact"
             marqueeTitle
             // Same player as the results below, as in the overlay: the row
