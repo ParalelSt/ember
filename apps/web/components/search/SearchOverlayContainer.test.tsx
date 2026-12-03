@@ -757,18 +757,14 @@ describe('SearchOverlayContainer, song page access', () => {
     expect(screen.getByTestId('track-row-title-link')).toHaveAttribute('href', '/track/b2');
   });
 
-  it('phone: only the cover links; tapping the title plays it', async () => {
+  it('phone: the cover and the title both link to the song page; the title does not play', async () => {
     desktop.value = false;
     expect(await search()).toHaveAttribute('href', '/track/b2');
-    expect(screen.queryByTestId('track-row-title-link')).toBeNull();
-    const title = screen.getByTestId('track-row-title');
+    const title = screen.getByTestId('track-row-title-link');
+    expect(title).toHaveAttribute('href', '/track/b2');
     expect(title.querySelector('[data-testid="marquee"]')).not.toBeNull();
     fireEvent.click(title);
-    expect(trackActions.onPlay).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'youtube:b2' }),
-      [expect.objectContaining({ id: 'youtube:b2' })],
-      { type: 'search', query: 'second wind' },
-    );
+    expect(trackActions.onPlay).not.toHaveBeenCalled();
   });
 });
 

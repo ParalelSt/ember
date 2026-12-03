@@ -125,7 +125,7 @@ describe('FriendsListening', () => {
     });
     renderWithClient();
 
-    fireEvent.click(await screen.findByText('Midnight Drive'));
+    fireEvent.click((await screen.findByText('Midnight Drive')).parentElement!);
     expect(playTrack).toHaveBeenCalledWith(track);
   });
 
@@ -183,7 +183,7 @@ describe('FriendsListening row layout (the phone Home)', () => {
       items: [{ userName: 'Robin', playedAt: new Date(NOW - 60_000).toISOString(), track }],
     });
     renderRow();
-    fireEvent.click(await screen.findByText('Midnight Drive'));
+    fireEvent.click((await screen.findByText('Midnight Drive')).parentElement!.parentElement!);
     expect(playTrack).toHaveBeenCalledWith(track);
   });
 
@@ -212,7 +212,7 @@ describe('FriendsListening desktop row layout (the desktop Home)', () => {
     expect(screen.getByRole('button', { name: 'Scroll right' })).toBeInTheDocument();
     expect(screen.getByText('Midnight Drive')).toHaveClass('text-[15px]');
     expect(screen.getByText('Robin · 5 min ago')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Midnight Drive'));
+    fireEvent.click(screen.getByText('Midnight Drive').parentElement!.parentElement!);
     expect(playTrack).toHaveBeenCalledWith(track);
   });
 });

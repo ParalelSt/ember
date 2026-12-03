@@ -373,7 +373,7 @@ describe('Because you played: the hero card', () => {
 describe('Home on a phone, playback', () => {
   it('a tap plays the track with its row as the list; a tap on the current track toggles', () => {
     render(<HomePage />);
-    fireEvent.click(screen.getByText('hist song 1'));
+    fireEvent.click(screen.getByText('hist song 1').parentElement!.parentElement!);
     expect(state.playTrack).toHaveBeenCalledWith(state.history[1], state.history);
     expect(state.toggle).not.toHaveBeenCalled();
   });
@@ -384,7 +384,7 @@ describe('Home on a phone, playback', () => {
     render(<HomePage />);
     const title = screen.getByText('hist song 1');
     expect(title).toHaveClass('text-ember');
-    fireEvent.click(title);
+    fireEvent.click(title.parentElement!.parentElement!);
     expect(state.toggle).toHaveBeenCalledTimes(1);
     expect(state.playTrack).not.toHaveBeenCalled();
   });
@@ -498,7 +498,7 @@ describe('Home on a desktop window (the owner\'s picks)', () => {
     state.isPlaying = true;
     render(<HomePage />);
     const row = within(screen.getByRole('region', { name: 'Recently played' }));
-    fireEvent.click(row.getByText('hist song 3'));
+    fireEvent.click(row.getByText('hist song 3').parentElement!.parentElement!);
     expect(state.playTrack).toHaveBeenCalledWith(state.history[3], state.history);
     expect(row.getByText('hist song 1')).toHaveClass('text-ember', 'text-[15px]');
     fireEvent.click(row.getByRole('button', { name: 'Pause' }));
@@ -529,7 +529,7 @@ describe('Home on a desktop window (the owner\'s picks)', () => {
     expect(document.querySelector('[data-hero]')).toBeNull();
     expect(region.getAllByRole('listitem')).toHaveLength(6);
     expect(region.getByRole('list')).toHaveClass('grid', 'gap-block');
-    fireEvent.click(region.getByText('rec song 3'));
+    fireEvent.click(region.getByText('rec song 3').parentElement!.parentElement!);
     expect(state.playTrack).toHaveBeenLastCalledWith(state.recommended[3], state.recommended);
   });
 

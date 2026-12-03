@@ -73,15 +73,14 @@ describe('SearchResults: click targets', () => {
     expect(link.querySelector('[data-testid="marquee"]')).not.toBeNull();
   });
 
-  it('phone: only the cover opens the song page; the title plays and scrolls when long', () => {
+  it('phone: the title opens the song page and does not play', () => {
     const { onPlay } = renderResults(undefined, 'phone');
     const first = rows()[0];
     expect(within(first).getByTestId('track-row-cover-link')).toHaveAttribute('href', '/track/a1');
-    expect(within(first).queryByTestId('track-row-title-link')).toBeNull();
-    const title = within(first).getByTestId('track-row-title');
-    expect(title.querySelector('[data-testid="marquee"]')).not.toBeNull();
+    const title = within(first).getByTestId('track-row-title-link');
+    expect(title).toHaveAttribute('href', '/track/a1');
     fireEvent.click(title);
-    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(onPlay).not.toHaveBeenCalled();
   });
 
   it('phone rows keep their buttons (play, menu slot) beside the scrolling title', () => {

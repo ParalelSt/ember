@@ -6,6 +6,7 @@ import { Artwork } from '@/components/primitives/Artwork';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import type { Track } from '@/types/track';
 import { cn } from '@/lib/utils';
+import { songPageHref } from '@/lib/songPage';
 
 interface Props {
   track: Track;
@@ -59,6 +60,11 @@ function ArtistLine({ track, className, kind }: { track: Track; className: strin
   );
 }
 
+function TrackTitle({ track, className }: { track: Track; className: string }) {
+  const href = songPageHref(track);
+  return href ? <Link href={href} onClick={(e) => e.stopPropagation()} className={cn(className, 'hover:underline')}>{track.title}</Link> : <span className={className}>{track.title}</span>;
+}
+
 /** Presentational only: a square track card with a hover-revealed play
  *  button. Playback state and the activate handler come from props. */
 export function TrackCard({ track, active = false, playing = false, onActivate, subtitle, artworkFallback, variant = 'card', kind, cover, titleLines = 2, className }: Props) {
@@ -109,7 +115,10 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
             active ? 'text-ember' : 'text-foreground',
           )}
         >
-          {track.title}
+          <TrackTitle
+            track={track}
+            className={cn('block', titleLines === 1 ? 'truncate' : 'line-clamp-2 break-words', 'font-bold', lg ? 'text-[15px]' : 'text-sm', active ? 'text-ember' : 'text-foreground')}
+          />
         </div>
         <ArtistLine track={track} kind={kind} className={cn('mt-inset truncate text-muted-foreground', lg ? 'text-[13px]' : 'text-xs')} />
         {subtitle != null && (
@@ -136,7 +145,7 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
       >
         {artworkFallback}
       </Artwork>
-      <div className="mt-3 truncate text-sm font-semibold">{track.title}</div>
+      <TrackTitle track={track} className="mt-3 block truncate text-sm font-semibold" />
       <ArtistLine track={track} className="mt-1 truncate text-xs text-muted-foreground" />
       {subtitle != null && (
         <div className="mt-1.5 truncate text-xs text-ember">{subtitle}</div>

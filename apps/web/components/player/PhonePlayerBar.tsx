@@ -12,6 +12,8 @@ import { useTrackArtSrc } from '@/lib/offlineNative';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { cn } from '@/lib/utils';
 import { isLiveTrack } from '@/lib/radio/station';
+import Link from 'next/link';
+import { songPageHref } from '@/lib/songPage';
 import type { Track } from '@/types/track';
 
 /** The player bar's chrome: the strip's own background and its top border.
@@ -111,9 +113,10 @@ export function PhonePlayerBar({
   // The whole row opens the full-screen view, except the buttons: pressing
   // play must only play, and next only skip.
   const openUnlessButton = (e: MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
     onOpen();
   };
+  const songHref = songPageHref(track);
 
   return (
     <div data-testid="phone-player-bar" data-no-tab-swipe className="flex flex-col">
@@ -131,23 +134,23 @@ export function PhonePlayerBar({
           // A real button, not a div in a clickable row: a keyboard or
           // screen-reader user could not reach the full-screen view any
           // other way. Not while the message shows: it has its own buttons.
-          <button
-            type="button"
-            data-testid="phone-player-title-row"
-            onClick={onOpen}
-            aria-label="Open player"
-            className="flex min-w-0 flex-1 items-center gap-row text-left"
-          >
-            <Artwork src={artSrc} className="size-art-bar shrink-0 rounded-md bg-art" />
+          <div data-testid="phone-player-title-row" className="flex min-w-0 flex-1 items-center gap-row text-left">
+            <button type="button" onClick={onOpen} aria-label="Open player" className="shrink-0 rounded-md">
+              <Artwork src={artSrc} className="size-art-bar shrink-0 rounded-md bg-art" />
+            </button>
             {/* min-w-0 flex-1: the marquee's box is sized by the row, never by
                 the title inside it, which is what keeps measuring it stable. */}
             <div className="min-w-0 flex-1">
-              <MarqueeText text={track.title} className="text-base font-semibold" />
+              {songHref ? (
+                <Link href={songHref} onClick={(e) => e.stopPropagation()} className="block min-w-0 hover:underline">
+                  <MarqueeText text={track.title} className="text-base font-semibold" />
+                </Link>
+              ) : <MarqueeText text={track.title} className="text-base font-semibold" />}
               <div className="truncate text-sm text-muted-foreground" title={track.artist}>
-                {track.artist}
+                {track.artistId ? <Link href={`/artist/${track.artistId}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{track.artist}</Link> : track.artist}
               </div>
             </div>
-          </button>
+          </div>
         )}
 
         {/* Hit boxes touch: the glyphs' own margins space them. */}
