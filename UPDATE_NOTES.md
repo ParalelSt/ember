@@ -1,3 +1,8 @@
+# 0.7.54: Hearts, song titles and PC updates
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.53: Faster, and a pile of fixes (android 0.4.37, windows, macos, linux 0.4.29)
 
 **Host: run `./update.sh` as usual. Run ./update.sh as usual. Nothing new to

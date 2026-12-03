@@ -26,6 +26,18 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'hearts-titles-updates',
+    version: '0.7.54',
+    date: '2026-12-03',
+    title: 'Hearts, song titles and PC updates',
+    summary: 'Only songs you liked show a filled heart, song titles open the song, and a stuck PC update can be tried again.',
+    bullets: [
+      'On artist pages and lists, only songs you liked show a filled heart again.',
+      'Tap a song\'s title to open its page; tapping the rest of the row still plays it.',
+      'On PC, an update that gets stuck now goes back to Retry instead of hanging on "Updating".',
+    ],
+  },
+  {
     id: 'faster-and-fixed',
     version: '0.7.53',
     date: '2026-11-25',
