@@ -3,11 +3,12 @@ import { render, screen } from '@testing-library/react';
 import { LikeButton } from './LikeButton';
 
 describe('LikeButton', () => {
-  it('keeps the heart visible in both states', () => {
+  it('draws an outline heart when not liked and a filled one when liked', () => {
     const { container, rerender } = render(<LikeButton liked={false} onToggle={() => {}} />);
-    expect(container.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
+    expect(container.querySelector('svg')).toHaveClass('phosphor-heart-outline');
     rerender(<LikeButton liked onToggle={() => {}} />);
-    expect(container.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
+    expect(container.querySelector('svg')).toHaveClass('phosphor-heart');
+    expect(container.querySelector('svg')).not.toHaveClass('phosphor-heart-outline');
   });
 
   it('labels itself Like and is unpressed when not liked', () => {

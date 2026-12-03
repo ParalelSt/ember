@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { HeartIcon } from '@/components/icons';
+import { HeartOutlineIcon } from '@/components/icons/HeartOutlineIcon';
 import { cn } from '@/lib/utils';
 
 export type LikeButtonSize = 'sm' | 'md';
@@ -41,7 +42,9 @@ export function LikeButton({ liked, onToggle, size = 'sm', label, className }: L
       aria-pressed={liked}
       aria-label={label ?? (liked ? 'Unlike' : 'Like')}
     >
-      <HeartIcon className={ICON[size]} />
+      {/* Filled only when liked: a filled heart on every row reads as
+          "liked" on all of them, whatever its colour. */}
+      {liked ? <HeartIcon className={ICON[size]} /> : <HeartOutlineIcon className={ICON[size]} />}
     </Button>
   );
 }
