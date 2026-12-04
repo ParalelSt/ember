@@ -6,7 +6,7 @@ import { Artwork } from '@/components/primitives/Artwork';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import type { Track } from '@/types/track';
 import { cn } from '@/lib/utils';
-import { songPageHref } from '@/lib/songPage';
+import { DESKTOP_ONLY_LINK, songPageHref } from '@/lib/songPage';
 
 interface Props {
   track: Track;
@@ -62,7 +62,7 @@ function ArtistLine({ track, className, kind }: { track: Track; className: strin
 
 function TrackTitle({ track, className }: { track: Track; className: string }) {
   const href = songPageHref(track);
-  return href ? <Link href={href} onClick={(e) => e.stopPropagation()} className={cn(className, 'hover:underline')}>{track.title}</Link> : <span className={className}>{track.title}</span>;
+  return href ? <Link href={href} onClick={(e) => e.stopPropagation()} className={cn(className, 'hover:underline', DESKTOP_ONLY_LINK)}>{track.title}</Link> : <span className={className}>{track.title}</span>;
 }
 
 /** Presentational only: a square track card with a hover-revealed play

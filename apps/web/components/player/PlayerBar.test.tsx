@@ -371,14 +371,11 @@ describe('PlayerBar', () => {
       expect(usePlayerStore.getState().nowPlayingOpen).toBe(true);
     });
 
-    it('links the title and artist without opening the full-screen player', () => {
+    it('has no song or artist links: a tap on the title opens the full-screen player, where the song page is', () => {
       render(<PlayerBar />);
-      const title = screen.getByRole('link', { name: TRACK.title });
-      expect(title).toHaveAttribute('href', '/track/v1');
-      fireEvent.click(title);
-      expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
-      const artist = screen.getByRole('link', { name: TRACK.artist });
-      expect(artist).toHaveAttribute('href', '/artist/a1');
+      expect(screen.queryByRole('link', { name: TRACK.title })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Open player' }));
+      expect(usePlayerStore.getState().nowPlayingOpen).toBe(true);
     });
   });
 

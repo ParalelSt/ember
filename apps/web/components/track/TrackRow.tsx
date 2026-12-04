@@ -13,6 +13,7 @@ import { CloseIcon, PauseIcon, PlayIcon, RefreshIcon, TrashIcon } from '@/compon
 import { formatTime } from '@/lib/format';
 import type { PlaylistPerson, Track } from '@/types/track';
 import { cn } from '@/lib/utils';
+import { DESKTOP_ONLY_LINK } from '@/lib/songPage';
 import { reasonLabel, reasonPhrase } from '@/lib/playback/unplayable';
 import { showsFocusRing } from '@/lib/playback/shortcuts';
 
@@ -190,7 +191,7 @@ export function TrackRow({
       onClick={stop}
       aria-label={`Open ${track.title}`}
       data-testid="track-row-cover-link"
-      className="shrink-0 rounded"
+      className={cn('shrink-0 rounded', DESKTOP_ONLY_LINK)}
     >
       {cover}
     </Link>
@@ -418,7 +419,7 @@ export function TrackRow({
                 href={titleLink}
                 onClick={stop}
                 data-testid="track-row-title-link"
-                className={cn('hover:underline', marqueeTitle ? 'block' : 'inline-block max-w-full truncate align-top')}
+                className={cn('hover:underline', DESKTOP_ONLY_LINK, marqueeTitle ? 'block' : 'inline-block max-w-full truncate align-top')}
               >
                 {marqueeTitle ? <MarqueeText text={track.title} /> : track.title}
               </Link>

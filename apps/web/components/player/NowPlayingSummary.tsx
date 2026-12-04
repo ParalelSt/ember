@@ -6,7 +6,7 @@ import { MarqueeText } from '@/components/player/MarqueeText';
 import { useTrackArtSrc } from '@/lib/offlineNative';
 import { cn } from '@/lib/utils';
 import type { Track } from '@/types/track';
-import { songPageHref } from '@/lib/songPage';
+import { DESKTOP_ONLY_LINK, songPageHref } from '@/lib/songPage';
 
 /** 'sm' is the player bar's left cluster (artwork beside one line each);
  *  'lg' is the full-screen view's header, whose artwork is a separate block
@@ -17,7 +17,7 @@ export type NowPlayingSummarySize = 'sm' | 'lg';
 // wrapper, which opens the full-screen view; artist navigation happens from
 // inside that view instead. Desktop keeps the direct link.
 const ARTIST_LINK: Record<NowPlayingSummarySize, string> = {
-  sm: 'hover:underline',
+  sm: cn('hover:underline', DESKTOP_ONLY_LINK),
   lg: 'hover:underline',
 };
 
@@ -106,7 +106,7 @@ export function NowPlayingSummary({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold" title={track?.title ?? ''}>
           {songPageHref(track) ? (
-            <Link href={songPageHref(track)!} onClick={(e) => e.stopPropagation()} className="hover:underline">
+            <Link href={songPageHref(track)!} onClick={(e) => e.stopPropagation()} className={cn('hover:underline', DESKTOP_ONLY_LINK)}>
               {track?.title}
             </Link>
           ) : track?.title ?? 'Nothing playing'}

@@ -7,10 +7,6 @@ import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/track';
 
-vi.mock('next/link', () => ({
-  default: ({ href, children, ...rest }: React.ComponentProps<'a'>) => <a href={href} {...rest}>{children}</a>,
-}));
-
 // base-ui's Slider reaches the repo root's hoisted React 18 through its own
 // copy, so it cannot render under happy-dom (see SeekBar.test.tsx, which
 // covers the real seek behaviour). The bar only needs it to be *there*.
@@ -107,9 +103,9 @@ describe('PhonePlayerBar', () => {
   it('draws the Balanced sizes: artwork 56, name 16, artist 14', () => {
     setup();
     const titleRow = screen.getByTestId('phone-player-title-row');
-    const art = titleRow.firstElementChild!.firstElementChild!;
+    const art = titleRow.firstElementChild!;
     const marquee = within(titleRow).getByTestId('marquee');
-    const artist = screen.getByRole('link', { name: TRACK.artist }).parentElement!;
+    const artist = marquee.nextElementSibling!;
     expect(sizePx(art)).toBe(56);
     expect(art).toHaveClass('shrink-0', 'rounded-md');
     expect(fontPx(marquee)).toBe(16);
@@ -184,24 +180,28 @@ describe('PhonePlayerBar', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('the row and artwork open the full-screen view, but title and artist links do not', () => {
+  it('a tap anywhere else on the row opens the full-screen view', () => {
     const { container, onOpen, onToggle } = setup();
     fireEvent.click(screen.getByTestId('phone-player-row'));
     fireEvent.click(container.querySelector('.size-art-bar')!);
-    fireEvent.click(screen.getByRole('link', { name: TRACK.artist }));
-    fireEvent.click(screen.getByRole('link', { name: TRACK.title }));
-    expect(screen.getByRole('link', { name: TRACK.title })).toHaveAttribute('href', '/track/v1');
-    expect(onOpen).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(screen.getByTestId('phone-player-title-row')).getByText(TRACK.artist));
+    fireEvent.click(within(screen.getByTestId('phone-player-title-row')).getByTestId('marquee'));
+    // Once per tap: nothing inside opens it a second time on the way up.
+    expect(onOpen).toHaveBeenCalledTimes(4);
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it('keeps a keyboard accessible Open player button on the artwork', () => {
+  // O9: the title area was a plain div, reachable only by a pointer tap. A
+  // keyboard or screen-reader user had no way to open the full-screen view
+  // (the row's own onClick is on a div, invisible to Tab).
+  it('makes the title area a real button labelled "Open player", reachable by keyboard', () => {
     const { onOpen } = setup();
-    const openButton = screen.getByRole('button', { name: 'Open player' });
-    expect(openButton).not.toBe(screen.getByTestId('phone-player-title-row'));
-    openButton.focus();
-    expect(document.activeElement).toBe(openButton);
-    fireEvent.click(openButton);
+    const titleButton = screen.getByRole('button', { name: 'Open player' });
+    expect(titleButton).toBe(screen.getByTestId('phone-player-title-row'));
+    expect(titleButton.tagName).toBe('BUTTON');
+    titleButton.focus();
+    expect(document.activeElement).toBe(titleButton);
+    fireEvent.click(titleButton);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
