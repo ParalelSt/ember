@@ -209,13 +209,21 @@ class ServiceCarTest {
     @Test fun `the car may use the buttons, strangers' commands stay the app's own`() {
         start()
         val connect = service.Callback().onConnect(session(), car)
-        // Robolectric has no Android Auto installed: the gate refuses it. The
-        // commands a car gets are checked on Ember's own connection instead.
+        // Robolectric has no Android Auto installed, so the gate does not
+        // know it: it still connects with the car's buttons (2026-12-04, a
+        // refused car's taps were dropped), but not the heart or the app's
+        // own commands. A full car's commands are checked on Ember's own
+        // connection instead.
+        assertTrue(connect.isAccepted)
+        assertTrue(connect.availableSessionCommands.contains(SessionCommand(EmberPlaybackService.COMMAND_SHUFFLE, Bundle.EMPTY)))
+        assertTrue(connect.availableSessionCommands.contains(SessionCommand(EmberPlaybackService.COMMAND_REPEAT, Bundle.EMPTY)))
+        assertTrue(connect.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+        assertFalse(connect.availableSessionCommands.contains(SessionCommand(CarButtons.COMMAND_LIKE, Bundle.EMPTY)))
+        assertFalse(connect.availableSessionCommands.contains(SessionCommand(EmberPlaybackService.COMMAND_SHUFFLE_STATE, Bundle.EMPTY)))
         val mine = service.Callback().onConnect(session(), own)
         val cmds = mine.availableSessionCommands
         assertTrue(cmds.contains(SessionCommand(CarButtons.COMMAND_LIKE, Bundle.EMPTY)))
         assertTrue(cmds.contains(SessionCommand(EmberPlaybackService.COMMAND_SHUFFLE_STATE, Bundle.EMPTY)))
-        assertFalse(connect.isAccepted)
     }
 
     // ── Media keys ──────────────────────────────────────────────────────
