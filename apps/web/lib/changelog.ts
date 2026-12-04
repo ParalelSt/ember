@@ -26,6 +26,17 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'phone-taps-play',
+    version: '0.7.55',
+    date: '2026-12-04',
+    title: 'Tapping a song plays it again',
+    summary: 'On phones, a tap on a song plays it instead of opening its page.',
+    bullets: [
+      'On phones, tapping a song\'s title or cover plays it again instead of opening the song page.',
+      'The player bar\'s title opens the full-screen player; the song page opens from there.',
+    ],
+  },
+  {
     id: 'hearts-titles-updates',
     version: '0.7.54',
     date: '2026-12-03',
