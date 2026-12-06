@@ -88,17 +88,23 @@ export function markSeen(state, ids) {
   return { ...state, seen, items: state.items.filter((i) => !seen[i.id]) };
 }
 
-/** Stamp `version` on every fixed/made item that has none. */
-export function stampRelease(state, version) {
+/** Stamp `version` on every fixed/made item without one that `isShipped`
+ *  accepts (default: all of them). Anything else is left alone; the
+ *  fixed/made items not stamped come back in `skipped`. */
+export function stampRelease(state, version, isShipped = () => true) {
   let count = 0;
+  const skipped = [];
   const items = state.items.map((i) => {
     if ((i.status === 'fixed' || i.status === 'made') && !i.version) {
-      count++;
-      return { ...i, version };
+      if (isShipped(i)) {
+        count++;
+        return { ...i, version };
+      }
+      skipped.push(i);
     }
     return i;
   });
-  return { state: { ...state, items }, count };
+  return { state: { ...state, items }, count, skipped };
 }
 
 const pad = (n) => String(n).padStart(2, '0');

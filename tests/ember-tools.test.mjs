@@ -224,9 +224,35 @@ test('tracker: release stamps only fixed and made items without a version', () =
   s = upsertItem(s, { id: '1', status: 'fixed', summary: 'a', link: 'l', at: '1' });
   s = upsertItem(s, { id: '2', status: 'made', summary: 'b', version: '0.7.0', link: 'l', at: '2' });
   s = upsertItem(s, { id: '3', status: 'open', summary: 'c', link: 'l', at: '3' });
-  const { state, count } = stampRelease(s, '0.7.31');
+  const { state, count } = stampRelease(s, '0.7.31', () => true);
   assert.equal(count, 1);
   assert.deepEqual(state.items.map((i) => i.version), ['0.7.31', '0.7.0', undefined]);
+});
+
+test('tracker: release stamps only the items isShipped accepts, skipped lists the rest', () => {
+  let s = emptyState();
+  s = upsertItem(s, { id: '1', status: 'fixed', summary: 'shipped', link: 'l', at: '1' });
+  s = upsertItem(s, { id: '2', status: 'fixed', summary: 'only on a branch', link: 'l', at: '2' });
+  s = upsertItem(s, { id: '3', status: 'made', summary: 'already out', version: '0.7.30', link: 'l', at: '3' });
+  s = upsertItem(s, { id: '4', status: 'made', summary: 'made, not shipped', link: 'l', at: '4' });
+  s = upsertItem(s, { id: '5', status: 'open', summary: 'accepted', link: 'l', at: '5' });
+  s = upsertItem(s, { id: '6', status: 'rejected', summary: 'no', reason: 'already there', link: 'l', at: '6' });
+  const { state, count, skipped } = stampRelease(s, '0.7.31', (i) => i.summary === 'shipped');
+  assert.equal(count, 1);
+  assert.deepEqual(state.items.map((i) => i.version), ['0.7.31', undefined, '0.7.30', undefined, undefined, undefined]);
+  assert.deepEqual(skipped.map((i) => i.id), ['2', '4']);
+});
+
+test('tracker: release never mutates the state it is given', () => {
+  let s = emptyState();
+  s = upsertItem(s, { id: '1', status: 'fixed', summary: 'a', link: 'l', at: '1' });
+  s = upsertItem(s, { id: '2', status: 'open', summary: 'b', link: 'l', at: '2' });
+  const before = JSON.parse(JSON.stringify(s));
+  const { state, count, skipped } = stampRelease(s, '0.7.31', () => false);
+  assert.equal(count, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), before);
+  assert.deepEqual(state.items.map((i) => i.version), [undefined, undefined]);
+  assert.deepEqual(skipped.map((i) => i.id), ['1']);
 });
 
 test('tracker: upsert updates by id, moves open to fixed and clears stale reason', () => {
