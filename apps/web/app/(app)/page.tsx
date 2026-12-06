@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import type { ReactNode } from 'react';
 import { TrackShelf } from '@/components/track/TrackShelf';
 import { TrackCard } from '@/components/track/TrackCard';
 import {
@@ -85,25 +86,15 @@ function NewHomePage() {
   const isDesktop = useIsDesktop();
   const collection = usePlayCollection();
 
-  const renderTrack = (t: Track, list: Track[], variant: 'card' | 'tile' | 'tile-lg') => {
-    const active = current?.id === t.id;
-    return (
-      <TrackCard
-        track={t}
-        variant={variant}
-        // Rows of songs read "Song · <artist>", Spotify's Recents tiles.
-        kind={variant === 'card' ? undefined : 'Song'}
-        artworkFallback={TILE_ART_FALLBACK}
-        active={active}
-        playing={isPlaying}
-        // Same rule the card used to own: re-tapping the current track
-        // toggles play/pause, any other card starts fresh.
-        onActivate={() => (active ? toggle() : playTrack(t, list))}
-      />
-    );
-  };
-  const renderCard = (t: Track, list: Track[]) => renderTrack(t, list, 'card');
-  const renderTile = (t: Track, list: Track[]) => renderTrack(t, list, isDesktop ? 'tile-lg' : 'tile');
+  // The player rebuilds its toggle whenever the song changes and the
+  // current id moves with it; the cards read both through a ref, so each
+  // shelf keeps one activate handler while it is on screen and the
+  // memoized cards skip every play/pause or song change that is not
+  // theirs. One handler per shelf: it queues that shelf's list.
+  const playState = useRef({ currentId: null as string | null, toggle: () => {} });
+  useEffect(() => {
+    playState.current = { currentId: current?.id ?? null, toggle };
+  });
   const { user } = useAuth();
   const [filter, setFilter] = useState<HomeFilter>('all');
   // Switching chips (All, Playlists, Mixes, Charts) starts the new view at the
@@ -154,6 +145,65 @@ function NewHomePage() {
   const seedTrack = history.find((t) => t.source === 'youtube');
   const { data: recommended = [], isLoading: recommendedLoading } = useQueryRecommended(seedTrack?.sourceId);
 
+  // One activate handler per shelf, so its cards can keep the same prop
+  // while they are on screen: it starts the song with that shelf as the
+  // queue, or toggles when the card is the song already playing (the rule
+  // the card used to own). The current id and the player's toggle come
+  // from the ref above, so the handler keeps its identity while songs
+  // change.
+  const activateRecommended = useCallback(
+    (track: Track) => {
+      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
+      playTrack(track, recommended);
+    },
+    [playTrack, recommended],
+  );
+  const activateTrending = useCallback(
+    (track: Track) => {
+      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
+      playTrack(track, trending);
+    },
+    [playTrack, trending],
+  );
+  const activateLiked = useCallback(
+    (track: Track) => {
+      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
+      playTrack(track, liked);
+    },
+    [playTrack, liked],
+  );
+  const activateHistory = useCallback(
+    (track: Track) => {
+      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
+      playTrack(track, history);
+    },
+    [playTrack, history],
+  );
+  // The cards a shelf renders: same card shape everywhere, the shelf's own
+  // handler for activation. renderTile is rebuilt when the playback state
+  // moves, but the props inside it are stable, so the memoized cards skip
+  // everything the change does not touch.
+  const renderTile = (t: Track, list: Track[], activate: (track: Track) => void) => (
+    <TrackCard
+      track={t}
+      variant={isDesktop ? 'tile-lg' : 'tile'}
+      // Rows of songs read "Song · <artist>", Spotify's Recents tiles.
+      kind="Song"
+      artworkFallback={TILE_ART_FALLBACK}
+      active={current?.id === t.id}
+      // Only the current card is told it is playing, so the rest are
+      // skipped by React.memo on a play/pause.
+      playing={current?.id === t.id ? isPlaying : false}
+      onActivate={activate}
+    />
+  );
+  const shelfRenderers: Record<string, (t: Track, list: Track[]) => ReactNode> = {
+    recommended: (t: Track, list: Track[]) => renderTile(t, list, activateRecommended),
+    trending: (t: Track, list: Track[]) => renderTile(t, list, activateTrending),
+    liked: (t: Track, list: Track[]) => renderTile(t, list, activateLiked),
+    history: (t: Track, list: Track[]) => renderTile(t, list, activateHistory),
+  };
+
   const { system, playlists } = useCollections();
   const { data: carlist } = useQueryLiveCarlist();
   const playbackContext = usePlayerStore((s) => s.context);
@@ -184,6 +234,16 @@ function NewHomePage() {
   const myName = publicName(user);
 
   const focused = focus ? sections.find((s) => s.key === focus && !s.hidden) : null;
+  // The focused view's cards share the same stable handler shape: one for
+  // the row the view shows, playing that row's list.
+  const focusedTracks = focused?.tracks;
+  const activateFocused = useCallback(
+    (track: Track) => {
+      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
+      playTrack(track, focusedTracks ?? []);
+    },
+    [playTrack, focusedTracks],
+  );
   // The full grid of one row, only for a row Home has on screen.
   const fullRow =
     rowParam && view.rows.includes(rowParam as HomeRowKey) && (isDesktop || rowParam !== 'recommended')
@@ -320,7 +380,7 @@ function NewHomePage() {
         // No Show all on Home's rows (the owner's pick): each holds all
         // its songs. The ?focus= views stay for old links.
         limit={Infinity}
-        renderCard={renderTile}
+        renderCard={shelfRenderers[s.key] ?? ((t, list) => renderTile(t, list, (track) => playTrack(track, list)))}
         rowKey={s.key}
       />
     );
@@ -333,7 +393,7 @@ function NewHomePage() {
           title={focused.title}
           tracks={focused.tracks}
           loading={focused.loading}
-          renderCard={renderCard}
+          renderCard={(t) => renderTile(t, focusedTracks ?? [], activateFocused)}
           lyricsOpen={lyricsOpen}
           fullscreen
         />

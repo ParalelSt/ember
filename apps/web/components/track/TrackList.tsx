@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { ClockIcon } from '@/components/icons';
 import { cn } from '@/lib/utils';
 import { TrackRow } from './TrackRow';
@@ -88,6 +88,25 @@ export function TrackList({
   isUnavailable,
   artworkSrcFor,
 }: Props) {
+  // Every row gets the same handlers, with its own track handed back as
+  // the argument, and only the active row gets `playing`: so a play/pause
+  // or a song change re-renders the rows that changed and React.memo
+  // (TrackRow) skips the rest. The player rebuilds its toggle and pages
+  // rebuild their play callback whenever the song changes, so the handlers
+  // read the latest ones through a ref and keep a single identity for the
+  // list's whole life (the same trick useTrackActions uses for onLike).
+  const latest = useRef({ onPlay, tracks, context, onToggle, selection });
+  useEffect(() => {
+    latest.current = { onPlay, tracks, context, onToggle, selection };
+  });
+  const handlePlay = useCallback((track: Track) => {
+    const { onPlay: play, tracks: list, context: listContext } = latest.current;
+    play(track, list, listContext);
+  }, []);
+  const handleToggle = useCallback(() => latest.current.onToggle(), []);
+  const handleSelect = useCallback((track: Track) => latest.current.selection?.toggle(track.id), []);
+  const handleRemove = useCallback((track: Track) => onRemove?.(track.id), [onRemove]);
+
   if (!tracks?.length) return <EmptyState className="text-sm">No tracks</EmptyState>;
 
   return (
@@ -114,6 +133,7 @@ export function TrackList({
         </div>
       {tracks.map((t, i) => {
         const unavailable = !!isUnavailable?.(t);
+        const active = currentId === t.id;
         return (
         <TrackRow
           key={t.id}
@@ -125,20 +145,23 @@ export function TrackList({
           density="list"
           showRank={showRank}
           showAlbum={showAlbum}
-          active={currentId === t.id}
-          playing={isPlaying}
+          active={active}
+          // Only the current row says whether it is playing: the rest are
+          // paused as far as their row is concerned, so a play/pause or a
+          // song change re-renders at most the old and the new row.
+          playing={active ? isPlaying : false}
           // The set carries ids and song keys, so this covers variants too.
           liked={onLike ? likedIds.has(canonicalId(t.id)) : undefined}
           artworkSrc={artworkSrcFor?.(t) ?? undefined}
-          onPlay={() => onPlay(t, tracks, context)}
-          onToggle={onToggle}
-          onLike={onLike ? () => onLike(t) : undefined}
-          onRemove={onRemove ? () => onRemove(t.id) : undefined}
+          onPlay={handlePlay}
+          onToggle={handleToggle}
+          onLike={onLike}
+          onRemove={onRemove ? handleRemove : undefined}
           trailing={trailing?.(t)}
           trailingPlayControl={trailingPlayControl}
           unavailable={unavailable}
-          onReplace={unavailable && onReplace ? () => onReplace(t) : undefined}
-          onSelect={selection?.selecting ? () => selection.toggle(t.id) : undefined}
+          onReplace={unavailable && onReplace ? onReplace : undefined}
+          onSelect={selection?.selecting ? handleSelect : undefined}
           selected={selection?.selecting ? selection.isSelected(t.id) : false}
           addedLabel={selection?.selecting ? addedLabel?.(t) : undefined}
           addedBy={addedBy?.(t)}

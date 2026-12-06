@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Artwork } from '@/components/primitives/Artwork';
@@ -14,9 +15,11 @@ interface Props {
   active?: boolean;
   /** The player is playing: only meaningful together with `active`. */
   playing?: boolean;
-  /** Tapping the card or its button. The caller decides what that means
+  /** Tapping the card or its button. The card hands its own track back, so
+   *  a shelf of cards can give every card the same handler and its props
+   *  stay stable for React.memo. The caller decides what that means
    *  (toggle when this track is already current, otherwise start it). */
-  onActivate: () => void;
+  onActivate: (track: Track) => void;
   /** Optional third line below the artist, e.g. FriendsListening's
    *  "<name> · <time ago>". Omitted entirely (no empty line) when not
    *  given, so Home's cards render exactly as before. */
@@ -66,13 +69,19 @@ function TrackTitle({ track, className }: { track: Track; className: string }) {
 }
 
 /** Presentational only: a square track card with a hover-revealed play
- *  button. Playback state and the activate handler come from props. */
-export function TrackCard({ track, active = false, playing = false, onActivate, subtitle, artworkFallback, variant = 'card', kind, cover, titleLines = 2, className }: Props) {
+ *  button. Playback state and the activate handler come from props.
+ *  Memoized: a shelf hands every card stable handlers and marks the
+ *  current card alone, so a play/pause or song change re-renders only the
+ *  cards it touched. */
+export const TrackCard = memo(function TrackCard({ track, active = false, playing = false, onActivate, subtitle, artworkFallback, variant = 'card', kind, cover, titleLines = 2, className }: Props) {
+  // The card's whole surface is one activation: tap anywhere, or the play
+  // button. The title and artist links stop propagation on their own.
+  const activate = () => onActivate(track);
   if (variant === 'tile' || variant === 'tile-lg') {
     const lg = variant === 'tile-lg';
     return (
       <div
-        onClick={onActivate}
+        onClick={activate}
         data-active={active || undefined}
         className={cn('group min-w-0 cursor-pointer select-none', className)}
       >
@@ -92,7 +101,7 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
           <PlayButton
             size="sm"
             playing={active && playing}
-            onClick={(e) => { e.stopPropagation(); onActivate(); }}
+            onClick={(e) => { e.stopPropagation(); activate(); }}
             className={cn(
               'absolute right-2 bottom-2 shadow-soft',
               // The current track keeps its button showing (pause while it
@@ -129,7 +138,7 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
   }
   return (
     <div
-      onClick={onActivate}
+      onClick={activate}
       className={cn(
         'group relative p-4 rounded-xl bg-card hover:bg-card/80 transition-colors cursor-pointer',
         className,
@@ -153,7 +162,7 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
       <PlayButton
         size="sm"
         playing={active && playing}
-        onClick={(e) => { e.stopPropagation(); onActivate(); }}
+        onClick={(e) => { e.stopPropagation(); activate(); }}
         className={cn(
           'absolute right-4 bottom-14 transition-all',
           // The playing card keeps its button visible (showing pause);
@@ -165,4 +174,18 @@ export function TrackCard({ track, active = false, playing = false, onActivate, 
       />
     </div>
   );
-}
+}, (a, b) =>
+  // Default memo equality is enough for the cards: the shelf hands every
+  // card stable handlers and marks the current one alone.
+  a.track === b.track
+  && a.active === b.active
+  && a.playing === b.playing
+  && a.onActivate === b.onActivate
+  && a.subtitle === b.subtitle
+  && a.artworkFallback === b.artworkFallback
+  && a.variant === b.variant
+  && a.kind === b.kind
+  && a.cover === b.cover
+  && a.titleLines === b.titleLines
+  && a.className === b.className
+);

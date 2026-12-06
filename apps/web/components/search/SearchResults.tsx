@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { TrackRow } from '@/components/track/TrackRow';
 import type { TrackActions } from '@/components/track/TrackList';
@@ -207,6 +207,22 @@ export const SearchResults = memo(function SearchResults({
   isUnavailable,
   artworkSrcFor,
 }: SearchResultsProps) {
+  // Every row gets the same handlers, with its own track handed back as
+  // the argument, and only the active row gets `playing`: so a play/pause
+  // or a song change re-renders the rows that changed and React.memo
+  // (TrackRow) skips the rest. onPlay and onToggle are rebuilt by their
+  // hooks whenever the song changes, so the handlers read the latest ones
+  // through a ref and keep a single identity (the same trick
+  // useTrackActions uses for onLike).
+  const latest = useRef({ onPlay, onToggle, view, context });
+  useEffect(() => {
+    latest.current = { onPlay, onToggle, view, context };
+  });
+  const handlePlay = useCallback((track: Track) => {
+    const { onPlay: play, view: currentView, context: listContext } = latest.current;
+    play(track, currentView.tracks, listContext);
+  }, []);
+  const handleToggle = useCallback(() => latest.current.onToggle(), []);
   // Which run the fades belong to: the query the results answer. A change
   // restarts them all from the top (Arrival above), without remounting.
   const run = context?.type === 'search' ? (context.query ?? '') : '';
@@ -232,19 +248,20 @@ export const SearchResults = memo(function SearchResults({
 
   const renderTrack = (row: Extract<SearchView['rows'][number], { kind: 'track' }>, i: number, index: number) => {
     const t = row.track;
+    const active = currentId === t.id;
     return (
       <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
         <TrackRow
           track={t}
           index={index}
           density="list"
-          active={currentId === t.id}
-          playing={isPlaying}
+          active={active}
+          playing={active ? isPlaying : false}
           liked={onLike ? likedIds.has(canonicalId(t.id)) : undefined}
           artworkSrc={artworkSrcFor?.(t) ?? undefined}
-          onPlay={() => onPlay(t, view.tracks, context)}
-          onToggle={onToggle}
-          onLike={onLike ? () => onLike(t) : undefined}
+          onPlay={handlePlay}
+          onToggle={handleToggle}
+          onLike={onLike}
           trailing={trailing?.(t)}
           trailingPlayControl={trailingPlayControl}
           unavailable={!!isUnavailable?.(t)}
@@ -297,19 +314,20 @@ export const SearchResults = memo(function SearchResults({
         const t = row.track;
         const index = trackIndex++;
         const unavailable = !!isUnavailable?.(t);
+        const active = currentId === t.id;
         return (
           <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
             <TrackRow
               track={t}
               index={index}
               density="list"
-              active={currentId === t.id}
-              playing={isPlaying}
+              active={active}
+              playing={active ? isPlaying : false}
               liked={onLike ? likedIds.has(canonicalId(t.id)) : undefined}
               artworkSrc={artworkSrcFor?.(t) ?? undefined}
-              onPlay={() => onPlay(t, view.tracks, context)}
-              onToggle={onToggle}
-              onLike={onLike ? () => onLike(t) : undefined}
+              onPlay={handlePlay}
+              onToggle={handleToggle}
+              onLike={onLike}
               trailing={trailing?.(t)}
               trailingPlayControl={trailingPlayControl}
               unavailable={unavailable}

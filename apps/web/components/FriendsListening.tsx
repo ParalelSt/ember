@@ -42,7 +42,9 @@ export function FriendsListening({ layout = 'cards' }: { layout?: 'cards' | 'row
               key={`${i}-${item.userName}-${item.track.id}`}
               variant={lg ? 'tile-lg' : 'tile'}
               track={item.track}
-              onActivate={() => playTrack(item.track)}
+              // playTrack starts this track on its own; a friend card never
+              // toggles (it has no active/playing state).
+              onActivate={playTrack}
               subtitle={ago ? `${item.userName} · ${ago}` : item.userName}
               artworkFallback={MUSIC_ICON_FALLBACK}
             />
@@ -70,7 +72,9 @@ export function FriendsListening({ layout = 'cards' }: { layout?: 'cards' | 'row
             <div key={`${i}-${item.userName}-${item.track.id}`} className="w-40 shrink-0">
               <TrackCard
                 track={item.track}
-                onActivate={() => playTrack(item.track)}
+                // playTrack starts this track on its own; a friend card never
+                // toggles (it has no active/playing state).
+                onActivate={playTrack}
                 subtitle={ago ? `${item.userName} · ${ago}` : item.userName}
                 artworkFallback={MUSIC_ICON_FALLBACK}
               />

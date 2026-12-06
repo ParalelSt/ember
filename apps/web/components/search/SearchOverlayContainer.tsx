@@ -110,6 +110,21 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
   // rebuilt every render, the mutate function is not, and the recents list
   // below only rebuilds when its rows do.
   const removeRecent = removeRecentTrack.mutate;
+  // Per-row remove handlers, built once per recents list: the rows' menu
+  // node carries one, and the memoized rows must not see a new closure
+  // every time the player state around them changed.
+  const removeHandlers = useMemo(
+    () => new Map(recentTracks.map((t) => [t.id, () => removeRecent(t.id)])),
+    [recentTracks, removeRecent],
+  );
+  // The player rebuilds its toggle whenever the song changes; the recents
+  // rows read it through a ref, so their prop keeps one identity and the
+  // memoized rows skip every change that does not touch them.
+  const onToggleRef = useRef(trackActions.onToggle);
+  useEffect(() => {
+    onToggleRef.current = trackActions.onToggle;
+  }, [trackActions]);
+  const handleToggle = useCallback(() => onToggleRef.current(), []);
 
   // The phone sheet is the voice UI there: closing it (Back, the arrow, a
   // navigation) ends any listening. Otherwise the mic stays on behind the
@@ -143,17 +158,19 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
                 marqueeTitle
                 trailingPlayControl
                 // Same player as the results below: one source of truth for
-                // which row is current and whether it is paused.
+                // which row is current and whether it is paused. Only the
+                // current row is told it is playing, so the memoized rows
+                // skip a play/pause or song change that is not theirs.
                 active={trackActions.currentId === t.id}
-                playing={trackActions.isPlaying}
+                playing={trackActions.currentId === t.id ? trackActions.isPlaying : false}
                 artworkFallback={RECENTS_FALLBACK}
                 artworkSrc={trackActions.artworkSrcFor(t)}
-                onPlay={() => trackActions.onPlay(t)}
-                onToggle={trackActions.onToggle}
+                onPlay={trackActions.onPlay}
+                onToggle={handleToggle}
                 trailing={
                   <TrackMenu
                     track={t}
-                    onRemove={() => removeRecent(t.id)}
+                    onRemove={removeHandlers.get(t.id)}
                     removeLabel="Remove from recent searches"
                   />
                 }

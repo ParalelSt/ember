@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { memo, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -41,13 +41,15 @@ export interface TrackRowProps {
   playing?: boolean;
   /** Omit to hide the heart entirely (queue, search recents, picker). */
   liked?: boolean;
-  /** Start this track. Omitting it makes the row inert (the queue sheet's
-   *  "Now playing" row, which is a label rather than a control). */
-  onPlay?: () => void;
+  /** Start this track. The row hands its own track back, so a list can give
+   *  every row the same handler and its props stay stable for React.memo.
+   *  Omitting it makes the row inert (the queue sheet's "Now playing" row,
+   *  which is a label rather than a control). */
+  onPlay?: (track: Track) => void;
   /** Play/pause the current track: used by the leading cell when `active`. */
   onToggle?: () => void;
-  onLike?: () => void;
-  onRemove?: () => void;
+  onLike?: (track: Track) => void;
+  onRemove?: (track: Track) => void;
   /** aria-label for the remove button; search recents names the track. */
   removeLabel?: string;
   /** Extra controls beside the heart (the More menu). */
@@ -67,7 +69,7 @@ export interface TrackRowProps {
   unavailable?: boolean;
   /** Opens the find-replacement flow. Only rendered on an unavailable row,
    *  and only where a replacement is actionable (a playlist, or Liked). */
-  onReplace?: () => void;
+  onReplace?: (track: Track) => void;
   /** Rendered inside the artwork box when the track has no art. Omit and a
    *  track without art gets no box at all, which is what the list rows and
    *  the picker have always done. */
@@ -83,8 +85,8 @@ export interface TrackRowProps {
   /** Select mode (copying songs to another playlist): the play column
    *  turns into a tick box, a click anywhere on the row toggles it, and
    *  nothing on the row plays, follows a link or opens a menu. `list`
-   *  density only. */
-  onSelect?: () => void;
+   *  density only. The row hands its own track back. */
+  onSelect?: (track: Track) => void;
   selected?: boolean;
   /** When the song was added ("12 Jun"), shown in select mode on a wide
    *  row, where the menu and heart were. */
@@ -107,10 +109,58 @@ export interface TrackRowProps {
   className?: string;
 }
 
+/** Whether two rendered trailing nodes say the same thing to the row: the
+ *  same component, same key, and every prop identical (the same track, the
+ *  same handlers). A list rebuilds the trailing element on every render
+ *  without it meaning anything new, and this is what lets the memoized row
+ *  see through that. */
+function shallowNodeEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ea = a as ReactElement;
+  const eb = b as ReactElement;
+  if (ea.type !== eb.type || ea.key !== eb.key) return false;
+  const pa = ea.props as Record<string, unknown>;
+  const pb = eb.props as Record<string, unknown>;
+  const keys = Object.keys(pa);
+  if (keys.length !== Object.keys(pb).length) return false;
+  return keys.every((k) => pa[k] === pb[k]);
+}
+
+/** Whether two plain objects hold the same values (the added-by person). */
+function shallowByEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const oa = a as Record<string, unknown>;
+  const ob = b as Record<string, unknown>;
+  const keys = Object.keys(oa);
+  if (keys.length !== Object.keys(ob).length) return false;
+  return keys.every((k) => oa[k] === ob[k]);
+}
+
+/** Whether the next props describe the same row as the last. Lists hand
+ *  every row stable handlers and pass `playing` to the active row only, so
+ *  a play/pause or a song change re-renders the rows that changed and the
+ *  memo skips the rest. The trailing menu node and the added-by object are
+ *  rebuilt per list render without meaning anything new, so those compare
+ *  by what they hold. Exported for the render-counting tests. */
+export function trackRowPropsEqual(prev: TrackRowProps, next: TrackRowProps): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  for (const key of keys) {
+    const a = prev[key as keyof TrackRowProps];
+    const b = next[key as keyof TrackRowProps];
+    if (a === b) continue;
+    if (key === 'trailing' && shallowNodeEqual(a, b)) continue;
+    if (key === 'addedBy' && shallowByEqual(a, b)) continue;
+    return false;
+  }
+  return true;
+}
+
 /** Presentational only: one track line. `list` is the full row used on
  *  collection, album, artist and search pages; `compact` is the tighter
  *  line used in the queue sheet, search recents and the track picker. */
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track,
   index = 0,
   showRank = false,
@@ -155,7 +205,7 @@ export function TrackRow({
           toast.message(`Couldn't play "${track.title}": ${reasonPhrase(track.unavailableReason)}.`);
           return;
         }
-        onPlay();
+        onPlay(track);
       }
     : undefined;
   const duration = formatTime(track.durationSec, { empty: '--:--' });
@@ -209,21 +259,21 @@ export function TrackRow({
       )}
       // Compact rows play on a single click, so the remove press must not
       // reach the row underneath.
-      onClick={(e) => { e.stopPropagation(); onRemove(); }}
+      onClick={(e) => { e.stopPropagation(); onRemove(track); }}
       aria-label={removeLabel}
     >
       {compact ? <CloseIcon className="h-3.5 w-3.5" /> : <TrashIcon className="h-3.5 w-3.5" />}
     </Button>
   ) : null;
 
-  const like = liked !== undefined && onLike ? <LikeButton liked={liked} onToggle={onLike} /> : null;
+  const like = liked !== undefined && onLike ? <LikeButton liked={liked} onToggle={() => onLike(track)} /> : null;
 
   const replace = unavailable && onReplace ? (
     <Button
       variant="ghost"
       size="icon"
       className="h-8 w-8 text-ember hover:text-ember"
-      onClick={(e) => { e.stopPropagation(); onReplace(); }}
+      onClick={(e) => { e.stopPropagation(); onReplace(track); }}
       aria-label="Find replacement"
       title="Find replacement"
     >
@@ -349,12 +399,12 @@ export function TrackRow({
         // player's play/pause (lib/playback/shortcuts).
         if (e.key === ' ' && !showsFocusRing(e.currentTarget)) return;
         e.preventDefault();
-        if (selecting) onSelect?.();
+        if (selecting) onSelect?.(track);
         else playOrToast?.();
       }}
       onClick={(e) => {
         if (e.detail > 1 || (e.target as HTMLElement).closest('button, a, input, [role="checkbox"], [role="menuitem"]')) return;
-        if (selecting) onSelect?.();
+        if (selecting) onSelect?.(track);
         else playOrToast?.();
       }}
       className={cn(
@@ -370,7 +420,7 @@ export function TrackRow({
       )}
     >
       {selecting && (
-        <Checkbox checked={selected} onChange={onSelect} label={`Select ${track.title}`} className="justify-self-center" />
+        <Checkbox checked={selected} onChange={() => onSelect(track)} label={`Select ${track.title}`} className="justify-self-center" />
       )}
       {!trailingPlayControl && !selecting && (
         <div className="relative hidden @3xl:grid place-items-center h-8 w-8">
@@ -487,4 +537,4 @@ export function TrackRow({
       )}
     </div>
   );
-}
+}, trackRowPropsEqual);
