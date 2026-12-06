@@ -9,15 +9,43 @@ import { makeTrack } from '@/test-utils/fakeBackend';
 
 const screenSize = vi.hoisted(() => ({ desktop: true }));
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => screenSize.desktop }));
-vi.mock('@/components/ui/dropdown-menu', () => ({
-  DropdownMenu: ({ children }: PropsWithChildren) => <div data-testid="dropdown">{children}</div>,
-  DropdownMenuTrigger: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => <button type="button" {...rest}>{children}</button>,
-  DropdownMenuContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DropdownMenuGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DropdownMenuItem: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => <button type="button" onClick={onClick}>{children}</button>,
-  DropdownMenuLabel: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DropdownMenuSeparator: () => <hr />,
-}));
+// The app's menus: a Base UI dropdown on desktop. The mock wires the
+// trigger through the open/onOpenChange props the real Root carries, so a
+// click opens the menu and mounts its content, exactly as the real one.
+vi.mock('@/components/ui/dropdown-menu', async () => {
+  const { createContext, useContext } = await import('react') as typeof import('react');
+  const Toggle = createContext<null | ((next: boolean) => void)>(null);
+  return {
+    DropdownMenu: ({
+      onOpenChange,
+      children,
+    }: PropsWithChildren<{ open?: boolean; onOpenChange?: (next: boolean) => void }>) => (
+      <Toggle.Provider value={onOpenChange ?? null}>
+        <div data-testid="dropdown">{children}</div>
+      </Toggle.Provider>
+    ),
+    DropdownMenuTrigger: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => {
+      const toggle = useContext(Toggle);
+      return (
+        <button
+          type="button"
+          {...rest}
+          onClick={(e) => {
+            (rest.onClick as ((e: unknown) => void) | undefined)?.(e);
+            toggle?.(true);
+          }}
+        >
+          {children}
+        </button>
+      );
+    },
+    DropdownMenuContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
+    DropdownMenuGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
+    DropdownMenuItem: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => <button type="button" onClick={onClick}>{children}</button>,
+    DropdownMenuLabel: ({ children }: PropsWithChildren) => <div>{children}</div>,
+    DropdownMenuSeparator: () => <hr />,
+  };
+});
 vi.mock('@/components/ui/sheet', () => ({
   Sheet: ({ open, children }: PropsWithChildren<{ open?: boolean }>) => (open ? <div>{children}</div> : null),
   SheetContent: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => {
@@ -57,9 +85,12 @@ beforeEach(() => {
 });
 
 describe('QueueRowMenu on desktop', () => {
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'More' }));
+
   it('lists Play next, Remove from queue, Go to artist and Add to playlist in the dropdown', () => {
     show();
     expect(screen.getByTestId('dropdown')).toBeInTheDocument();
+    open();
     fireEvent.click(screen.getByRole('button', { name: /Play next/ }));
     expect(props.onPlayNext).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Remove from queue/ }));
@@ -73,6 +104,7 @@ describe('QueueRowMenu on desktop', () => {
 
   it('the new playlist dialog does not reach the row', () => {
     show();
+    open();
     fireEvent.click(screen.getByRole('button', { name: /New playlist/ }));
     fireEvent.click(screen.getByRole('button', { name: 'in the dialog' }));
     expect(row).not.toHaveBeenCalled();
@@ -86,6 +118,7 @@ describe('QueueRowMenu on desktop', () => {
     expect(screen.queryByRole('button', { name: /Play next/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Go to artist/ })).toBeNull();
     expect(screen.queryByText('Add to playlist')).toBeNull();
+    open();
     expect(screen.getByRole('button', { name: /Remove from queue/ })).toBeInTheDocument();
   });
 });

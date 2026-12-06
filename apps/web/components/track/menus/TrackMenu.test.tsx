@@ -1,4 +1,4 @@
-import type { MenuAction } from '@/components/ui/action-sheet';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Track } from '@/types/track';
@@ -9,23 +9,69 @@ const toastSuccess = vi.fn();
 const toastError = vi.fn();
 
 // The menu itself (dropdown or phone sheet) is AddToPlaylistMenu's; here it
-// just lists the actions TrackMenu hands it.
+// just renders the deferred actions TrackMenu hands it, in place of the
+// real one. Plain wrappers stand in for the dropdown primitives, since the
+// deferred actions render through them (the real menu would provide the
+// Base UI context these tests do not set up).
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => <button {...rest}>{children}</button>,
+  DropdownMenuContent: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuItem: ({
+    children,
+    onClick,
+    render,
+    variant,
+  }: PropsWithChildren<{ onClick?: () => void; render?: ReactNode; variant?: string }>) => {
+    // The real item carries its variant as data-variant (destructive rows
+    // read red), and `render` swaps the element (a link item).
+    const rest = { 'data-variant': variant ?? 'default' };
+    return render ? (
+      <a role="menuitem" href={(render as { props: { href: string } }).props.href} onClick={onClick} {...rest}>
+        {children}
+      </a>
+    ) : (
+      <div role="menuitem" onClick={onClick} {...rest}>
+        {children}
+      </div>
+    );
+  },
+  DropdownMenuSeparator: () => <hr />,
+  DropdownMenuGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuLabel: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href?: string; children?: ReactNode }) => (
+    <a href={href} {...rest}>{children}</a>
+  ),
+}));
+// The menu itself (dropdown or phone sheet) is AddToPlaylistMenu's; here it
+// just renders the deferred actions TrackMenu hands it, in place of the
+// real one.
 vi.mock('./AddToPlaylistMenu', () => ({
-  AddToPlaylistMenu: ({ actions, footer }: { actions?: MenuAction[]; footer?: MenuAction }) => (
+  // Outside the real menu the dropdown shape stands in (see FALLBACK_SLOT),
+  // so the mock need not provide a slot context itself.
+  useAddMenuSlot: () => ({ shape: 'dropdown', run: (fn: () => void) => fn }),
+  AddToPlaylistMenu: ({
+    rowActions,
+    footer,
+  }: {
+    rowActions?: ReactNode;
+    footer?: { label: string; icon: () => ReactNode; onSelect: () => void; destructive?: boolean };
+  }) => (
     <div>
-      <button type="button">{actions?.length ? 'More' : 'Add to playlist'}</button>
+      <button type="button">More</button>
       <div role="menu">
-        {[...(actions ?? []), ...(footer ? [{ ...footer, key: `footer-${footer.key}` }] : [])].map((a) => (
-          a.href ? (
-            <a key={a.key} role="menuitem" href={a.href} data-key={a.key}>
-              {a.label}
-            </a>
-          ) : (
-            <div key={a.key} role="menuitem" data-key={a.key} data-destructive={a.destructive ? 'true' : undefined} onClick={a.onSelect}>
-              {a.label}
+        {rowActions}
+        {footer && (
+          <>
+            <hr />
+            {/* The real menu marks the footer's tone with data-variant. */}
+            <div role="menuitem" data-variant={footer.destructive ? 'destructive' : 'default'} onClick={footer.onSelect}>
+              {footer.label}
             </div>
-          )
-        ))}
+          </>
+        )}
       </div>
     </div>
   ),
@@ -187,7 +233,7 @@ describe('TrackMenu block (owner request 2026-10-22)', () => {
 });
 
 describe('TrackMenu Remove (recent searches, /dizajn R1-R4)', () => {
-  const keys = () => screen.getAllByRole('menuitem').map((m) => m.getAttribute('data-key'));
+  const names = () => screen.getAllByRole('menuitem').map((m) => m.textContent?.trim() ?? '');
   const removeItem = () => screen.getByRole('menuitem', { name: 'Remove from recent searches' });
 
   for (const [style, place, red] of [
@@ -199,11 +245,14 @@ describe('TrackMenu Remove (recent searches, /dizajn R1-R4)', () => {
     it(`${style}: Remove is ${place}${red ? ', in red' : ''}, and runs onRemove`, () => {
       const onRemove = vi.fn();
       render(<TrackMenu track={track} onRemove={onRemove} removeLabel="Remove from recent searches" removeStyle={style} />);
-      const k = keys();
-      if (place === 'first') expect(k[0]).toBe('remove');
-      if (place === 'last') expect(k[k.length - 1]).toBe('remove');
-      if (place === 'footer') expect(k[k.length - 1]).toBe('footer-remove');
-      expect(removeItem().getAttribute('data-destructive')).toBe(red ? 'true' : null);
+      const n = names();
+      if (place === 'first') expect(n[0]).toBe('Remove from recent searches');
+      if (place === 'last') expect(n[n.length - 1]).toBe('Remove from recent searches');
+      // R4 sits apart at the very end, after a divider; the others sit in
+      // the actions list itself (R3 as its first entry).
+      if (place === 'first') expect(removeItem().previousElementSibling).toBeNull();
+      else expect(removeItem().previousElementSibling?.tagName).toBe(place === 'footer' ? 'HR' : 'DIV');
+      expect(removeItem()).toHaveAttribute('data-variant', red ? 'destructive' : 'default');
       fireEvent.click(removeItem());
       expect(onRemove).toHaveBeenCalledTimes(1);
     });
@@ -218,8 +267,8 @@ describe('TrackMenu Remove (recent searches, /dizajn R1-R4)', () => {
 it("owner's pick: without a style, Remove is the last item, plain, with an X (R1)", () => {
   render(<TrackMenu track={track} onRemove={vi.fn()} removeLabel="Remove from recent searches" />);
   const items = screen.getAllByRole('menuitem');
-  expect(items[items.length - 1].getAttribute('data-key')).toBe('remove');
-  expect(items[items.length - 1].getAttribute('data-destructive')).toBeNull();
+  expect(items[items.length - 1].textContent?.trim()).toBe('Remove from recent searches');
+  expect(items[items.length - 1]).toHaveAttribute('data-variant', 'default');
 });
 
 describe('TrackMenu: Go to song / Go to artist', () => {

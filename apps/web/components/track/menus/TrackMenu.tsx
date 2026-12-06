@@ -1,12 +1,13 @@
 'use client';
-
+import Link from 'next/link';
 import { toast } from 'sonner';
-import { AddToPlaylistMenu } from './AddToPlaylistMenu';
+import { AddToPlaylistMenu, useAddMenuSlot } from './AddToPlaylistMenu';
 import { canShare, shareTrack } from '../ShareButton';
 import { ArtistIcon, BlockIcon, CloseIcon, MusicIcon, QueueIcon, RadioIcon, RefreshIcon, ShareIcon, TrashIcon } from '@/components/icons';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useBlockedTracks } from '@/hooks/useBlockedTracks';
-import type { MenuAction } from '@/components/ui/action-sheet';
+import { ActionSheetItem, type MenuAction } from '@/components/ui/action-sheet';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { usePlayer } from '@/components/player/PlayerProvider';
 import { addToQueue } from '@/lib/playback/addToQueue';
 import { isLiveTrack } from '@/lib/radio/station';
@@ -27,14 +28,7 @@ import type { Track } from '@/types/track';
 export type RemoveStyle = 'R1' | 'R2' | 'R3' | 'R4';
 export const DEFAULT_REMOVE_STYLE: RemoveStyle = 'R1';
 
-export function TrackMenu({
-  track,
-  onRematch,
-  onRemove,
-  removeLabel = 'Remove',
-  removeStyle = DEFAULT_REMOVE_STYLE,
-  triggerClassName,
-}: {
+interface TrackMenuProps {
   track: Track;
   onRematch?: () => void;
   onRemove?: () => void;
@@ -42,10 +36,55 @@ export function TrackMenu({
   removeStyle?: RemoveStyle;
   /** The More button's look, where it is not a row's (the song page). */
   triggerClassName?: string;
+}
+
+/** A row's menu. Everything expensive about it (the player, auth and
+ *  blocked-tracks subscriptions, the playlists query, the two add
+ *  mutations) mounts only while the menu is open: a closed row renders
+ *  just the light More button AddToPlaylistMenu owns. The row's own
+ *  actions need those subscriptions to build, so they are handed over as
+ *  a component and AddToPlaylistMenu mounts it into the open menu. */
+export function TrackMenu({
+  track,
+  onRematch,
+  onRemove,
+  removeLabel = 'Remove',
+  removeStyle = DEFAULT_REMOVE_STYLE,
+  triggerClassName,
+}: TrackMenuProps) {
+  const red = removeStyle === 'R2' || removeStyle === 'R4';
+  const remove: MenuAction | null = onRemove
+    ? { key: 'remove', label: removeLabel, icon: red ? TrashIcon : CloseIcon, onSelect: onRemove, destructive: red }
+    : null;
+  return (
+    <AddToPlaylistMenu
+      track={track}
+      allowAdd={!isUnavailable(track)}
+      footer={remove && removeStyle === 'R4' ? remove : undefined}
+      triggerClassName={triggerClassName}
+      rowActions={<TrackMenuRowActions track={track} onRematch={onRematch} remove={remove} removeStyle={removeStyle} />}
+    />
+  );
+}
+
+/** The row's own menu items. Mounts only while the menu is open (see
+ *  TrackMenu); renders them as sheet rows or dropdown items, whichever the
+ *  open menu is. */
+function TrackMenuRowActions({
+  track,
+  onRematch,
+  remove,
+  removeStyle = DEFAULT_REMOVE_STYLE,
+}: {
+  track: Track;
+  onRematch?: () => void;
+  remove: MenuAction | null;
+  removeStyle?: RemoveStyle;
 }) {
   const { playTrack, startRadio } = usePlayer();
   const { user } = useAuth();
   const { isBlocked, block, unblock } = useBlockedTracks();
+  const { shape, run } = useAddMenuSlot();
   const blocked = isBlocked(track);
 
   // Blocked: never in radio, mixes or recommendations again (owner request
@@ -78,10 +117,6 @@ export function TrackMenu({
     toast.success(`Started radio from "${track.title}"`);
   };
 
-  const red = removeStyle === 'R2' || removeStyle === 'R4';
-  const remove: MenuAction | null = onRemove
-    ? { key: 'remove', label: removeLabel, icon: red ? TrashIcon : CloseIcon, onSelect: onRemove, destructive: red }
-    : null;
   const songHref = songPageHref(track);
   const artistHref = artistPageHref(track);
   // Following the link is the action; the sheet closes on the way.
@@ -98,14 +133,36 @@ export function TrackMenu({
     ...(remove && (removeStyle === 'R1' || removeStyle === 'R2') ? [remove] : []),
   ];
 
+  if (shape === 'sheet') {
+    return (
+      <>
+        {actions.map((a) => (
+          <ActionSheetItem
+            key={a.key}
+            icon={a.icon}
+            href={a.href}
+            onSelect={run(a.onSelect)}
+            tone={a.destructive ? 'destructive' : undefined}
+          >
+            {a.label}
+          </ActionSheetItem>
+        ))}
+      </>
+    );
+  }
   return (
-    <AddToPlaylistMenu
-      allowAdd={!isUnavailable(track)}
-      track={track}
-      actions={actions}
-      footer={remove && removeStyle === 'R4' ? remove : undefined}
-      triggerClassName={triggerClassName}
-    />
+    <>
+      {actions.map((a) => (
+        <DropdownMenuItem
+          key={a.key}
+          onClick={a.onSelect}
+          render={a.href ? <Link href={a.href} /> : undefined}
+          variant={a.destructive ? 'destructive' : undefined}
+        >
+          <a.icon className="h-3.5 w-3.5" /> {a.label}
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 

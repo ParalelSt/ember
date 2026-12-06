@@ -3,24 +3,50 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Track } from '@/types/track';
 
-vi.mock('@/components/ui/dropdown-menu', () => ({
-  DropdownMenu: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children, ...rest }: ComponentProps<'button'>) => <button {...rest}>{children}</button>,
-  DropdownMenuContent: ({ children }: PropsWithChildren) => <div role="menu">{children}</div>,
-  DropdownMenuSeparator: () => <hr />,
-  DropdownMenuGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  DropdownMenuLabel: ({ children }: PropsWithChildren) => <div data-testid="menu-label">{children}</div>,
-  DropdownMenuItem: ({
-    children,
-    onClick,
-    className,
-    disabled,
-  }: PropsWithChildren<{ onClick?: () => void; className?: string; disabled?: boolean }>) => (
-    <div role="menuitem" onClick={disabled ? undefined : onClick} className={className} aria-disabled={disabled || undefined}>
-      {children}
-    </div>
-  ),
-}));
+// The app's menus: a Base UI dropdown on desktop. The mock wires the
+// trigger through the open/onOpenChange props the real Root carries, so a
+// click opens the menu and mounts its content, exactly as the real one.
+vi.mock('@/components/ui/dropdown-menu', async () => {
+  const { createContext, useContext } = await import('react') as typeof import('react');
+  const Toggle = createContext<null | ((next: boolean) => void)>(null);
+  return {
+    DropdownMenu: ({
+      open: _open,
+      onOpenChange,
+      children,
+    }: PropsWithChildren<{ open?: boolean; onOpenChange?: (next: boolean) => void }>) => (
+      <Toggle.Provider value={onOpenChange ?? null}>{children}</Toggle.Provider>
+    ),
+    DropdownMenuTrigger: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => {
+      const toggle = useContext(Toggle);
+      return (
+        <button
+          {...rest}
+          onClick={(e) => {
+            (rest.onClick as ((e: unknown) => void) | undefined)?.(e);
+            toggle?.(true);
+          }}
+        >
+          {children}
+        </button>
+      );
+    },
+    DropdownMenuContent: ({ children }: PropsWithChildren) => <div role="menu">{children}</div>,
+    DropdownMenuSeparator: () => <hr />,
+    DropdownMenuGroup: ({ children }: PropsWithChildren) => <div>{children}</div>,
+    DropdownMenuLabel: ({ children }: PropsWithChildren) => <div data-testid="menu-label">{children}</div>,
+    DropdownMenuItem: ({
+      children,
+      onClick,
+      className,
+      disabled,
+    }: PropsWithChildren<{ onClick?: () => void; className?: string; disabled?: boolean }>) => (
+      <div role="menuitem" onClick={disabled ? undefined : onClick} className={className} aria-disabled={disabled || undefined}>
+        {children}
+      </div>
+    ),
+  };
+});
 const dialog = vi.hoisted(() => ({ onCreate: null as null | ((name: string, tracks: unknown[]) => Promise<unknown>) }));
 vi.mock('@/components/track/menus/CreatePlaylistDialog', () => ({
   CreatePlaylistDialog: ({ onCreate }: { onCreate: (name: string, tracks: unknown[]) => Promise<unknown> }) => {
@@ -87,6 +113,7 @@ describe('AddToPlaylistMenu', () => {
     const trigger = screen.getByRole('button', { name: 'More' });
     expect(trigger).toHaveClass('xl:hidden');
     expect(trigger).toHaveAttribute('title', 'More');
+    fireEvent.click(trigger);
     const names = screen.getAllByRole('menuitem').map((i) => i.textContent?.trim());
     expect(names[0]).toBe('Share');
     expect(names).toContain('Mine');
@@ -100,13 +127,15 @@ describe('AddToPlaylistMenu', () => {
 
   it('lists playlists shared with you as places to add to', () => {
     render(<AddToPlaylistMenu track={track} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add to playlist' }));
     expect(screen.getByRole('menuitem', { name: 'Road trip' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /Move/ })).toBeNull();
   });
 
   it('asks which playlists have the song only while the menu is open', () => {
     const { rerender } = render(<AddToPlaylistMenu track={track} open={false} />);
-    expect(lib.containing).toHaveBeenLastCalledWith('youtube:x', false);
+    // Closed, the menu's content (and with it the query) is not mounted at all.
+    expect(lib.containing).not.toHaveBeenCalled();
     rerender(<AddToPlaylistMenu track={track} open />);
     expect(lib.containing).toHaveBeenLastCalledWith('youtube:x', true);
   });
@@ -218,7 +247,7 @@ describe('AddToPlaylistMenu New playlist', () => {
   it('a song that fails to go into the new playlist does not say the playlist was not created', async () => {
     lib.createMutateAsync.mockResolvedValue({ id: 'p9', name: 'Fresh' });
     lib.addMutateAsync.mockRejectedValue(Object.assign(new Error('offline'), { status: 0 }));
-    render(<AddToPlaylistMenu track={track} />);
+    render(<AddToPlaylistMenu track={track} open />);
     await dialog.onCreate!('Fresh', [track]);
     expect(toast.error).toHaveBeenCalledWith('Created "Fresh", but 1 track couldn\'t be added. Please try adding it again.');
     expect(toast.error).not.toHaveBeenCalledWith(expect.stringMatching(/Couldn't create/));
@@ -228,7 +257,7 @@ describe('AddToPlaylistMenu New playlist', () => {
 describe('AddToPlaylistMenu New playlist that could not be made', () => {
   it('toasts and rejects, so the New playlist dialog stays open with what was typed', async () => {
     lib.createMutateAsync.mockRejectedValue(new Error('server down'));
-    render(<AddToPlaylistMenu track={track} />);
+    render(<AddToPlaylistMenu track={track} open />);
     await expect(dialog.onCreate!('Fresh', [track])).rejects.toThrow('server down');
     expect(toast.error).toHaveBeenCalledWith("Couldn't create the playlist, please try again.");
     expect(lib.addMutateAsync).not.toHaveBeenCalled();
