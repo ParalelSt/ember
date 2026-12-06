@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import { experimental_streamedQuery as streamedQuery, skipToken, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -85,9 +85,14 @@ export function useSearchQuery(initialQ = '') {
     // triggers a search.
     const t = setTimeout(() => {
       const next = q.trim();
-      setDebouncedQ((cur) => {
-        if (next !== cur) pinnedCache.delete(normalizeForSearch(next));
-        return next;
+      // Low priority: the settled query swapping the results (and the
+      // streamed answer growing them) must never outrank the keystroke
+      // the listener is mid-way through typing.
+      startTransition(() => {
+        setDebouncedQ((cur) => {
+          if (next !== cur) pinnedCache.delete(normalizeForSearch(next));
+          return next;
+        });
       });
     }, 250);
     return () => clearTimeout(t);
@@ -164,15 +169,25 @@ export function useSearchQuery(initialQ = '') {
   };
 
   // Playing a result also saves it to recent searches; everything else about
-  // playback comes from useTrackActions.
-  const onPlay = (track: Track, list?: Track[], context?: PlaybackContext | null) => {
-    if (pinned?.q !== debouncedQ) {
-      pinOwn(debouncedQ, own);
-      setPinned({ q: debouncedQ, own });
-    }
-    addRecentTrack.mutate(track);
-    trackActions.onPlay(track, list, context);
-  };
+  // playback comes from useTrackActions. Stable across renders so lists
+  // memoized around it (the overlay's results) only rebuild when the data
+  // behind it actually changes, not on every keystroke.
+  const onPlay = useCallback(
+    (track: Track, list?: Track[], context?: PlaybackContext | null) => {
+      if (pinned?.q !== debouncedQ) {
+        pinOwn(debouncedQ, own);
+        setPinned({ q: debouncedQ, own });
+      }
+      addRecentTrack.mutate(track);
+      trackActions.onPlay(track, list, context);
+    },
+    // The narrow deps are the point: mutate (stable in TanStack Query) and
+    // the player's playTrack, not the objects that hold them, which are
+    // rebuilt every render and would rebuild this (and every list memoized
+    // around it) with them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above: the member expressions are the stable deps
+    [pinned, debouncedQ, own, addRecentTrack.mutate, trackActions.onPlay],
+  );
 
   return {
     q,

@@ -48,6 +48,20 @@ vi.mock('@/components/track/menus/TrackMenu', () => ({
   ),
 }));
 
+// The real SearchResults behind a counting wrapper: the perf test below
+// asserts the rows are NOT re-rendered per keystroke, so it has to see the
+// renders React actually makes of that subtree.
+const resultsRenders = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/components/search/SearchResults', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/search/SearchResults')>();
+  const Real = actual.SearchResults;
+  const Counting = (props: import('@/components/search/SearchResults').SearchResultsProps) => {
+    resultsRenders.count += 1;
+    return <Real {...props} />;
+  };
+  return { ...actual, SearchResults: Counting };
+});
+
 const trackActions = vi.hoisted(() => ({
   currentId: null as string | null,
   isPlaying: false,
@@ -143,6 +157,7 @@ beforeEach(() => {
   online.value = true;
   pathname.value = '/';
   desktop.value = true;
+  resultsRenders.count = 0;
   useUiStore.setState({ searchOpen: true });
 });
 
@@ -780,5 +795,39 @@ describe('SearchOverlayContainer, own matches first', () => {
     fireEvent.change(box(), { target: { value: 'demetori' } });
     await new Promise((r) => setTimeout(r, 400));
     expect(screen.queryByText('Necro Fantasia')).toBeNull();
+  });
+});
+
+// The typing cost: the results (up to ~60 rows, each with a marquee, a menu
+// and links) hang off memoized nodes that do not depend on the typed text,
+// so a keystroke re-renders the box and the overlay around them, never the
+// rows themselves.
+describe('SearchOverlayContainer, typing is cheap', () => {
+  it('keystrokes inside the debounce window do not re-render the results on screen', async () => {
+    api.search.mockResolvedValue({ tracks: [makeTrack()] });
+    renderOverlay();
+
+    fireEvent.change(box(), { target: { value: 'd' } });
+    await screen.findAllByText('Midnight Drive');
+    // Let the settle that follows the first answer (pinning own matches)
+    // flush before the baseline, so only keystroke renders can move it.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const renders = resultsRenders.count;
+    expect(renders).toBeGreaterThan(0);
+
+    // Three more keystrokes: the box keeps every one, and the rows on
+    // screen are handed over as the same elements React rendered before.
+    fireEvent.change(box(), { target: { value: 'da' } });
+    fireEvent.change(box(), { target: { value: 'daf' } });
+    fireEvent.change(box(), { target: { value: 'daft' } });
+    expect(box()).toHaveValue('daft');
+    expect(resultsRenders.count).toBe(renders);
+
+    // The counter does count real renders: once the debounce settles on the
+    // new query, the new answer renders.
+    await waitFor(() => expect(resultsRenders.count).toBeGreaterThan(renders), { timeout: 3000 });
+    expect((await screen.findAllByText('Midnight Drive'))[0]).toBeInTheDocument();
   });
 });

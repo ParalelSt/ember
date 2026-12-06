@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { TrackRow } from '@/components/track/TrackRow';
 import type { TrackActions } from '@/components/track/TrackList';
@@ -39,13 +39,29 @@ export interface SearchResultsProps extends TrackActions {
   trailingPlayControl?: boolean;
 }
 
-/** One arriving row. Its delay is fixed when it first appears, so a later
- *  arrival (which shifts where the next batch starts counting) never
- *  restarts or rewinds a fade that already ran. */
-function Arrival({ delayMs, children }: { delayMs: number; children: ReactNode }) {
-  const [delay] = useState(delayMs);
+/** One arriving row. Within one run (one query) the delay is fixed when the
+ *  row first appears, so a later arrival (which shifts where the next batch
+ *  starts counting) never restarts or rewinds a fade that already ran. A new
+ *  run (a new query) recomputes it from the top and restarts the fade in
+ *  place: the row keeps its DOM node, only the animation starts over. */
+function Arrival({ delayMs, run, children }: { delayMs: number; run: string; children: ReactNode }) {
+  const [seen, setSeen] = useState({ run, delay: delayMs });
+  if (seen.run !== run) setSeen({ run, delay: delayMs });
+  const ref = useRef<HTMLDivElement>(null);
+  // A CSS animation only starts again if the element stops animating for a
+  // beat: drop the animation name, force the style to be read back (which
+  // is what makes the browser forget the one that ran), then let the
+  // stylesheet's rule return. The inline delay survives both writes, and
+  // nothing here is remounted, so rows two results share keep their DOM.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.animationName = 'none';
+    void el.offsetWidth;
+    el.style.animationName = '';
+  }, [run]);
   return (
-    <div data-testid="search-row" className="ember-row-in" style={{ animationDelay: `${delay}ms` }}>
+    <div ref={ref} data-testid="search-row" className="ember-row-in" style={{ animationDelay: `${seen.delay}ms` }}>
       {children}
     </div>
   );
@@ -171,9 +187,12 @@ function ArtistCards({ artists }: { artists: SearchArtist[] }) {
 /** Presentational: the search results as they arrive, from a SearchView
  *  (lib/search/view). Rows only ever join at the end, and each one fades in
  *  a moment after the one above it, counted from the first row of the
- *  arrival it came with. Mount it with `key={query}` so a new query starts
- *  counting from the top again. */
-export function SearchResults({
+ *  arrival it came in with. A new query (a changed `context.query`) counts
+ *  every fade from the top again: the rows both results share keep their
+ *  DOM nodes, only their animations start over. Memoized, so a parent that
+ *  re-renders around it (a search box being typed in) does not re-render a
+ *  single row. */
+export const SearchResults = memo(function SearchResults({
   view,
   platform,
   context,
@@ -188,12 +207,21 @@ export function SearchResults({
   isUnavailable,
   artworkSrcFor,
 }: SearchResultsProps) {
+  // Which run the fades belong to: the query the results answer. A change
+  // restarts them all from the top (Arrival above), without remounting.
+  const run = context?.type === 'search' ? (context.query ?? '') : '';
   // The row count the last render saw and where the newest arrival began
   // ("adjusting state while rendering": settled before anything mounts).
+  // A new run always counts from the top again.
   const count = view.rows.length;
-  const [seen, setSeen] = useState({ count: 0, batchStart: 0 });
-  const batchStart = seen.count === count ? seen.batchStart : count > seen.count ? seen.count : 0;
-  if (seen.count !== count) setSeen({ count, batchStart });
+  const [seen, setSeen] = useState({ run, count: 0, batchStart: 0 });
+  const batchStart =
+    seen.run === run && seen.count === count
+      ? seen.batchStart
+      : seen.run === run && count > seen.count
+        ? seen.count
+        : 0;
+  if (seen.run !== run || seen.count !== count) setSeen({ run, count, batchStart });
 
   if (!count) return <EmptyState className="text-sm">No tracks</EmptyState>;
 
@@ -205,7 +233,7 @@ export function SearchResults({
   const renderTrack = (row: Extract<SearchView['rows'][number], { kind: 'track' }>, i: number, index: number) => {
     const t = row.track;
     return (
-      <Arrival key={row.key} delayMs={delayFor(i)}>
+      <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
         <TrackRow
           track={t}
           index={index}
@@ -261,7 +289,7 @@ export function SearchResults({
       {view.rows.map((row, i) => {
         if (row.kind === 'artists') {
           return (
-            <Arrival key={row.key} delayMs={delayFor(i)}>
+            <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
               <SearchArtists artists={row.artists} layout={desktop ? 'rows' : 'grid'} playColumn={!trailingPlayControl} />
             </Arrival>
           );
@@ -270,7 +298,7 @@ export function SearchResults({
         const index = trackIndex++;
         const unavailable = !!isUnavailable?.(t);
         return (
-          <Arrival key={row.key} delayMs={delayFor(i)}>
+          <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
             <TrackRow
               track={t}
               index={index}
@@ -295,4 +323,4 @@ export function SearchResults({
       })}
     </div>
   );
-}
+});

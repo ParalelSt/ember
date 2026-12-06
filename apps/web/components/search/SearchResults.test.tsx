@@ -208,6 +208,81 @@ describe('SearchResults: rows fade in one after another', () => {
     expect(delays().at(-1)).toBe(`${MAX_STAGGER_ROWS * STAGGER_MS}ms`);
   });
 
+  // A new query used to remount the whole list (key={query}) to restart the
+  // fades; now the fades restart in place and the rows both queries share
+  // keep their DOM.
+  describe('a new query restarts the fades without remounting the rows', () => {
+    function renderWith(view: ComponentProps<typeof SearchResults>) {
+      return render(<SearchResults {...view} />);
+    }
+
+    const props = (
+      view: ComponentProps<typeof SearchResults>['view'],
+      query: string,
+      over: Partial<ComponentProps<typeof SearchResults>> = {},
+    ): ComponentProps<typeof SearchResults> => ({
+      platform: 'desktop',
+      trailingPlayControl: true,
+      currentId: null,
+      isPlaying: false,
+      likedIds: new Set<string>(),
+      onPlay: vi.fn(),
+      onToggle: vi.fn(),
+      context: { type: 'search', query },
+      view,
+      ...over,
+    });
+
+    it('a new query restarts the fades from the top, and the rows it shares keep their DOM nodes', () => {
+      const p1 = parts({ uploads: [], artists: [], songs: [t('a1', 'First'), t('b2', 'Second'), t('c3', 'Third')], videos: [] });
+      const { rerender } = renderWith(props(buildSearchView('x', p1), 'x'));
+      const before = rows();
+      expect(delays()).toEqual(['0ms', `${STAGGER_MS}ms`, `${2 * STAGGER_MS}ms`]);
+
+      const p2 = parts({ uploads: [], artists: [], songs: [t('b2', 'Second'), t('a1', 'First')], videos: [] });
+      rerender(<SearchResults {...props(buildSearchView('y', p2), 'y')} />);
+
+      const after = rows();
+      expect(after).toHaveLength(2);
+      // Same elements, reordered: b2 led before at 40ms and leads again, a1
+      // was first and is second now. c3, dropped by the new query, is gone.
+      expect(after[0]).toBe(before[1]);
+      expect(after[1]).toBe(before[0]);
+      // The fades recount from the top for the new query: neither row keeps
+      // the delay it froze in the old one.
+      expect(delays()).toEqual(['0ms', `${STAGGER_MS}ms`]);
+      expect(after.every((r) => r.classList.contains('ember-row-in'))).toBe(true);
+    });
+
+    it('a kept row fade restarts on its own DOM node: the animation is dropped and given back in place', () => {
+      // Every fade restart goes through one style write: drop the
+      // animation name for a beat, then let the stylesheet's rule back in.
+      const writes: string[] = [];
+      const styleProto = Object.getPrototypeOf(document.createElement('div').style) as CSSStyleDeclaration;
+      const setProperty = styleProto.setProperty;
+      styleProto.setProperty = function (this: CSSStyleDeclaration, name: string, value: string, priority?: string) {
+        if (name === 'animation-name') writes.push(value);
+        return setProperty.call(this, name, value, priority);
+      };
+      try {
+        const p1 = parts({ uploads: [], artists: [], songs: [t('a1', 'First'), t('b2', 'Second')], videos: [] });
+        const { rerender } = renderWith(props(buildSearchView('x', p1), 'x'));
+        const before = rows();
+        // Mount: one drop/give-back per row.
+        expect(writes).toEqual(['none', '', 'none', '']);
+
+        const p2 = parts({ uploads: [], artists: [], songs: [t('a1', 'First')], videos: [] });
+        rerender(<SearchResults {...props(buildSearchView('y', p2), 'y')} />);
+
+        // The kept row restarts its animation in place; nothing remounted.
+        expect(rows()[0]).toBe(before[0]);
+        expect(writes.slice(4)).toEqual(['none', '']);
+      } finally {
+        styleProto.setProperty = setProperty;
+      }
+    });
+  });
+
   describe('the stylesheet', () => {
     const css = fs.readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8');
 

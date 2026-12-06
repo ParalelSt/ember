@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { SearchNoResults } from '@/components/search/SearchNoResults';
 import { TrackRow } from '@/components/track/TrackRow';
@@ -106,6 +106,10 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     searchFailed,
     onPlay,
   } = useSearchQuery();
+  // The mutation function, not the mutation result: the result object is
+  // rebuilt every render, the mutate function is not, and the recents list
+  // below only rebuilds when its rows do.
+  const removeRecent = removeRecentTrack.mutate;
 
   // The phone sheet is the voice UI there: closing it (Back, the arrow, a
   // navigation) ends any listening. Otherwise the mic stays on behind the
@@ -118,53 +122,70 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     if (!open && !isDesktop) cancelVoice();
   }, [open, isDesktop, cancelVoice]);
 
-  const recentsNode = recentTracks.length > 0 ? (
-    <div className="mb-2">
-      <SectionHeader title="Recent searches" className="mb-3" />
-      <div className="flex flex-col">
-        {recentTracks.map((t) => (
-          <TrackRow
-            key={t.id}
-            track={t}
-            density="compact"
-            marqueeTitle
-            trailingPlayControl
-            // Same player as the results below: one source of truth for
-            // which row is current and whether it is paused.
-            active={trackActions.currentId === t.id}
-            playing={trackActions.isPlaying}
-            artworkFallback={RECENTS_FALLBACK}
-            artworkSrc={trackActions.artworkSrcFor(t)}
-            onPlay={() => trackActions.onPlay(t)}
-            onToggle={trackActions.onToggle}
-            trailing={
-              <TrackMenu
+  // Built with useMemo, and never on the typed text: `q` is not among the
+  // dependencies, so while the listener types, the rows on screen (up to
+  // sixty of them, each with a marquee, a menu and links) are handed to
+  // SearchOverlay as the very same elements React rendered last time, and
+  // nothing inside them re-renders per keystroke. Everything a node depends
+  // on is referentially stable across keystrokes: trackActions and onPlay
+  // come memoized out of their hooks, view out of useSearchQuery.
+  const recentsNode = useMemo(
+    () =>
+      recentTracks.length > 0 ? (
+        <div className="mb-2">
+          <SectionHeader title="Recent searches" className="mb-3" />
+          <div className="flex flex-col">
+            {recentTracks.map((t) => (
+              <TrackRow
+                key={t.id}
                 track={t}
-                onRemove={() => removeRecentTrack.mutate(t.id)}
-                removeLabel="Remove from recent searches"
+                density="compact"
+                marqueeTitle
+                trailingPlayControl
+                // Same player as the results below: one source of truth for
+                // which row is current and whether it is paused.
+                active={trackActions.currentId === t.id}
+                playing={trackActions.isPlaying}
+                artworkFallback={RECENTS_FALLBACK}
+                artworkSrc={trackActions.artworkSrcFor(t)}
+                onPlay={() => trackActions.onPlay(t)}
+                onToggle={trackActions.onToggle}
+                trailing={
+                  <TrackMenu
+                    track={t}
+                    onRemove={() => removeRecent(t.id)}
+                    removeLabel="Remove from recent searches"
+                  />
+                }
               />
-            }
-          />
-        ))}
-      </div>
-    </div>
-  ) : null;
+            ))}
+          </div>
+        </div>
+      ) : null,
+    [recentTracks, trackActions, removeRecent],
+  );
 
-  // Keyed by the query: a new search counts its arrival fades from the
-  // top again.
-  const resultsNode = !hasResults ? (
-    <SearchNoResults query={debouncedQ} />
-  ) : (
-    <SearchResults
-      key={debouncedQ}
-      view={view}
-      platform={isDesktop ? 'desktop' : 'phone'}
-      context={{ type: 'search', query: debouncedQ }}
-      trailing={renderTrackMenu}
-      trailingPlayControl
-      {...trackActions}
-      onPlay={onPlay}
-    />
+  const resultsNode = useMemo(
+    () =>
+      !hasResults ? (
+        <SearchNoResults query={debouncedQ} />
+      ) : (
+        // No key on the query: remounting the list threw away every row's
+        // DOM (marquee, menu, links, art) on each settled keystroke. The
+        // arrival fade restarts inside SearchResults instead, off the
+        // context's query, and rows the old and new results share keep
+        // their DOM nodes.
+        <SearchResults
+          view={view}
+          platform={isDesktop ? 'desktop' : 'phone'}
+          context={{ type: 'search', query: debouncedQ }}
+          trailing={renderTrackMenu}
+          trailingPlayControl
+          {...trackActions}
+          onPlay={onPlay}
+        />
+      ),
+    [hasResults, debouncedQ, view, isDesktop, trackActions, onPlay],
   );
 
   if (hidden) return null;
