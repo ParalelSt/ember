@@ -1,15 +1,17 @@
 /** A row's menu used to mount in full with the row: fifty rows meant fifty
- *  playlists query observers, fifty player subscriptions and a blocked
- *  query each. Now a closed row renders only the light More button, and
- *  the real menu (TrackMenu's actions plus AddToPlaylistMenu's queries and
- *  mutations) mounts while that row's menu is open. These tests pin the
- *  mount behaviour from the QueryClient's own cache. */
+ *  playlists query observers (each with its 30 s poll), fifty player
+ *  subscriptions and a blocked query each. Now a closed row renders only
+ *  the light More button, and the real menu (TrackMenu's actions plus
+ *  AddToPlaylistMenu's queries and mutations) mounts while that row's menu
+ *  is open. The restricted-imports rule keeps react-query out of
+ *  components/track/**, so these tests go through the shared QueryProvider
+ *  and count what the observers do: a mounted playlists observer fetches,
+ *  and fifty closed rows fetch nothing. */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TrackList } from './TrackList';
 import { renderTrackMenu } from './menus/TrackMenu';
-import { QK } from '@/hooks/useLibrary';
+import { QueryProvider } from '@/components/providers/QueryProvider';
 import type { TrackActions } from './TrackList';
 import type { Track } from '@/types/track';
 
@@ -111,23 +113,15 @@ function actions(): TrackActions {
 const ROWS = 50;
 const tracks = Array.from({ length: ROWS }, (_, i) => makeTrack(i));
 
-function makeClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
-}
-
-function renderList(client: QueryClient) {
+function renderList() {
   return render(
-    <QueryClientProvider client={client}>
+    <QueryProvider>
       <TrackList tracks={tracks} trailing={renderTrackMenu} {...actions()} />
-    </QueryClientProvider>,
+    </QueryProvider>,
   );
 }
 
 const moreButtons = () => screen.getAllByRole('button', { name: 'More' });
-
-/** Observers mounted on the playlists query, read from the client's cache. */
-const playlistObservers = (client: QueryClient) =>
-  client.getQueryCache().find({ queryKey: QK.playlists })?.getObserversCount() ?? 0;
 
 /** A phone long press lands as a tap: the pointer goes down, the button is
  *  held, then the browser's click fires on release. */
@@ -139,29 +133,28 @@ function longPress(button: Element) {
 }
 
 beforeEach(() => {
+  api.listPlaylists.mockClear();
   api.listPlaylists.mockImplementation(async () => ({ playlists: [{ id: 'p1', name: 'Cool list', role: 'owner' }] }));
 });
 
 describe('TrackList row menus mount only while open', () => {
   it('fifty closed rows run no playlists query, and opening one by click runs exactly one', async () => {
-    const client = makeClient();
-    renderList(client);
+    renderList();
     expect(moreButtons()).toHaveLength(ROWS);
     // Whatever the closed rows might have started, wait out a beat: none of
-    // them may have put an observer on the playlists query (one straggler
-    // from elsewhere in the tree is allowed, but the rows add none).
+    // them may have fetched the playlists (an observer mounted anywhere
+    // else would fetch once, but the rows add none).
     await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
-    expect(playlistObservers(client)).toBeLessThanOrEqual(1);
+    expect(api.listPlaylists).not.toHaveBeenCalled();
 
     fireEvent.click(moreButtons()[0]);
     expect(await screen.findByRole('menuitem', { name: /Add to queue/ })).toBeInTheDocument();
     expect(await screen.findByRole('menuitem', { name: 'Cool list' })).toBeInTheDocument();
-    expect(playlistObservers(client)).toBe(1);
+    expect(api.listPlaylists).toHaveBeenCalledTimes(1);
   });
 
-  it('opening a menu by keyboard still shows its items, with the query mounted once', async () => {
-    const client = makeClient();
-    renderList(client);
+  it('opening a menu by keyboard still shows its items, and the query stays one observer', async () => {
+    renderList();
     const [first, second] = moreButtons();
     fireEvent.click(first);
     await screen.findByRole('menuitem', { name: /Add to queue/ });
@@ -177,14 +170,15 @@ describe('TrackList row menus mount only while open', () => {
     fireEvent.keyDown(second, { key: 'Enter' });
     fireEvent.click(second);
     expect(await screen.findByRole('menuitem', { name: /Add to queue/ })).toBeInTheDocument();
-    expect(playlistObservers(client)).toBe(1);
+    // One open menu at a time, one fetch behind them: the second menu's
+    // observer reads the fresh cache the first fetch left.
+    expect(api.listPlaylists).toHaveBeenCalledTimes(1);
   });
 
-  it('opening a menu by long press still shows its items, with the query mounted once', async () => {
-    const client = makeClient();
-    renderList(client);
+  it('opening a menu by long press still shows its items, with one fetch behind it', async () => {
+    renderList();
     longPress(moreButtons()[0]);
     expect(await screen.findByRole('menuitem', { name: /Add to queue/ })).toBeInTheDocument();
-    expect(playlistObservers(client)).toBe(1);
+    expect(api.listPlaylists).toHaveBeenCalledTimes(1);
   });
 });

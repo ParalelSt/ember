@@ -17,9 +17,12 @@ interface Props {
   playing?: boolean;
   /** Tapping the card or its button. The card hands its own track back, so
    *  a shelf of cards can give every card the same handler and its props
-   *  stay stable for React.memo. The caller decides what that means
-   *  (toggle when this track is already current, otherwise start it). */
+   *  stay stable for React.memo. */
   onActivate: (track: Track) => void;
+  /** Play/pause the current song: the card decides between the two the way
+   *  a row does, so the caller's handler stays a plain "start this track"
+   *  and re-tapping the current one toggles instead of restarting it. */
+  onToggle?: () => void;
   /** Optional third line below the artist, e.g. FriendsListening's
    *  "<name> · <time ago>". Omitted entirely (no empty line) when not
    *  given, so Home's cards render exactly as before. */
@@ -73,10 +76,13 @@ function TrackTitle({ track, className }: { track: Track; className: string }) {
  *  Memoized: a shelf hands every card stable handlers and marks the
  *  current card alone, so a play/pause or song change re-renders only the
  *  cards it touched. */
-export const TrackCard = memo(function TrackCard({ track, active = false, playing = false, onActivate, subtitle, artworkFallback, variant = 'card', kind, cover, titleLines = 2, className }: Props) {
+export const TrackCard = memo(function TrackCard({ track, active = false, playing = false, onActivate, onToggle, subtitle, artworkFallback, variant = 'card', kind, cover, titleLines = 2, className }: Props) {
   // The card's whole surface is one activation: tap anywhere, or the play
   // button. The title and artist links stop propagation on their own.
-  const activate = () => onActivate(track);
+  const activate = () => {
+    if (active && onToggle) { onToggle(); return; }
+    onActivate(track);
+  };
   if (variant === 'tile' || variant === 'tile-lg') {
     const lg = variant === 'tile-lg';
     return (
@@ -181,6 +187,7 @@ export const TrackCard = memo(function TrackCard({ track, active = false, playin
   && a.active === b.active
   && a.playing === b.playing
   && a.onActivate === b.onActivate
+  && a.onToggle === b.onToggle
   && a.subtitle === b.subtitle
   && a.artworkFallback === b.artworkFallback
   && a.variant === b.variant

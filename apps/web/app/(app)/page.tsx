@@ -86,15 +86,15 @@ function NewHomePage() {
   const isDesktop = useIsDesktop();
   const collection = usePlayCollection();
 
-  // The player rebuilds its toggle whenever the song changes and the
-  // current id moves with it; the cards read both through a ref, so each
-  // shelf keeps one activate handler while it is on screen and the
-  // memoized cards skip every play/pause or song change that is not
-  // theirs. One handler per shelf: it queues that shelf's list.
-  const playState = useRef({ currentId: null as string | null, toggle: () => {} });
+  // The player rebuilds its toggle whenever the song changes; the cards
+  // read it through a ref, so the prop they get keeps one identity for the
+  // page's whole life and the memoized cards skip every change that does
+  // not touch them (the same trick TrackList and useTrackActions use).
+  const toggleRef = useRef(toggle);
   useEffect(() => {
-    playState.current = { currentId: current?.id ?? null, toggle };
+    toggleRef.current = toggle;
   });
+  const pauseOrPlay = useCallback(() => toggleRef.current(), []);
   const { user } = useAuth();
   const [filter, setFilter] = useState<HomeFilter>('all');
   // Switching chips (All, Playlists, Mixes, Charts) starts the new view at the
@@ -147,36 +147,23 @@ function NewHomePage() {
 
   // One activate handler per shelf, so its cards can keep the same prop
   // while they are on screen: it starts the song with that shelf as the
-  // queue, or toggles when the card is the song already playing (the rule
-  // the card used to own). The current id and the player's toggle come
-  // from the ref above, so the handler keeps its identity while songs
-  // change.
-  const activateRecommended = useCallback(
-    (track: Track) => {
-      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
-      playTrack(track, recommended);
-    },
+  // queue. The re-tap-the-current-song toggles are the card's own rule
+  // (TrackCard decides between onToggle and onActivate), so these handlers
+  // stay plain and carry no ref reads.
+  const playRecommended = useCallback(
+    (track: Track) => playTrack(track, recommended),
     [playTrack, recommended],
   );
-  const activateTrending = useCallback(
-    (track: Track) => {
-      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
-      playTrack(track, trending);
-    },
+  const playTrending = useCallback(
+    (track: Track) => playTrack(track, trending),
     [playTrack, trending],
   );
-  const activateLiked = useCallback(
-    (track: Track) => {
-      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
-      playTrack(track, liked);
-    },
+  const playLiked = useCallback(
+    (track: Track) => playTrack(track, liked),
     [playTrack, liked],
   );
-  const activateHistory = useCallback(
-    (track: Track) => {
-      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
-      playTrack(track, history);
-    },
+  const playHistory = useCallback(
+    (track: Track) => playTrack(track, history),
     [playTrack, history],
   );
   // The cards a shelf renders: same card shape everywhere, the shelf's own
@@ -195,13 +182,14 @@ function NewHomePage() {
       // skipped by React.memo on a play/pause.
       playing={current?.id === t.id ? isPlaying : false}
       onActivate={activate}
+      onToggle={pauseOrPlay}
     />
   );
   const shelfRenderers: Record<string, (t: Track, list: Track[]) => ReactNode> = {
-    recommended: (t: Track, list: Track[]) => renderTile(t, list, activateRecommended),
-    trending: (t: Track, list: Track[]) => renderTile(t, list, activateTrending),
-    liked: (t: Track, list: Track[]) => renderTile(t, list, activateLiked),
-    history: (t: Track, list: Track[]) => renderTile(t, list, activateHistory),
+    recommended: (t: Track, list: Track[]) => renderTile(t, list, playRecommended),
+    trending: (t: Track, list: Track[]) => renderTile(t, list, playTrending),
+    liked: (t: Track, list: Track[]) => renderTile(t, list, playLiked),
+    history: (t: Track, list: Track[]) => renderTile(t, list, playHistory),
   };
 
   const { system, playlists } = useCollections();
@@ -237,11 +225,8 @@ function NewHomePage() {
   // The focused view's cards share the same stable handler shape: one for
   // the row the view shows, playing that row's list.
   const focusedTracks = focused?.tracks;
-  const activateFocused = useCallback(
-    (track: Track) => {
-      if (playState.current.currentId === track.id) { playState.current.toggle(); return; }
-      playTrack(track, focusedTracks ?? []);
-    },
+  const playFocused = useCallback(
+    (track: Track) => playTrack(track, focusedTracks ?? []),
     [playTrack, focusedTracks],
   );
   // The full grid of one row, only for a row Home has on screen.
@@ -393,7 +378,7 @@ function NewHomePage() {
           title={focused.title}
           tracks={focused.tracks}
           loading={focused.loading}
-          renderCard={(t) => renderTile(t, focusedTracks ?? [], activateFocused)}
+          renderCard={(t) => renderTile(t, focusedTracks ?? [], playFocused)}
           lyricsOpen={lyricsOpen}
           fullscreen
         />

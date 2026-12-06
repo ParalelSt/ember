@@ -1,4 +1,4 @@
-import type { ComponentProps, PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Track } from '@/types/track';
@@ -11,10 +11,9 @@ vi.mock('@/components/ui/dropdown-menu', async () => {
   const Toggle = createContext<null | ((next: boolean) => void)>(null);
   return {
     DropdownMenu: ({
-      open: _open,
       onOpenChange,
       children,
-    }: PropsWithChildren<{ open?: boolean; onOpenChange?: (next: boolean) => void }>) => (
+    }: PropsWithChildren<{ onOpenChange?: (next: boolean) => void }>) => (
       <Toggle.Provider value={onOpenChange ?? null}>{children}</Toggle.Provider>
     ),
     DropdownMenuTrigger: ({ children, ...rest }: PropsWithChildren<Record<string, unknown>>) => {

@@ -179,7 +179,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           </div>
         </div>
       ) : null,
-    [recentTracks, trackActions, removeRecent],
+    [recentTracks, trackActions, handleToggle, removeHandlers],
   );
 
   const resultsNode = useMemo(
