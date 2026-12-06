@@ -89,9 +89,9 @@ export function markSeen(state, ids) {
 }
 
 /** Stamp `version` on every fixed/made item without one that `isShipped`
- *  accepts (default: all of them). Anything else is left alone; the
+ *  accepts (default: none, so nothing is stamped by accident). Anything else is left alone; the
  *  fixed/made items not stamped come back in `skipped`. */
-export function stampRelease(state, version, isShipped = () => true) {
+export function stampRelease(state, version, isShipped = () => false) {
   let count = 0;
   const skipped = [];
   const items = state.items.map((i) => {

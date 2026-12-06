@@ -273,7 +273,7 @@ async function main() {
     const { state: next, count, skipped } = stampRelease(state, version, (item) => notShipped(item) === null);
     say(`✓ ${count} item${count === 1 ? '' : 's'} now in ${version}`);
     for (const item of skipped) say(`  not stamped (${notShipped(item)}): ${item.summary}`);
-    say('Stamp one by hand: npm run tracker -- fixed <id> --version <version>');
+    if (skipped.length) say('Stamp one by hand: npm run tracker -- fixed <id> --version <version>');
     return done(next);
   }
 
