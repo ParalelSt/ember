@@ -1,16 +1,24 @@
 'use client';
 
 import { useEffect } from 'react';
+import { shellSwWanted, startShellSw } from '@/lib/shellSw/client';
 
-/** Evicts any previously-registered service worker. Renders nothing.
+/** Service workers on this page. Renders nothing.
  *
- *  Ember used to register `/sw.js` for PWA install + offline playback, but a
- *  caching SW repeatedly served stale / broken assets after rebuilds (vanishing
- *  icons and images). Both features are moving to the native app, so we no
- *  longer want a SW at all. The shipped `/sw.js` is now a kill-switch that
- *  self-unregisters; this belt-and-suspenders also unregisters directly (covers
- *  browsers whose old SW hasn't picked up the new script yet) and clears any
- *  leftover caches so assets always come straight from the network.
+ *  Inside the Android app (production builds) this runs the offline shell:
+ *  the shell worker (public/shell-sw.js) keeps a snapshot of the current
+ *  build so the app opens its real UI with no network (lib/shellSw/client.ts).
+ *  It clears everything else, as below, but keeps the shell's own worker and
+ *  its ember-shell-* caches.
+ *
+ *  Everywhere else it evicts any previously-registered service worker. Ember
+ *  used to register `/sw.js` for PWA install + offline playback, but a
+ *  caching SW repeatedly served stale / broken assets after rebuilds
+ *  (vanishing icons and images). The shipped `/sw.js` is now a kill-switch
+ *  that self-unregisters; this belt-and-suspenders also unregisters directly
+ *  (covers browsers whose old SW hasn't picked up the new script yet) and
+ *  clears any leftover caches so assets always come straight from the
+ *  network.
  *
  *  Only Cache Storage (`caches`) and service workers are cleared. The Origin
  *  Private File System (`navigator.storage.getDirectory()`) holds pinned
@@ -21,6 +29,10 @@ import { useEffect } from 'react';
 export function RegisterSW() {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (shellSwWanted()) {
+      void startShellSw();
+      return;
+    }
     void (async () => {
       try {
         const regs = await navigator.serviceWorker.getRegistrations();
