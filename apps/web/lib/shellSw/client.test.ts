@@ -5,7 +5,6 @@ import {
   SHELL_CACHE_PREFIX,
   SHELL_MARKER_PATH,
   SHELL_READY_MESSAGE,
-  SHELL_SCRIPT,
   completeSnapshots,
   isShellRegistration,
   newestSnapshot,
