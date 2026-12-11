@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.webkit.ScriptHandler;
@@ -38,6 +40,15 @@ public class EmberActivity extends BridgeActivity {
     /** The document-start script giving the offline page the theme's
      *  variables, so a new theme replaces it rather than piling up. */
     private ScriptHandler themeScript;
+    /** Fires offline.html when a cold start on the cached shell never says it
+     *  started (OfflineShell.BOOT_TIMEOUT_MS). */
+    private final Handler shellWatch = new Handler(Looper.getMainLooper());
+    private boolean shellBooted = false;
+    private final Runnable shellTimeout = () -> {
+        if (shellBooted) return;
+        OfflineShell.note("cold start: the cached shell did not start in time, opening the offline page", null, true);
+        loadOfflinePage();
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -49,11 +60,18 @@ public class EmberActivity extends BridgeActivity {
         registerPlugin(EmberUpdatePlugin.class);
         registerPlugin(EmberDiscordPlugin.class);
         super.onCreate(savedInstanceState);
-        boolean offlineStart = !hasValidatedNetwork();
         // Capacitor's errorPath is reached only after its remote navigation
         // fails. On cold start Android may wait for WebView's network timeout,
-        // so choose the bundled page immediately when Android has no validated
-        // network. The ordinary errorPath still handles a later server failure.
+        // so with no validated network the start is chosen here at once: the
+        // page's own cached shell when it reported a snapshot (OfflineShell),
+        // else the bundled page. The ordinary errorPath still handles a later
+        // server failure, and a failed shell load.
+        String appUrl = getBridge() == null ? null : getBridge().getAppUrl();
+        OfflineShell.ColdStart start = OfflineShell.INSTANCE.coldStart(
+            hasValidatedNetwork(),
+            OfflineShell.INSTANCE.load(OfflineShell.INSTANCE.prefs(this)),
+            appUrl
+        );
         DiscordSharing.activityCreated(this);
         WebSecurity.INSTANCE.lockDown(getBridge() == null ? null : getBridge().getWebView());
         CarScreen.INSTANCE.apply(this, getBridge() == null ? null : getBridge().getWebView());
@@ -62,10 +80,11 @@ public class EmberActivity extends BridgeActivity {
         applyStoredTheme();
         // Register bridge, theme, and inset document-start scripts before the
         // direct load so the offline page can call native code on first paint.
-        if (offlineStart) {
-            String errorUrl = getBridge() == null ? null : getBridge().getErrorUrl();
-            WebView webView = getBridge() == null ? null : getBridge().getWebView();
-            if (errorUrl != null && webView != null) webView.loadUrl(errorUrl);
+        if (start == OfflineShell.ColdStart.SHELL) {
+            loadOfflineShell(appUrl);
+        } else if (start == OfflineShell.ColdStart.OFFLINE_PAGE) {
+            OfflineShell.note("cold start with no network and no snapshot: opening the offline page", null, false);
+            loadOfflinePage();
         }
         // The session cookie to disk on pause and stop, and after every page
         // load below: a process killed soon after signing in kept no cookie.
@@ -91,6 +110,55 @@ public class EmberActivity extends BridgeActivity {
             moveTaskToBack(true);
             return kotlin.Unit.INSTANCE;
         });
+    }
+
+    /**
+     * Open the server URL with the offline hint, so its service worker
+     * answers from the snapshot without waiting on the network, and give it
+     * OfflineShell.BOOT_TIMEOUT_MS to say it started. Capacitor's bridge is a
+     * document-start script on the server origin, so a page the worker
+     * serves gets it like any other (the page's shellBooted call proves it).
+     */
+    private void loadOfflineShell(String appUrl) {
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView == null) return;
+        try {
+            webView.loadUrl(OfflineShell.INSTANCE.hintedUrl(appUrl));
+        } catch (Exception e) {
+            Logger.error("offline shell load failed", e);
+            loadOfflinePage();
+            return;
+        }
+        shellBooted = false;
+        shellWatch.removeCallbacks(shellTimeout);
+        shellWatch.postDelayed(shellTimeout, OfflineShell.BOOT_TIMEOUT_MS);
+        OfflineShell.note("cold start with no network: opening the cached shell", null, false);
+    }
+
+    /** The bundled offline.html, unless it is already open (a reload would
+     *  stop the music it may be playing). */
+    private void loadOfflinePage() {
+        String errorUrl = getBridge() == null ? null : getBridge().getErrorUrl();
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (errorUrl == null || webView == null) return;
+        String current = webView.getUrl();
+        if (current != null && current.startsWith(errorUrl)) return;
+        webView.loadUrl(errorUrl);
+    }
+
+    /** EmberApp.shellBooted: the page started, so the shell watchdog stands
+     *  down. Any thread. */
+    public void onShellBooted() {
+        runOnUiThread(() -> {
+            shellBooted = true;
+            shellWatch.removeCallbacks(shellTimeout);
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        shellWatch.removeCallbacks(shellTimeout);
+        super.onDestroy();
     }
 
     private boolean hasValidatedNetwork() {

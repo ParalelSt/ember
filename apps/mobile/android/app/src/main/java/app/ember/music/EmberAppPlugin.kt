@@ -1,5 +1,6 @@
 package app.ember.music
 
+import android.util.Log
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -23,6 +24,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `getBootStart()` / `setBootStart({ enabled, keepPlaying })`: "Open Ember
  * when this device starts" (apps/web/lib/bootStart.ts, BootStart); both
  * resolve `{ enabled, keepPlaying }` as stored.
+ *
+ * `shellReady({ buildId })`: the page's offline shell snapshot is complete
+ * (apps/web/lib/shellSw/client.ts), or gone with `buildId: null`; recorded
+ * for the next cold start with no network (OfflineShell).
+ *
+ * `shellBooted()`: the page started. After a cold start on the cached shell
+ * the app waits for this before giving up on it for offline.html.
  */
 @CapacitorPlugin(name = "EmberApp")
 class EmberAppPlugin : Plugin() {
@@ -64,6 +72,30 @@ class EmberAppPlugin : Plugin() {
         runCatching { BootStart.save(context, next) }
             .onSuccess { call.resolve(bootStartJs(next)) }
             .onFailure { call.reject("could not save the setting: ${it.message}", "save-failed") }
+    }
+
+    @PluginMethod
+    fun shellReady(call: PluginCall) {
+        val buildId = call.getString("buildId")
+        // The snapshot lives on the server's origin; offline.html (another
+        // origin) never reports one.
+        val origin = bridge?.serverUrl?.let { OfflineShell.originOf(it) }
+        val changed = runCatching { OfflineShell.save(OfflineShell.prefs(context), buildId, origin) }.getOrDefault(false)
+        // NativeLog only on a change (every page start reports); logcat
+        // every time, for an emulator run waiting on it.
+        when {
+            !changed -> Log.i(OfflineShell.TAG, "shellReady: unchanged (${buildId ?: "none"})")
+            buildId.isNullOrBlank() -> OfflineShell.note("shellReady: snapshot cleared", null, false)
+            else -> OfflineShell.note("shellReady: snapshot ready", buildId, false)
+        }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun shellBooted(call: PluginCall) {
+        (activity as? EmberActivity)?.onShellBooted()
+        Log.i(OfflineShell.TAG, "shellBooted")
+        call.resolve()
     }
 
     private fun bootStartJs(s: BootStart.Settings) = JSObject().put("enabled", s.enabled).put("keepPlaying", s.keepPlaying)
