@@ -222,6 +222,14 @@
     background: color-mix(in oklab, var(--ember) 80%, transparent);
   }
   ::-webkit-scrollbar-track { background: transparent; }
+  /* Phones: no scrollbar at all (owner, 2026-12-04). It sat at the top of
+     the full-screen player and stayed visible while nothing moved; a touch
+     screen scrolls by finger, so the bar adds nothing there. Below md or on a
+     touch-only screen, both engines' bars are hidden; scrolling still works. */
+  @media (max-width: 767.98px), (hover: none) and (pointer: coarse) {
+    html, * { scrollbar-width: none; }
+    ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  }
   ::selection { background: color-mix(in oklab, var(--ember) 35%, transparent); }
 }
 
