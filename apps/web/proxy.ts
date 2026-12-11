@@ -7,6 +7,7 @@ import { linkCookie } from '@/lib/qrLogin/codes';
 import { UI_MODE_PARAM, parseUiMode, uiModeSetCookie } from '@/lib/uiMode';
 import { perfLogEnabled } from '@/lib/perf/hostSwitch';
 import { cachedSession, holdSessions, shouldRotate, verifySession } from '@/lib/sessionCache';
+import { shellSwSwitch } from '@/lib/shellSw/switch';
 
 // Middleware runs server-side, so it needs an absolute URL. The public
 // NEXT_PUBLIC_POCKETBASE_URL may be the relative `/pb` proxy path; fall back to
@@ -52,7 +53,7 @@ export function isSignedMediaRequest(path: string, params: URLSearchParams): boo
 }
 
 /** Next's own files and the images in public/. Scripts are not on the list:
- *  the only public one, /sw.js, is in PUBLIC_PATHS, and a blanket `.js` rule
+ *  the public ones (/sw.js, the shell worker) are in PUBLIC_PATHS, and a blanket `.js` rule
  *  let any path ending in .js (an API route included) skip the sign-in check
  *  (bughunt W01). Nothing under /api/ counts, whatever it ends in. */
 export function isStaticAsset(path: string): boolean {
@@ -219,7 +220,24 @@ export function uiModeSwitch(req: NextRequest): NextResponse | null {
   return redirect;
 }
 
+/** The host turned the shell service worker off (EMBER_SHELL_SW=off,
+ *  lib/shellSw/switch.ts): the browser's next check of /shell-sw.js gets the
+ *  kill-switch worker instead, which removes it and its snapshots. null when
+ *  the request is anything else or the switch is on. */
+export function shellSwKill(req: NextRequest): NextResponse | null {
+  if (req.nextUrl.pathname !== '/shell-sw.js' || shellSwSwitch() !== 'off') return null;
+  const url = req.nextUrl.clone();
+  url.pathname = '/shell-sw-kill.js';
+  url.search = '';
+  const res = NextResponse.rewrite(url);
+  res.headers.set('cache-control', 'no-cache');
+  return res;
+}
+
 export default async function proxy(req: NextRequest) {
+  const kill = shellSwKill(req);
+  if (kill) return kill;
+
   // The superuser surface never goes through the public app (bughunt W14):
   // anyone who reached it could try the superuser password from the internet.
   if (isBlockedPbPath(req.nextUrl.pathname)) {

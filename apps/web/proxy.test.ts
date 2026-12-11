@@ -700,3 +700,34 @@ describe('proxy [perf, section 9]: the session check is answered from memory', (
     expect(pbSessionChange('PATCH', '/api/profile')).toBeNull();
   });
 });
+
+// The Android app's shell service worker (public/shell-sw.js): its script and
+// rules are fetched by the browser with no session, and EMBER_SHELL_SW=off
+// swaps the script for the kill switch (public/shell-sw-kill.js).
+describe('proxy [shell worker]: script, rules and kill switch', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('serves the worker script and its rules with no session', async () => {
+    for (const path of ['/shell-sw.js?build=0.7.56-abc', '/shell-sw/policy.js?build=0.7.56-abc']) {
+      const res = await proxy(req(path));
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('location'), path).toBeNull();
+      expect(res.headers.get('x-middleware-rewrite'), path).toBeNull();
+    }
+  });
+
+  it('keeps the snapshot manifest behind sign-in', async () => {
+    const res = await proxy(req('/api/app/shell-manifest'));
+    expect(res.status).toBe(401);
+  });
+
+  it('answers /shell-sw.js with the kill switch when the host turned it off', async () => {
+    vi.stubEnv('EMBER_SHELL_SW', 'off');
+    const res = await proxy(req('/shell-sw.js?build=0.7.56-abc'));
+    expect(res.headers.get('x-middleware-rewrite')).toContain('/shell-sw-kill.js');
+    expect(res.headers.get('cache-control')).toBe('no-cache');
+    // Only the worker script: everything else is untouched by the switch.
+    const other = await proxy(req('/shell-sw/policy.js'));
+    expect(other.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+});

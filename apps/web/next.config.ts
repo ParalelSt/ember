@@ -21,22 +21,41 @@ const PB_SUPERUSER_ROUTES = [
 // date, e.g. "0.3.0 (a1b2c3d 2026-09-18)". Shown in the settings footer +
 // logged to the console on boot + attached to bug reports, so "which version
 // is actually running?" is answerable at a glance on any deployment.
-function appVersion(): string {
-  let sha = 'unknown';
+function gitSha(): string {
   try {
-    sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
       .trim();
   } catch {
-    // Not a git checkout (tarball deploy), keep 'unknown'.
+    // Not a git checkout (tarball deploy).
+    return 'unknown';
   }
-  return `${pkg.version} (${sha} ${new Date().toISOString().slice(0, 10)})`;
 }
+
+function appVersion(): string {
+  return `${pkg.version} (${gitSha()} ${new Date().toISOString().slice(0, 10)})`;
+}
+
+/** The build's identity for the Android app's shell service worker
+ *  (public/shell-sw.js): the app version plus the git sha, e.g.
+ *  "0.7.56-2ac0ba8". Next's own build id, NEXT_PUBLIC_BUILD_ID for the page
+ *  and the x-ember-build header on every response all carry this one value,
+ *  so the worker can tell which build rendered a page and never puts two
+ *  builds' pages in one snapshot. No date in it: the config is evaluated
+ *  more than once per build, and every evaluation must agree. Only
+ *  characters that are safe in a cache name and a query string. */
+function shellBuildId(version: string, sha: string): string {
+  return `${version}-${sha}`.replace(/[^A-Za-z0-9._-]/g, '_');
+}
+
+const BUILD_ID = shellBuildId(pkg.version, gitSha());
 
 const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: appVersion(),
+    NEXT_PUBLIC_BUILD_ID: BUILD_ID,
   },
+  generateBuildId: async () => BUILD_ID,
   // Allow tunnel hostnames to talk to the dev server. Without this, Next 16
   // blocks cross-origin dev requests as a CSRF safeguard. Add a custom domain
   // here too if you run `next dev` behind a named tunnel on one.
@@ -64,6 +83,18 @@ const nextConfig: NextConfig = {
   // bookmarks keep working.
   async redirects() {
     return [{ source: '/library/uploads', destination: '/settings/uploads', permanent: true }];
+  },
+
+  async headers() {
+    return [
+      // Which build rendered a response: the shell worker keeps a page in a
+      // build's snapshot only when this matches (public/shell-sw/policy.js).
+      { source: '/:path*', headers: [{ key: 'x-ember-build', value: BUILD_ID }] },
+      // A worker script must never come from a cache: an update (or the
+      // kill switch, proxy.ts) has to reach the phone on its next check.
+      { source: '/shell-sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+      { source: '/shell-sw/:path*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+    ];
   },
 
   async rewrites() {

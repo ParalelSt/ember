@@ -67,3 +67,25 @@ describe('next.config /apk rewrite', () => {
     expect(rewrites).toContainEqual({ source: '/apk', destination: '/api/android/latest-apk' });
   });
 });
+
+// The shell service worker (public/shell-sw.js) names its snapshot after the
+// build and keeps a page only when x-ember-build matches, so Next's build id,
+// the id the page registers the worker with and the header must be one value.
+describe('next.config build identity', () => {
+  it('uses one build id for Next, the page and the x-ember-build header', async () => {
+    const id = await nextConfig.generateBuildId!();
+    expect(id).toBe(nextConfig.env?.NEXT_PUBLIC_BUILD_ID);
+    expect(id).toMatch(/^[A-Za-z0-9._-]+$/);
+    const rules = await nextConfig.headers!();
+    const all = rules.find((r) => r.source === '/:path*');
+    expect(all?.headers).toContainEqual({ key: 'x-ember-build', value: id });
+  });
+
+  it('never lets a cache hold the worker scripts', async () => {
+    const rules = await nextConfig.headers!();
+    for (const source of ['/shell-sw.js', '/shell-sw/:path*']) {
+      const rule = rules.find((r) => r.source === source);
+      expect(rule?.headers, source).toContainEqual({ key: 'Cache-Control', value: 'no-cache' });
+    }
+  });
+});
