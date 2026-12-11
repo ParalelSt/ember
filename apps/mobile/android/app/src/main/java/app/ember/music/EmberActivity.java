@@ -3,6 +3,8 @@ package app.ember.music;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
@@ -47,12 +49,24 @@ public class EmberActivity extends BridgeActivity {
         registerPlugin(EmberUpdatePlugin.class);
         registerPlugin(EmberDiscordPlugin.class);
         super.onCreate(savedInstanceState);
+        boolean offlineStart = !hasValidatedNetwork();
+        // Capacitor's errorPath is reached only after its remote navigation
+        // fails. On cold start Android may wait for WebView's network timeout,
+        // so choose the bundled page immediately when Android has no validated
+        // network. The ordinary errorPath still handles a later server failure.
         DiscordSharing.activityCreated(this);
         WebSecurity.INSTANCE.lockDown(getBridge() == null ? null : getBridge().getWebView());
         CarScreen.INSTANCE.apply(this, getBridge() == null ? null : getBridge().getWebView());
         injectBridgeIntoErrorPage();
         publishSafeAreaInsets();
         applyStoredTheme();
+        // Register bridge, theme, and inset document-start scripts before the
+        // direct load so the offline page can call native code on first paint.
+        if (offlineStart) {
+            String errorUrl = getBridge() == null ? null : getBridge().getErrorUrl();
+            WebView webView = getBridge() == null ? null : getBridge().getWebView();
+            if (errorUrl != null && webView != null) webView.loadUrl(errorUrl);
+        }
         // The session cookie to disk on pause and stop, and after every page
         // load below: a process killed soon after signing in kept no cookie.
         CookieFlush.INSTANCE.install(this);
@@ -77,6 +91,17 @@ public class EmberActivity extends BridgeActivity {
             moveTaskToBack(true);
             return kotlin.Unit.INSTANCE;
         });
+    }
+
+    private boolean hasValidatedNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network active = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities caps = active == null || cm == null ? null : cm.getNetworkCapabilities(active);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     /**

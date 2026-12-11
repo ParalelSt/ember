@@ -46,16 +46,17 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ['--
 
 /** One page with the fake plugin injected. `pins`/`files` shape the status;
  *  `art` is trackId -> absolute local art path (status().artFiles). */
-async function open({ plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = 0, clock = false } = {}) {
+async function open({ plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = 0, clock = false, online = true } = {}) {
   const ctx = await browser.newContext();
   // What MainActivity registers as a document-start script for this page.
   if (themeScript) await ctx.addInitScript({ content: themeScript });
-  await ctx.addInitScript(({ plugin, pins, files, art, artBytes, serverUrl, reachOn }) => {
+  await ctx.addInitScript(({ plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
     window.__calls = [];
     window.__probes = 0;
     // reachOn: 0 = the retry probe always passes; N = passes from the Nth
     // probe on; -1 = never passes. The probe is the page's no-cors fetch.
     window.__reachOn = reachOn;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
     // The page re-reads local art through fetch to hand the native plugin a
     // data: URL; a capfile:// path cannot really be fetched in a browser.
     if (artBytes) window.fetch = async () => ({ blob: async () => new Blob([artBytes], { type: 'image/jpeg' }) });
@@ -77,8 +78,9 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
       convertFileSrc: (p) => `capfile://${p}`,
       Plugins: {
         EmberOffline: {
-          status: async () => ({ pins, trackFiles: files, artFiles: art, totalBytes: 1 }),
+          status: async () => ({ pins, trackFiles: files, artFiles: art, totalBytes: 327155712 }),
           tracks: async ({ id }) => ({ tracks: tracksById[id] ?? [] }),
+          retry: async ({ id }) => { window.__calls.push(['retry', id]); },
           serverUrl: async () => ({ url: serverUrl }),
         },
         MediaSession: {
@@ -88,7 +90,7 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
         },
       },
     };
-  }, { plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn });
+  }, { plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
   // Nothing here needs real decoding, and a fake path would stall on load.
@@ -109,18 +111,22 @@ const twoPins = {
   files: { t1: '/data/offline/t1.m4a', t2: '/data/offline/t2.m4a' },
 };
 
-// 1. Pins with downloads render; a pin with done === 0 does not.
+const openRoadtrip = async (page) => page.locator('.collection').filter({ hasText: 'Roadtrip' }).click();
+
+// 1. Pins render as collection cards, including empty pins.
 {
   const { ctx, page } = await open(twoPins);
   const text = await page.locator('body').innerText();
   check('the header says Offline', text.includes('Offline'));
-  check('the pin is listed by name with a count', text.includes('Roadtrip') && text.includes('2 songs'));
-  check('only downloaded tracks are rows', (await page.locator('.row').count()) === 2);
-  check('an undownloaded track is left out', !text.includes('Undownloaded'));
-  check('a pin with nothing downloaded is left out', !text.includes('Liked songs'));
+  check('the pin is listed by name with downloaded count', text.includes('Roadtrip') && text.includes('2 of 3 downloaded'));
+  check('Liked songs is ordered before Roadtrip', (await page.locator('.collection h2').allTextContents()).join(',') === 'Liked songs,Roadtrip');
+  check('a pin with nothing downloaded remains visible and disabled', await page.locator('.collection').first().getAttribute('tabindex') === '-1');
+  check('storage text is formatted on the home screen', text.includes('312.0 MB on this phone') || text.includes('312 MB on this phone'));
 
   // 2. Tapping a row plays it from the local file, with session metadata.
-  await page.locator('.row').first().click();
+  await openRoadtrip(page);
+  check('opening a collection shows Back and labels missing tracks', (await page.locator('body').innerText()).includes('Not downloaded') && await page.getByRole('button', { name: 'Back' }).count() === 1);
+  await page.locator('.row:not(.missing)').first().click();
   const src = await page.locator('audio').evaluate((a) => a.src);
   check('the row plays the local file through convertFileSrc', src === 'capfile:///data/offline/t1.m4a');
   check('the now-playing bar shows the track', (await page.locator('#nowTitle').innerText()) === 'First Song');
@@ -162,10 +168,32 @@ const twoPins = {
   await ctx.close();
 }
 
+// Collection navigation and missing download retry.
+{
+  const { ctx, page } = await open(twoPins);
+  await openRoadtrip(page);
+  check('collection reports missing song count', (await page.locator('body').innerText()).includes('1 song not downloaded'));
+  await page.getByRole('button', { name: 'Retry' }).click();
+  check('Retry calls the plugin with the pin id', JSON.stringify(await page.evaluate(() => window.__calls)).includes('["retry","p1"]'));
+  await page.getByRole('button', { name: 'Back' }).click();
+  check('Back button returns home', await page.locator('.collection').count() === 2);
+  await openRoadtrip(page);
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => !!document.querySelector('.collection'));
+  check('Android history back returns home', await page.locator('.collection').count() === 2);
+  await ctx.close();
+  const offline = await open({ ...twoPins, online: false });
+  await openRoadtrip(offline.page);
+  const retry = offline.page.getByRole('button', { name: 'Retry when online' });
+  check('Retry is disabled offline', await retry.isDisabled());
+  await offline.ctx.close();
+}
+
 // 7b. A track with local art renders it in the list and in MediaMetadata;
 // a track with none is graceful (no broken <img>, no artwork entry).
 {
   const { ctx, page } = await open({ ...twoPins, art: { t1: '/data/offline/art/t1.jpg' } });
+  await openRoadtrip(page);
   const artImgs = await page.locator('.row .art').count();
   check('exactly one row has an art thumbnail (only t1 has local art)', artImgs === 1);
   const artSrc = await page.locator('.row .art').first().evaluate((img) => img.src);
@@ -189,6 +217,7 @@ const twoPins = {
 // inside this page leaves the lock screen with no cover at all.
 {
   const { ctx, page } = await open({ ...twoPins, art: { t1: '/data/offline/art/t1.jpg' }, artBytes: 'foo' });
+  await openRoadtrip(page);
   await page.locator('.row').first().click();                 // t1: has art
   await page.waitForFunction(() => window.__calls.filter(([k]) => k === 'meta').length >= 2);
   const metas = (await page.evaluate(() => window.__calls)).filter(([k]) => k === 'meta');
@@ -260,18 +289,23 @@ const body = (page) => page.locator('body').innerText();
   // Downloads exist: the library is up at once; the server answering returns
   // there unless a song was started.
   const idle = await open({ ...twoPins, reachOn: 2, clock: true });
-  check('the library shows with no waiting', (await idle.page.locator('.row').count()) === 2);
+  check('the library shows with no waiting', (await idle.page.locator('.collection').count()) === 2);
   await idle.page.clock.runFor(9000);
   await idle.page.waitForURL(`file://${serverStub}`);
   check('idle in the library, it returns to the server in the background', true);
   await idle.ctx.close();
 
   const playing = await open({ ...twoPins, reachOn: 2, clock: true });
+  await openRoadtrip(playing.page);
   await playing.page.locator('.row').first().click();
   await playing.page.clock.runFor(60000);
   check('music playing: no navigation', playing.page.url().endsWith('offline.html'));
   check('music playing: the song is still playing', !(await playing.page.locator('audio').evaluate((a) => a.paused)));
   check('the probes kept going in the background', (await playing.page.evaluate(() => window.__probes)) > 5);
+  await playing.page.locator('#toggle').click();
+  await playing.page.clock.runFor(60000);
+  await playing.page.waitForURL(`file://${serverStub}`);
+  check('paused: it returns to the server', (await playing.page.locator('h1').innerText()) === 'THE SERVER UI');
   await playing.ctx.close();
 }
 
@@ -300,6 +334,7 @@ const body = (page) => page.locator('body').innerText();
   const { ctx, page } = await open({ ...twoPins, themeScript: THEME_SCRIPT });
   const bg = await bgOf(page, 'body');
   check('the published theme background paints the page', bg !== 'rgb(10, 10, 10)' && /oklch\(0\.17|rgb\(8, 15, 28\)/.test(bg));
+  await openRoadtrip(page);
   await page.locator('.row').first().click();
   const title = await page.locator('.row.on .title').evaluate((e) => getComputedStyle(e).color);
   check('the playing row takes the theme accent', title !== 'rgb(245, 158, 11)');
@@ -329,12 +364,14 @@ const body = (page) => page.locator('body').innerText();
     };
   });
   const plain = await open(twoPins);
+  await openRoadtrip(plain.page);
   await plain.page.locator('.row').first().click();
   const p0 = await pads(plain.page);
   check('without insets the header and bar keep their own padding', p0.header === '20px' && p0.bar === '12px' && p0.body === '96px', JSON.stringify(p0));
   await plain.ctx.close();
 
   const { ctx, page } = await open({ ...twoPins, themeScript: INSET_SCRIPT });
+  await openRoadtrip(page);
   await page.locator('.row').first().click();
   const p = await pads(page);
   check('the header clears the status bar', p.header === '44px', p.header);

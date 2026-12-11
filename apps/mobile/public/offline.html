@@ -36,6 +36,11 @@
       .pin { padding: 16px 20px 4px; }
       .pin h2 { font-size: 17px; font-weight: 600; margin: 0; }
       .pin .count { font-size: 13px; opacity: 0.5; margin-top: 2px; }
+      .collection { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border, #171717); cursor: pointer; } .collection .art { width: 52px; height: 52px; border-radius: 6px; background: var(--surface, #1f1f1f); object-fit: cover; flex-shrink: 0; }
+      .collection .text { min-width: 0; } .collection h2 { font-size: 16px; font-weight: 600; margin: 0; }
+      .collection .count { font-size: 13px; opacity: 0.55; margin-top: 3px; } .collection.empty { cursor: default; opacity: 0.55; }
+      .back { margin: 8px 20px; } .status { padding: 8px 20px; font-size: 14px; opacity: 0.7; }
+      .row.missing { cursor: default; opacity: 0.42; }
       .row { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--border, #171717); cursor: pointer; }
       .row.on .title { color: var(--ember, #f59e0b); }
       .row .art { width: 40px; height: 40px; border-radius: 6px; background: var(--surface, #1f1f1f); object-fit: cover; flex-shrink: 0; }
@@ -74,6 +79,8 @@
       var audio = document.getElementById('audio');
       var queue = [];   // the playable tracks of the pin being played
       var index = -1;
+      var sections = [];
+      var totalBytes = 0;
 
       function el(tag, cls, text) {
         var n = document.createElement(tag);
@@ -147,9 +154,10 @@
         return true;
       }
 
-      // Library mode only: never pull someone away from a song they started.
+      // Library mode only: never pull someone away from a song that is
+      // playing. Paused (or never started) is fine: the full app is better.
       function go(url) {
-        if (index >= 0 || !mayReturn()) return false;
+        if ((index >= 0 && !audio.paused) || !mayReturn()) return false;
         location.href = url;
         return true;
       }
@@ -162,7 +170,7 @@
         var url = await round(connecting);
         busy = false;
         if (url && go(url)) return;
-        render([]);
+        renderHome();
       }
 
       // Downloads exist: the library is already up; keep trying quietly and
@@ -275,39 +283,76 @@
         else if ('mediaSession' in navigator) navigator.mediaSession.setActionHandler(name, actions[name]);
       });
 
-      function render(sections) {
+      function storageText(bytes) {
+        var units = ['B', 'KB', 'MB', 'GB'];
+        var n = Math.max(0, Number(bytes) || 0), u = 0;
+        while (n >= 1024 && u < units.length - 1) { n /= 1024; u++; }
+        return (u && n < 10 ? n.toFixed(1) : Math.round(n)) + ' ' + units[u] + ' on this phone';
+      }
+
+      function renderHome() {
         app.innerHTML = '';
-        app.appendChild(header(sections.length ? null : retryScreen));
-        if (!sections.length) {
-          app.appendChild(el('div', 'pin msg', 'Nothing downloaded yet. Connect once and download a playlist for offline use.'));
-          return;
-        }
+        var any = sections.some(function (s) { return s.downloaded.length; });
+        app.appendChild(header(any ? null : retryScreen));
+        if (totalBytes) app.appendChild(el('div', 'status', storageText(totalBytes)));
+        if (!any) app.appendChild(el('div', 'pin msg', 'Nothing downloaded yet. Connect once and download a playlist for offline use.'));
         sections.forEach(function (s) {
-          var head = el('div', 'pin');
-          head.appendChild(el('h2', null, s.name));
-          head.appendChild(el('div', 'count', s.tracks.length + (s.tracks.length === 1 ? ' song' : ' songs')));
-          app.appendChild(head);
-          s.tracks.forEach(function (t, i) {
-            var row = el('div', 'row');
-            row.dataset.id = t.id;
-            // Graceful when a track has no local art: just skip the <img>,
-            // no broken-image placeholder.
-            if (t.art) {
-              var img = document.createElement('img');
-              img.className = 'art';
-              img.src = t.art;
-              img.alt = '';
-              row.appendChild(img);
-            }
-            var text = el('div', 'text');
-            text.appendChild(el('div', 'title', t.title || 'Unknown'));
-            text.appendChild(el('div', 'artist', t.artist || ''));
-            row.appendChild(text);
-            row.onclick = function () { play(s.tracks, i); };
-            app.appendChild(row);
-          });
+          var card = el('div', 'collection' + (s.downloaded.length ? '' : ' empty'));
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', s.downloaded.length ? '0' : '-1');
+          if (s.cover) {
+            var img = document.createElement('img'); img.className = 'art'; img.src = s.cover; img.alt = '';
+            card.appendChild(img);
+          } else card.appendChild(el('div', 'art'));
+          var text = el('div', 'text');
+          text.appendChild(el('h2', null, s.name));
+          text.appendChild(el('div', 'count', s.downloaded.length + ' of ' + s.tracks.length + ' downloaded'));
+          card.appendChild(text);
+          if (s.downloaded.length) {
+            card.onclick = function () { history.pushState({ collection: s.id }, ''); renderCollection(s.id); };
+            card.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') card.onclick(); };
+          }
+          app.appendChild(card);
         });
       }
+
+      function renderCollection(id) {
+        var s = sections.find(function (x) { return x.id === id; });
+        if (!s) return renderHome();
+        app.innerHTML = '';
+        app.appendChild(header());
+        var back = el('button', 'back', 'Back');
+        back.onclick = function () { history.back(); };
+        app.appendChild(back);
+        var title = el('div', 'pin');
+        title.appendChild(el('h2', null, s.name));
+        app.appendChild(title);
+        var missing = s.tracks.length - s.downloaded.length;
+        if (missing) {
+          var statusLine = el('div', 'status', missing + (missing === 1 ? ' song not downloaded' : ' songs not downloaded'));
+          app.appendChild(statusLine);
+          var retry = el('button', 'back', navigator.onLine ? 'Retry' : 'Retry when online');
+          retry.disabled = !navigator.onLine;
+          retry.onclick = function () { if (navigator.onLine && plugin.retry) plugin.retry({ id: s.id }); };
+          app.appendChild(retry);
+        }
+        s.tracks.forEach(function (t) {
+          var row = el('div', 'row' + (t.file ? '' : ' missing'));
+          if (t.file) row.dataset.id = t.id;
+          if (t.art) { var img = document.createElement('img'); img.className = 'art'; img.src = t.art; img.alt = ''; row.appendChild(img); }
+          var text = el('div', 'text');
+          text.appendChild(el('div', 'title', t.title || 'Unknown'));
+          text.appendChild(el('div', 'artist', t.file ? (t.artist || '') : 'Not downloaded'));
+          row.appendChild(text);
+          if (t.file) row.onclick = function () { play(s.downloaded, s.downloaded.indexOf(t)); };
+          app.appendChild(row);
+        });
+      }
+
+      window.addEventListener('popstate', function (e) {
+        if (e.state && e.state.collection) renderCollection(e.state.collection);
+        else renderHome();
+      });
 
       async function boot() {
         if (!plugin) return connecting();
@@ -316,24 +361,30 @@
         var files = (st && st.trackFiles) || {};
         // Absent on older native builds: default to {} so art is just skipped.
         var artFiles = (st && st.artFiles) || {};
-        var sections = [];
-        var pins = ((st && st.pins) || []).filter(function (p) { return p.done > 0; });
+        totalBytes = st && st.totalBytes || 0;
+        sections = [];
+        var pins = (st && st.pins) || [];
+        pins.sort(function (a, b) { return (/^liked songs$/i.test(a.name) ? -1 : 0) - (/^liked songs$/i.test(b.name) ? -1 : 0); });
         for (var i = 0; i < pins.length; i++) {
           var pin = pins[i];
           var list = [];
           try { list = (await plugin.tracks({ id: pin.id })).tracks || []; } catch (e) { list = []; }
           // Only tracks whose file is actually on disk: a pin can be part done.
-          var playable = list.filter(function (t) { return files[t.id]; }).map(function (t) {
+          var all = list.map(function (t) {
             return {
               id: t.id, title: t.title, artist: t.artist, file: files[t.id],
               art: artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null,
               pinName: pin.name,
             };
           });
-          if (playable.length) sections.push({ name: pin.name, tracks: playable });
+          var playable = all.filter(function (t) { return t.file; });
+          sections.push({ id: pin.id, name: pin.name, tracks: all, downloaded: playable,
+            cover: playable.find(function (t) { return t.art; })?.art || null });
         }
-        if (!sections.length) return retryScreen();
-        render(sections);
+        // Nothing playable: try the server first (the Connecting rounds), the
+        // library with its empty cards is what is left if that fails.
+        if (!sections.some(function (s) { return s.downloaded.length; })) return retryScreen();
+        renderHome();
         watch();
       }
 
