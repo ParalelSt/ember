@@ -60,7 +60,7 @@ test('notes extra only when more than update.sh', () => {
 
 test('message: update.sh line, no apps line without a tag, whats new', () => {
   const m = buildMessage({ userId: U, webVersion: '0.7.20', appsVersion: '0.4.14', changedPaths: ['apps/web/x.ts'] });
-  assert.match(m, /^<@123456789> New version available: web 0\.7\.20 \(apps 0\.4\.14\)/);
+  assert.match(m, /^New version available: web 0\.7\.20 \(apps 0\.4\.14\)/);
   assert.match(m, /Pull and run \.\/update\.sh/);
   assert.doesNotMatch(m, /New apps/);
   assert.doesNotMatch(m, /What's new/);
@@ -119,7 +119,7 @@ test('run: after 19:00 a release needing host action pings right away', async ()
   const f = fakeEnv({ tag: { commit: 'h1', date: '2026-10-05' } });
   const r1 = await run({ ...f.deps, now: at('2026-10-06T17:05:00Z') });
   assert.equal(r1.pinged, true);
-  assert.deepEqual(f.state.posts[0].allowed_mentions, { users: [U] });
+  assert.deepEqual(f.state.posts[0].allowed_mentions, { parse: [] });
   assert.equal(f.state.tag.date, '2026-10-06');
   assert.equal(f.state.pushed, 1);
   // a new push later the same evening
@@ -212,7 +212,7 @@ test('run: lists each app version once the apps are released on their own', asyn
   const f = fakeEnv({ tag: { commit: 'h1', date: '2026-10-05' }, headVer: '0.7.20', baseVer: '0.7.18' });
   f.state.tags = ['v0.4.24', 'android-v0.4.25', 'windows-v0.4.25', 'macos-v0.4.25', 'linux-v0.4.25', 'notified/main'];
   const r = await run({ ...f.deps, now: at('2026-10-06T17:05:00Z') });
-  assert.match(r.text, /^<@123456789> New version available: web 0\.7\.20 \(apps: android 0\.4\.25, ios 0\.4\.24, windows 0\.4\.25, macos 0\.4\.25, linux 0\.4\.25\)/);
+  assert.match(r.text, /^New version available: web 0\.7\.20 \(apps: android 0\.4\.25, ios 0\.4\.24, windows 0\.4\.25, macos 0\.4\.25, linux 0\.4\.25\)/);
 });
 
 test('appVersions: own tag or old shared tag, newest wins, other tags ignored', () => {

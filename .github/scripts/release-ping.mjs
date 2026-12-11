@@ -109,7 +109,7 @@ export function buildMessage({
   userId, webVersion, appsVersion, appsVersions, changedPaths = [], notesExtra = [],
 }) {
   const apps = appsVersions ? appsLabel(appsVersions) : appsVersion ? `apps ${appsVersion}` : null;
-  const head = `<@${userId}> New version available: web ${webVersion}` + (apps ? ` (${apps})` : '');
+  const head = `New version available: web ${webVersion}` + (apps ? ` (${apps})` : '');
   const lines = [head];
   if (changedPaths.some((p) => NEEDS_UPDATE.test(p))) lines.push('- Pull and run ./update.sh');
   for (const n of notesExtra.slice(0, 2)) lines.push(`- ${n.length > 200 ? n.slice(0, 197) + '...' : n}`);
@@ -210,7 +210,7 @@ export async function run(deps) {
   const res = await doFetch(hook, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ content: text, allowed_mentions: { users: [userId] } }),
+    body: JSON.stringify({ content: text, allowed_mentions: { parse: [] } }),
   });
   if (!res.ok) {
     log(`Discord POST failed: ${res.status}`);
