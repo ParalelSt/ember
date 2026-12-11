@@ -26,6 +26,19 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '0-7-56',
+    version: '0.7.56',
+    date: '2026-12-11',
+    title: 'Snappier search and song lists',
+    summary: 'Search keeps up with your typing, long song lists react faster, and phones lose the scrollbar.',
+    bullets: [
+      'Search results no longer flicker or redraw on every letter you type.',
+      'Playing or pausing a song only redraws the rows that change, so long lists and playlists stay smooth.',
+      'Song menus load only when you open them, so big lists open faster.',
+      'Phones and touch screens no longer show a scrollbar; computers keep the thin ember one.',
+    ],
+  },
+  {
     id: 'phone-taps-play',
     version: '0.7.55',
     date: '2026-12-04',

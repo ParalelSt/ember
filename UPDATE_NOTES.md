@@ -1,3 +1,10 @@
+# 0.7.56: Snappier search and song lists (windows, macos, linux 0.4.30)
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).** New apps: Windows 0.4.30, macOS 0.4.30, Linux 0.4.30.
+Unchanged: Android 0.4.37, iOS 0.4.26. Tags: `windows-v0.4.30`,
+`macos-v0.4.30`, `linux-v0.4.30`.
+
 # 0.7.55: Tapping a song plays it again
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in
