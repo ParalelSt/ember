@@ -1,6 +1,7 @@
 package app.ember.music
 
 import android.content.Context
+import com.getcapacitor.JSObject
 import com.getcapacitor.PluginMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +87,29 @@ class OfflineShellTest {
         assertFalse(OfflineShell.save(prefs, "", "https://ember.example.ts.net"))
         assertFalse(OfflineShell.save(prefs, "b", null))
         assertNull(OfflineShell.load(prefs))
+    }
+
+    @Test fun `a cleared record (kill switch, sign-out) sends the next offline cold start to offline html`() {
+        val url = "https://ember.example.ts.net"
+        OfflineShell.save(prefs, "0.7.56-abc", url)
+        assertEquals(OfflineShell.ColdStart.SHELL, OfflineShell.coldStart(false, OfflineShell.load(prefs), url))
+        // What shellReady({ buildId: null }) does (lib/shellSw/client.ts
+        // teardownShellSw, purgeShellSw).
+        assertTrue(OfflineShell.save(prefs, null, url))
+        assertEquals(OfflineShell.ColdStart.OFFLINE_PAGE, OfflineShell.coldStart(false, OfflineShell.load(prefs), url))
+        // The record stays cleared across a restart (it is on disk).
+        val again = app.getSharedPreferences(OfflineShell.PREFS, Context.MODE_PRIVATE)
+        assertNull(OfflineShell.load(again))
+        // Online the app loads the server as always, record or not.
+        assertEquals(OfflineShell.ColdStart.SERVER, OfflineShell.coldStart(true, OfflineShell.load(prefs), url))
+    }
+
+    @Test fun `the page's buildId null reaches shellReady as null, which clears the record`() {
+        // Capacitor hands the plugin the call's JSON: a JS null must read as
+        // null (not the string "null"), or the record would never clear.
+        assertNull(JSObject("{\"buildId\":null}").getString("buildId"))
+        assertNull(JSObject("{}").getString("buildId"))
+        assertEquals("b2", JSObject("{\"buildId\":\"b2\"}").getString("buildId"))
     }
 
     @Test fun `the page can report through EmberApp`() {
