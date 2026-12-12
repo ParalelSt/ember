@@ -92,6 +92,15 @@ describe('install: a complete snapshot or none', () => {
     expect(await w.caches.keys()).toEqual([]);
   });
 
+  it('signed out, it gives up after the first page, before any static file', async () => {
+    const s = server('b2');
+    s.redirect.add('/');
+    const w = startWorker({ origin: ORIGIN, build: 'b2', fetch: fetcher(s) });
+    await expect(w.install()).rejects.toThrow();
+    expect(s.calls).toEqual(['/api/app/shell-manifest', '/']);
+    expect(await w.caches.keys()).toEqual([]);
+  });
+
   it('gives up when a page was rendered by another build', async () => {
     const s = server('b2');
     const w = startWorker({ origin: ORIGIN, build: 'b1', fetch: fetcher({ ...s, manifestBuild: 'b1' }) });

@@ -70,16 +70,21 @@ async function install() {
     // The host is mid-update: its files belong to another build than the
     // one this worker was registered for. Try again on a later start.
     if (manifest.buildId !== BUILD) throw new Error(`shell-sw: manifest is ${manifest.buildId}, worker is ${BUILD}`);
+    // The pages first: signed out (after a sign-out's purge, on /auth) they
+    // are redirects, and the install stops after one small request instead
+    // of after downloading every static file.
+    const docs = [];
+    for (const route of P.KEY_ROUTES) {
+      const doc = await fetch(route, { cache: 'no-store', credentials: 'same-origin' });
+      if (!P.shouldCacheDocument(doc, BUILD)) throw new Error(`shell-sw: ${route} is not a page of ${BUILD}`);
+      docs.push([route, doc]);
+    }
     // A leftover from an install that failed half way: start clean.
     await caches.delete(name);
     const cache = await caches.open(name);
     const files = P.staticFiles(manifest.files);
     for (const batch of P.batches(files, P.BATCH_SIZE)) await cache.addAll(batch);
-    for (const route of P.KEY_ROUTES) {
-      const doc = await fetch(route, { cache: 'no-store', credentials: 'same-origin' });
-      if (!P.shouldCacheDocument(doc, BUILD)) throw new Error(`shell-sw: ${route} is not a page of ${BUILD}`);
-      await cache.put(P.docKey(route, ORIGIN), doc);
-    }
+    for (const [route, doc] of docs) await cache.put(P.docKey(route, ORIGIN), doc);
     await cache.put(P.MARKER_PATH, new Response(P.markerBody(BUILD, Date.now(), files.length), {
       headers: { 'content-type': 'application/json' },
     }));
