@@ -1,74 +1,58 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installTapToDismiss } from './toastTap';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { keepTapsFromPinningToasts } from './toastTap';
 
-// A toast touched on a phone used to stay for good (sonner pauses while the
-// pointer is over it, and a touch never "leaves"): a tap now dismisses it.
+// A toast touched on a phone used to stay for good: the tap's emulated
+// mouse "enter" makes sonner expand the stack and pause every timer, and a
+// touch never "leaves". The tap's end is now kept from turning into mouse
+// events, so nothing pins, and nothing is dismissed either (the first fix
+// dismissed every toast on screen).
 
 let stop: () => void;
-const dismiss = vi.fn();
 
-function pointer(type: string, target: Element, init: { pointerType?: string; x?: number; y?: number; id?: number } = {}) {
-  const e = new Event(type, { bubbles: true, cancelable: true });
-  Object.assign(e, { pointerType: init.pointerType ?? 'touch', clientX: init.x ?? 10, clientY: init.y ?? 10, pointerId: init.id ?? 1 });
+function touchEnd(target: Element): boolean {
+  const e = new Event('touchend', { bubbles: true, cancelable: true });
   target.dispatchEvent(e);
-}
-
-function tap(target: Element, pointerType = 'touch') {
-  pointer('pointerdown', target, { pointerType });
-  pointer('pointerup', target, { pointerType });
+  return e.defaultPrevented;
 }
 
 beforeEach(() => {
   document.body.innerHTML = `
-    <ol data-sonner-toaster>
-      <li data-sonner-toast data-type="default" data-dismissible="true"><div data-title>Added "Song"</div><button>Undo</button></li>
-      <li data-sonner-toast data-type="loading" data-dismissible="true"><div data-title>Downloading</div></li>
-      <li data-sonner-toast data-type="default" data-dismissible="false"><div data-title>Stays</div></li>
-    </ol>
+    <section aria-label="Notifications">
+      <ol data-sonner-toaster>
+        <li data-sonner-toast data-type="default"><div data-title>Added "Song"</div><button>Undo</button><a href="/x">Open</a></li>
+        <li data-sonner-toast data-type="default"><div data-title>Saved</div></li>
+      </ol>
+    </section>
     <p id="page">Page</p>`;
-  dismiss.mockReset();
-  stop = installTapToDismiss(document, dismiss);
+  stop = keepTapsFromPinningToasts(document);
 });
 afterEach(() => stop());
 
 const title = (text: string) => [...document.querySelectorAll('[data-title]')].find((e) => e.textContent === text)!;
 
-describe('installTapToDismiss', () => {
-  it('a tap on a toast dismisses it', () => {
-    tap(title('Added "Song"'));
-    expect(dismiss).toHaveBeenCalledTimes(1);
+describe('keepTapsFromPinningToasts', () => {
+  it('a tap on a toast does not become the mouse hover that pins the stack', () => {
+    expect(touchEnd(title('Added "Song"'))).toBe(true);
+    expect(touchEnd(title('Saved'))).toBe(true);
   });
 
-  it('a pen tap counts too, a mouse click does not (hover to read stays)', () => {
-    tap(title('Added "Song"'), 'pen');
-    expect(dismiss).toHaveBeenCalledTimes(1);
-    tap(title('Added "Song"'), 'mouse');
-    expect(dismiss).toHaveBeenCalledTimes(1);
+  it('the gap between toasts counts too (the hover is on the whole list)', () => {
+    expect(touchEnd(document.querySelector('[data-sonner-toaster]')!)).toBe(true);
   });
 
-  it('a swipe is left to sonner', () => {
-    const t = title('Added "Song"');
-    pointer('pointerdown', t, { x: 10 });
-    pointer('pointerup', t, { x: 80 });
-    expect(dismiss).not.toHaveBeenCalled();
+  it('buttons and links inside a toast still get their click', () => {
+    expect(touchEnd(document.querySelector('button')!)).toBe(false);
+    expect(touchEnd(document.querySelector('a')!)).toBe(false);
   });
 
-  it('its buttons keep their own job', () => {
-    tap(document.querySelector('button')!);
-    expect(dismiss).not.toHaveBeenCalled();
-  });
-
-  it('a loading toast, or one that is not dismissible, stays', () => {
-    tap(title('Downloading'));
-    tap(title('Stays'));
-    expect(dismiss).not.toHaveBeenCalled();
-  });
-
-  it('a tap anywhere else does nothing, and after stop nothing listens', () => {
-    tap(document.getElementById('page')!);
-    expect(dismiss).not.toHaveBeenCalled();
+  it('a tap anywhere else is left alone, and after stop nothing listens', () => {
+    expect(touchEnd(document.getElementById('page')!)).toBe(false);
     stop();
-    tap(title('Added "Song"'));
-    expect(dismiss).not.toHaveBeenCalled();
+    expect(touchEnd(title('Saved'))).toBe(false);
+  });
+
+  it('dismisses no toast: both are still there', () => {
+    touchEnd(title('Added "Song"'));
+    expect(document.querySelectorAll('[data-sonner-toast]').length).toBe(2);
   });
 });
