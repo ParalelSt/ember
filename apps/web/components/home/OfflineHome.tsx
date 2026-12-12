@@ -18,7 +18,7 @@ export function OfflineHome() {
   if (items.length === 0) return <OfflinePlaceholder />;
   return (
     <div data-testid="offline-home">
-      <p className="mb-6 text-sm text-muted-foreground">{OFFLINE_HOME_LINE}</p>
+      <p className="mb-stack text-sm text-muted-foreground">{OFFLINE_HOME_LINE}</p>
       <DownloadedShelf items={items} />
     </div>
   );
