@@ -23,10 +23,11 @@ export function OfflineBadge({ inline = false, className }: { inline?: boolean; 
   const online = useAutoCacheStore((s) => s.online);
   const stalled = useAutoCacheStore((s) => s.offlineStalled);
   // The shell's offline line (legacy/components/nav/OfflineBanner) already
-  // says so: one notice, not two.
+  // says the app is offline: one notice, not two. A stalled song still
+  // shows, since only this badge says nothing is cached ahead.
   const appOnline = useConnectivity() === 'online';
   const text = offlineBadgeText(online, stalled);
-  if (!text || !appOnline) return null;
+  if (!text || (!appOnline && !stalled)) return null;
 
   return (
     <span

@@ -1,10 +1,12 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { OFFLINE_PLAYING_TEXT, OFFLINE_STALLED_TEXT, OfflineBadge, offlineBadgeText } from './OfflineBadge';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
 
 beforeEach(() => useAutoCacheStore.setState({ online: true, offlineStalled: false }));
+
+afterEach(() => resetConnectivityForTests('online'));
 
 describe('OfflineBadge', () => {
   it("stays quiet while the shell's offline line shows (one notice)", () => {
@@ -14,6 +16,13 @@ describe('OfflineBadge', () => {
     expect(screen.queryByTestId('offline-badge')).toBeNull();
     act(() => resetConnectivityForTests('online'));
     expect(screen.getByTestId('offline-badge')).toBeInTheDocument();
+  });
+
+  it("still shows a stalled song while the shell's offline line shows", () => {
+    useAutoCacheStore.setState({ online: false, offlineStalled: true });
+    render(<OfflineBadge inline />);
+    act(() => setConnectivity('offline'));
+    expect(screen.getByTestId('offline-badge')).toHaveAttribute('data-stalled', 'true');
   });
 
   it('says nothing online', () => {

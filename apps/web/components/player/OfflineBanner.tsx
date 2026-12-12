@@ -35,11 +35,13 @@ export function OfflineBanner({ onResumeStalled }: { onResumeStalled?: () => voi
   const stalled = useAutoCacheStore((s) => s.offlineStalled);
   const [checking, setChecking] = useState(false);
   // The app shell's own line (components/nav/OfflineBanner) already says
-  // the app is offline: one notice, not two. This strip only speaks when
-  // the player alone lost the server.
+  // the app is offline: one notice, not two. So the plain "playing cached
+  // songs" strip only speaks when the player alone lost the server; a
+  // stalled song always shows, since only this strip says so and offers
+  // Try again.
   const appOnline = useConnectivity() === 'online';
   const text = offlineText(online, stalled);
-  if (!text || !appOnline) return null;
+  if (!text || (!appOnline && !stalled)) return null;
 
   const tryAgain = async () => {
     setChecking(true);

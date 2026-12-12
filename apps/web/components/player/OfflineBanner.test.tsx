@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { OFFLINE_PLAYING_TEXT, OFFLINE_STALLED_TEXT, OfflineBanner, offlineText } from './OfflineBanner';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
@@ -18,6 +18,8 @@ beforeEach(() => {
   sonner.toast.mockReset();
 });
 
+afterEach(() => resetConnectivityForTests('online'));
+
 const tryAgain = () => screen.getByRole('button', { name: 'Try again' });
 
 describe('OfflineBanner', () => {
@@ -30,6 +32,15 @@ describe('OfflineBanner', () => {
     expect(screen.queryByTestId('offline-banner')).toBeNull();
     act(() => resetConnectivityForTests('online'));
     expect(screen.getByTestId('offline-banner')).toBeInTheDocument();
+  });
+
+  it("still shows a stalled song and its Try again while the shell's offline line shows", () => {
+    useAutoCacheStore.setState({ online: false, offlineStalled: true });
+    render(<OfflineBanner />);
+    act(() => setConnectivity('offline'));
+    expect(screen.getByTestId('offline-banner')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveAttribute('data-stalled', 'true');
+    expect(tryAgain()).toBeInTheDocument();
   });
 
   it('says nothing online', () => {
