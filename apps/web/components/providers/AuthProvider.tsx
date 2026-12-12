@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { BaseAuthStore, getTokenPayload, type RecordModel } from 'pocketbase';
 import { createClient } from '@/lib/pocketbase/client';
@@ -19,7 +19,7 @@ import { flushNativeCookies } from '@/lib/nativeCookies';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { connectivityStore, isOnlineNow } from '@/stores/useConnectivity';
 import { removeQueryCache } from '@/lib/query/persist';
-import { purgeShellSw, shellSwWanted } from '@/lib/shellSw/client';
+import { purgeShellSw, resumeShellSw, shellSwWanted } from '@/lib/shellSw/client';
 
 /** Minimal user shape exposed to the app, matches the old Supabase one
  *  closely enough that consumers don't care which backend produced it. */
@@ -253,6 +253,17 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
 
   useEffect(() => {
     if (userId) claimAccountPlayback(userId);
+  }, [userId]);
+
+  // Signed in inside a running page (the sign-in page moves on with
+  // router.push, so RegisterSW's start does not run again): the Android
+  // shell worker a sign-out or an ended session removed comes back. A page
+  // that starts signed in is RegisterSW's to set up.
+  const hadUser = useRef(!!userId);
+  useEffect(() => {
+    const had = hadUser.current;
+    hadUser.current = !!userId;
+    if (userId && !had && shellSwWanted()) void resumeShellSw();
   }, [userId]);
 
   useEffect(() => {

@@ -27,15 +27,18 @@ vi.mock('@/stores/useThemeStore', () => ({
   registerThemeCookieWriter: () => {},
 }));
 vi.mock('@/lib/logger/client', () => ({ logger: { error: vi.fn(), breadcrumb: vi.fn(), warn: vi.fn() } }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/library' }));
+const pathname = vi.hoisted(() => ({ current: '/library' }));
+vi.mock('next/navigation', () => ({ usePathname: () => pathname.current }));
 vi.mock('@/lib/androidDiscord', () => ({ setAndroidDiscordSharing: vi.fn() }));
 const shell = vi.hoisted(() => ({
   wanted: true,
   purgeShellSw: vi.fn(async () => {}),
+  resumeShellSw: vi.fn(async () => {}),
 }));
 vi.mock('@/lib/shellSw/client', () => ({
   shellSwWanted: () => shell.wanted,
   purgeShellSw: shell.purgeShellSw,
+  resumeShellSw: shell.resumeShellSw,
 }));
 
 const { AuthProvider, useAuth } = await import('./AuthProvider');
@@ -57,6 +60,8 @@ beforeEach(() => {
   shell.wanted = true;
   shell.purgeShellSw.mockReset();
   shell.purgeShellSw.mockImplementation(async () => {});
+  shell.resumeShellSw.mockReset();
+  pathname.current = '/library';
 });
 afterEach(() => vi.useRealTimers());
 
@@ -102,5 +107,36 @@ describe('AuthProvider and the offline shell', () => {
     });
     act(() => sessionExpired());
     expect(shell.purgeShellSw).not.toHaveBeenCalled();
+  });
+
+  describe('a sign-in inside a running page (the sign-in page moves on with router.push)', () => {
+    function Probe() {
+      return null;
+    }
+    const app = () => <AuthProvider initialUser={user}><Probe /></AuthProvider>;
+
+    it('registers the worker again once someone is signed in', () => {
+      pathname.current = '/auth';
+      const { rerender } = render(app());
+      expect(shell.resumeShellSw).not.toHaveBeenCalled();
+      pathname.current = '/library';
+      rerender(app());
+      expect(shell.resumeShellSw).toHaveBeenCalledTimes(1);
+    });
+
+    it('a page that starts signed in leaves it to the start (RegisterSW)', () => {
+      const { rerender } = render(app());
+      rerender(app());
+      expect(shell.resumeShellSw).not.toHaveBeenCalled();
+    });
+
+    it('outside the Android app nothing is registered', () => {
+      shell.wanted = false;
+      pathname.current = '/auth';
+      const { rerender } = render(app());
+      pathname.current = '/library';
+      rerender(app());
+      expect(shell.resumeShellSw).not.toHaveBeenCalled();
+    });
   });
 });

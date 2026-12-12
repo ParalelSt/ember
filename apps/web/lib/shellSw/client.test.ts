@@ -12,6 +12,7 @@ import {
   newestSnapshot,
   purgeShellSw,
   readShellSwitch,
+  resumeShellSw,
   shellScriptUrl,
   shellSwWanted,
   startShellSw,
@@ -230,6 +231,36 @@ describe('startShellSw', () => {
     serverSays({ shellSw: 'on' });
     await expect(startShellSw('b2')).resolves.toBeUndefined();
     expect(register).toHaveBeenCalled();
+  });
+
+  describe('resumeShellSw (a sign-in inside a running page)', () => {
+    it('registers this build again and reports, without the start-only steps', async () => {
+      serverSays({ shellSw: 'on' });
+      await resumeShellSw('b2');
+      expect(register).toHaveBeenCalledWith('/shell-sw.js?build=b2', { scope: '/', updateViaCache: 'none' });
+      expect(shellReady).toHaveBeenLastCalledWith({ buildId: 'b1' });
+      expect(shellBooted).not.toHaveBeenCalled();
+      expect(regs[0].unregister).not.toHaveBeenCalled();
+      expect(listeners).toEqual([]);
+    });
+
+    it('offline registers nothing; the kill switch still removes everything', async () => {
+      serverSays(new TypeError('Failed to fetch'));
+      await resumeShellSw('b2');
+      expect(register).not.toHaveBeenCalled();
+      serverSays({ shellSw: 'off' });
+      await resumeShellSw('b2');
+      expect(register).not.toHaveBeenCalled();
+      expect(regs[1].unregister).toHaveBeenCalled();
+      expect(await store.keys()).toEqual(['workbox-old']);
+      expect(shellReady).toHaveBeenLastCalledWith({ buildId: null });
+    });
+
+    it('never throws', async () => {
+      serverSays({ shellSw: 'on' });
+      register.mockRejectedValueOnce(new Error('SecurityError'));
+      await expect(resumeShellSw('b2')).resolves.toBeUndefined();
+    });
   });
 });
 

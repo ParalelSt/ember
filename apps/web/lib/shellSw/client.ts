@@ -275,18 +275,38 @@ export async function startShellSw(buildId: string = process.env.NEXT_PUBLIC_BUI
     // Messages from a worker that does not control this page (the first
     // install) wait in a queue until this is called.
     navigator.serviceWorker.startMessages?.();
-    const sw = await readShellSwitch();
-    if (sw === 'off') {
-      await teardownShellSw();
-      logger.breadcrumb('shell-sw', 'turned off by the host: worker and snapshots removed');
-      return;
-    }
-    if (sw === 'on') {
-      const reg = await navigator.serviceWorker.register(shellScriptUrl(buildId), { scope: '/', updateViaCache: 'none' });
-      await takeOverAtStart(reg, buildId);
-    }
-    await reportSnapshot();
+    await followSwitch(buildId, true);
   } catch (e) {
     logger.warn('shell-sw', 'setup failed', { message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** Registers the worker for `buildId` when the host's switch is on (then
+ *  reports the snapshot), removes it all when off, and only reports when
+ *  the host could not be asked. */
+async function followSwitch(buildId: string, atStart: boolean): Promise<void> {
+  const sw = await readShellSwitch();
+  if (sw === 'off') {
+    await teardownShellSw();
+    logger.breadcrumb('shell-sw', 'turned off by the host: worker and snapshots removed');
+    return;
+  }
+  if (sw === 'on') {
+    const reg = await navigator.serviceWorker.register(shellScriptUrl(buildId), { scope: '/', updateViaCache: 'none' });
+    if (atStart) await takeOverAtStart(reg, buildId);
+  }
+  await reportSnapshot();
+}
+
+/** Someone signed in inside a page that was already running: the sign-in
+ *  page moves on with router.push, so startShellSw does not run again, and
+ *  a sign-out or an ended session had removed the worker. It is registered
+ *  again here and builds a snapshot for the account now signed in (the
+ *  listener startShellSw added reports it when done). Never throws. */
+export async function resumeShellSw(buildId: string = process.env.NEXT_PUBLIC_BUILD_ID ?? ''): Promise<void> {
+  try {
+    await followSwitch(buildId, false);
+  } catch (e) {
+    logger.warn('shell-sw', 'resume failed', { message: e instanceof Error ? e.message : String(e) });
   }
 }
