@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
-import { BaseAuthStore, type RecordModel } from 'pocketbase';
+import { BaseAuthStore, getTokenPayload, type RecordModel } from 'pocketbase';
 import { createClient } from '@/lib/pocketbase/client';
 import { onSessionExpired } from '@/lib/sessionExpired';
 import { usePrivacyStore } from '@/stores/usePrivacyStore';
@@ -17,6 +17,7 @@ import { parseThemeDoc, sameDoc } from '@/lib/theme/model';
 import { logger } from '@/lib/logger/client';
 import { flushNativeCookies } from '@/lib/nativeCookies';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
+import { isOnlineNow } from '@/stores/useConnectivity';
 
 /** Minimal user shape exposed to the app, matches the old Supabase one
  *  closely enough that consumers don't care which backend produced it. */
@@ -59,6 +60,44 @@ const SIGNED_OUT_KEY = 'ember.signedOut';
  *  (it expired, or Sign out everywhere ran on another device): the next
  *  account to sign in here must not open onto it. */
 const PLAYBACK_OWNER_KEY = 'ember.player.owner';
+
+/** The signed-in user as last seen on this device, for a start with no
+ *  connection: the cookie can hold only the token (its record stripped for
+ *  size), and an offline start cannot ask PocketBase for the rest. */
+export const LAST_USER_KEY = 'ember.auth.lastUser';
+
+function rememberUser(user: AuthUser): void {
+  try {
+    localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
+  } catch {
+    // No storage: an offline start with a stripped cookie shows signed out.
+  }
+}
+
+function forgetUser(): void {
+  try {
+    localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    /* no storage */
+  }
+}
+
+/** Who the session cookie belongs to when the server cannot be asked: its
+ *  record, or (a token-only cookie) the user last seen here with the same
+ *  id. An expired token still names its user: offline, nobody is signed
+ *  out over it. Only an answer from the server (a 401) ends a session. */
+function offlineUser(pb: ReturnType<typeof createClient>): AuthUser | null {
+  const record = pb.authStore.record;
+  if (record) return mapRecord(pb, record);
+  const id = pb.authStore.token ? getTokenPayload(pb.authStore.token)?.id : null;
+  if (typeof id !== 'string' || !id) return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_USER_KEY) ?? 'null') as AuthUser | null;
+    return saved && saved.id === id ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
 function claimAccountPlayback(userId: string): void {
   try {
@@ -104,6 +143,7 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
   // fetch rather than letting each collect its own 401 (bughunt V5).
   useEffect(
     () => onSessionExpired(() => {
+      forgetUser();
       if (pb.authStore.token || pb.authStore.record) pb.authStore.clear();
     }),
     [pb],
@@ -149,13 +189,26 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
     // old message check missed) or a PocketBase restart (5xx) keeps it, so
     // the offline-pinned playlists stay reachable and nobody is signed out
     // by a blip.
-    if (!initialUser && pb.authStore.isValid) {
+    // A failed refresh that was not a refusal leaves the store as it was,
+    // so nobody is signed in on screen yet: the cookie's user is, offline.
+    const keepOffline = () => {
+      const kept = offlineUser(pb);
+      if (kept) setUser(kept);
+    };
+    if (!initialUser && pb.authStore.isValid && isOnlineNow()) {
       pb.collection('users').authRefresh()
         .catch((err: unknown) => {
           const status = (err as { status?: unknown } | null)?.status;
           if (status === 401 || status === 403 || status === 404) pb.authStore.clear();
+          else keepOffline();
         })
         .finally(() => setLoading(false));
+    } else if (!initialUser && pb.authStore.token && !isOnlineNow()) {
+      // Offline (the Android app's offline start): the token may have
+      // expired meanwhile, which only the server can act on.
+      keepOffline();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The offline start resolves from the cookie at once.
+      setLoading(false);
     } else {
       setLoading(false);
     }
@@ -168,6 +221,10 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
   useEffect(() => {
     if (userId) claimAccountPlayback(userId);
   }, [userId]);
+
+  useEffect(() => {
+    if (user) rememberUser(user);
+  }, [user]);
 
   // Pull the privacy switches once per account. Presence publishing
   // assumes "don't share" until this lands, so the cost of it being late is
@@ -273,6 +330,7 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
       },
       signOut: async () => {
         logger.breadcrumb('auth', 'signout', { userId: user?.id });
+        forgetUser();
         pb.authStore.clear();
         // A carlist this account hosts is not the next account's: the flag
         // is kept on the device and turns radio off (bughunt X6).
