@@ -23,15 +23,31 @@ export function QueryPersistence() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const prev = useRef<string | null | undefined>(undefined);
+  /** True from an account switch until the new account's lists are in: a
+   *  late write of the old account's data (an edit's rollback) must not be
+   *  saved under the new one. */
+  const settling = useRef(false);
 
   useLayoutEffect(() => {
     const before = prev.current;
     prev.current = userId;
     if (before !== undefined && before !== userId) {
-      // Drop the other account's lists; the ones on screen reset in place so
-      // their observers keep working, then refetch as the new account.
-      client.removeQueries({ type: 'inactive' });
-      void client.resetQueries();
+      // Whatever the old account still has on its way is dropped.
+      void client.cancelQueries();
+      if (userId === null) {
+        // Signed out (or the session expired): no refetch at all. The
+        // observers on screen still hold their old options here (TanStack
+        // updates them after this), so a reset would refetch every signed-in
+        // query with no session, and each 401 would send the page to
+        // /auth?next=..., over sign-out's own navigation (bughunt V5).
+        client.removeQueries();
+      } else {
+        // Another account: the ones on screen reset in place so their
+        // observers keep working, then refetch as the new account.
+        client.removeQueries({ type: 'inactive' });
+        settling.current = true;
+        void client.resetQueries().catch(() => {}).finally(() => { settling.current = false; });
+      }
     }
     if (userId) restoreQueryCache(client, userId, { offline: !isOnlineNow() });
   }, [client, userId]);
@@ -42,7 +58,7 @@ export function QueryPersistence() {
     const flush = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;
-      if (isOnlineNow()) saveQueryCache(client, userId);
+      if (isOnlineNow() && !settling.current) saveQueryCache(client, userId);
     };
     const save = () => {
       if (timer) clearTimeout(timer);

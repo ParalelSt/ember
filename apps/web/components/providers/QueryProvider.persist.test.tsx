@@ -199,3 +199,79 @@ it('exports the explicit small-query allow-list, offline-critical keys included'
   for (const key of OFFLINE_CRITICAL_KEYS) expect(PERSISTED_QUERY_KEYS).toContainEqual(key);
   expect(OFFLINE_CRITICAL_KEYS).toEqual([['playlists'], ['likes'], ['playlist'], ['history'], ['mixes']]);
 });
+
+describe('QueryPersistence account changes', () => {
+  it('sign-out (A -> nobody) refetches nothing: the lists go, no request goes out without a session', async () => {
+    const store = storage();
+    vi.stubGlobal('localStorage', store);
+    const fn = vi.fn(async () => ['mine']);
+    function Probe() {
+      const q = useQuery({ queryKey: ['likes'], queryFn: fn, enabled: !!authUser });
+      return <div>{q.data?.[0] ?? 'none'}</div>;
+    }
+    authUser = { id: 'u1' };
+    const view = render(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>);
+    await screen.findByText('mine');
+    expect(fn).toHaveBeenCalledTimes(1);
+    authUser = null;
+    act(() => { view.rerender(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("an account switch drops the old account's answer still on its way, and never saves it under the new one", async () => {
+    const store = storage();
+    vi.stubGlobal('localStorage', store);
+    let resolveA!: (v: string[]) => void;
+    const fn = vi.fn((): Promise<string[]> => (authUser?.id === 'u1'
+      ? new Promise<string[]>((r) => { resolveA = r; })
+      : Promise.resolve(['b-data'])));
+    function Probe() {
+      const q = useQuery({ queryKey: ['likes'], queryFn: fn });
+      return <div>{q.data?.[0] ?? 'none'}</div>;
+    }
+    authUser = { id: 'u1' };
+    const view = render(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>);
+    await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(1));
+    authUser = { id: 'u2' };
+    act(() => { view.rerender(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>); });
+    await act(async () => { resolveA(['a-data']); await new Promise((r) => setTimeout(r, 0)); });
+    await screen.findByText('b-data');
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    const saved = store.getItem(queryCacheStorageKey('u2'));
+    expect(saved).not.toBeNull();
+    expect(saved).not.toContain('a-data');
+    expect(screen.queryByText('a-data')).toBeNull();
+  });
+});
+
+describe('QueryPersistence switch settling', () => {
+  it("a late write of the old account's data during the switch is not saved under the new account", async () => {
+    const store = storage();
+    vi.stubGlobal('localStorage', store);
+    let resolveB!: (v: string[]) => void;
+    let grabbed!: QueryClient;
+    const { useQueryClient } = await import('@tanstack/react-query');
+    function Probe() {
+      grabbed = useQueryClient();
+      const q = useQuery({
+        queryKey: ['likes'],
+        queryFn: (): Promise<string[]> => (authUser?.id === 'u1' ? Promise.resolve(['a-data']) : new Promise((r) => { resolveB = r; })),
+      });
+      return <div>{q.data?.[0] ?? 'none'}</div>;
+    }
+    authUser = { id: 'u1' };
+    const view = render(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>);
+    await screen.findByText('a-data');
+    authUser = { id: 'u2' };
+    act(() => { view.rerender(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>); });
+    // An old edit rolling back writes the first account's list meanwhile.
+    act(() => { grabbed.setQueryData(['playlists'], ['a-playlists']); });
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    expect(store.getItem(queryCacheStorageKey('u2'))).toBeNull();
+    await act(async () => { resolveB(['b-data']); await new Promise((r) => setTimeout(r, 0)); });
+    await screen.findByText('b-data');
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    expect(store.getItem(queryCacheStorageKey('u2'))).toContain('b-data');
+  });
+});
