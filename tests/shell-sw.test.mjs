@@ -41,7 +41,15 @@ const BUILD = 't1';
 const ROUTE_CHUNK = '/_next/static/chunks/app/(app)/playlist/[id]/page-2.js';
 // `build` is what the host runs now: a release swaps it, and the old build's
 // files are gone from the server at once, as when .next is replaced.
-const state = { down: false, kill: false, hits: [], build: BUILD, failing: new Set() };
+// bigPages: pages larger than Chromium takes in without the reader asking.
+// On the emulator (2026-12-12) five unread key pages plus the page's own
+// requests used up Chromium's six connections per host and the install
+// queued forever. Desktop Chromium does not stall the same way, so section
+// 10 is a smoke check; the regression test is in lib/shellSw/worker.test.ts
+// (every page body is read before the next fetch). `held` are the
+// responses to /hold, which never finish.
+const state = { down: false, kill: false, hits: [], build: BUILD, failing: new Set(), bigPages: false, held: [] };
+const PAD = `<!--${'x'.repeat(16 * 1024 * 1024)}-->`;
 
 /** The static files of a build, as its manifest lists them. t1 is the
  *  first checks' build; the handover checks use builds with a boot chunk
@@ -89,6 +97,20 @@ function lazyLoad(tab, src) {
   }), src);
 }
 
+/** Polls fn in the page until it returns true: false after ms. (Playwright's
+ *  waitForFunction takes the promise of an async predicate as truthy, so it
+ *  cannot wait on Cache Storage or registrations.) */
+async function until(tab, fn, arg, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if ((await tab.evaluate(fn, arg)) === true) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+const allGone = async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && (await caches.keys()).length === 0;
+
 async function snapshots(tab) {
   return (await tab.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('ember-shell-')))).sort();
 }
@@ -112,8 +134,9 @@ const server = http.createServer((req, res) => {
     if (filesOf(state.build).includes(file)) return send(200, 'text/javascript', chunkBody(file));
   }
   if (p === '/auth') return send(200, 'text/html', '<h1>sign in</h1>');
+  if (p === '/hold') return void state.held.push(res);
   if (p.startsWith('/_next/') || p.startsWith('/api/')) return send(404, 'text/plain', 'not found');
-  return send(200, 'text/html; charset=utf-8', page(p));
+  return send(200, 'text/html; charset=utf-8', state.bigPages ? page(p) + PAD : page(p));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://localhost:${server.address().port}`;
@@ -182,8 +205,7 @@ try {
   await tab2.waitForFunction(() => window.__ready, null, { timeout: 15000 });
   state.kill = true;
   await tab2.evaluate(async () => (await navigator.serviceWorker.getRegistration('/')).update());
-  await tab2.waitForFunction(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && (await caches.keys()).length === 0, null, { timeout: 15000, polling: 200 });
-  check('the kill switch unregisters the worker and drops its snapshots', true);
+  check('the kill switch unregisters the worker and drops its snapshots', await until(tab2, allGone));
   state.kill = false;
   await ctx2.close();
 
@@ -253,20 +275,57 @@ try {
   await c.goto(`${ORIGIN}/?ember-offline=1`);
   check('a cold start after the upgrade activates N+1 and serves its snapshot', (await c.locator('h1').innerText()) === '/ of m2' && (await c.evaluate(() => navigator.serviceWorker.controller.scriptURL)).endsWith('build=m2'));
 
-  // 9. Purges: one build (a chunk failure), then everything (sign-out).
-  await c.evaluate(() => new Promise((resolve) => {
-    navigator.serviceWorker.controller.postMessage({ type: 'purge', buildId: 'm2' });
-    const poll = async () => ((await caches.keys()).includes('ember-shell-m2') ? setTimeout(poll, 50) : resolve());
-    poll();
-  }));
-  check('purging one build drops only its snapshot', JSON.stringify(await snapshots(c)) === JSON.stringify(['ember-shell-m1']));
+  // 9. A chunk failure (purge with the build and the file), then sign-out
+  // (purge of everything).
+  const LAZY = '/_next/static/chunks/lazy-m2.js';
+  const askRepair = () => c.evaluate((url) => navigator.serviceWorker.controller.postMessage({ type: 'purge', buildId: 'm2', url }), LAZY);
+  // caches.match with a cacheName never creates the cache (caches.open
+  // would, and could bring back one the worker just dropped).
+  const holds = () => c.evaluate(async (url) => {
+    if (!(await caches.has('ember-shell-m2'))) return 'gone';
+    const at = { cacheName: 'ember-shell-m2' };
+    return (await caches.match(url, at)) && (await caches.match('/__complete__', at)) ? 'whole' : 'broken';
+  }, LAZY);
+  const dropLazy = () => c.evaluate(async (url) => (await caches.open('ember-shell-m2')).delete(url), LAZY);
+  const settle = (want) => until(c, async ([url, w]) => {
+    if (!(await caches.keys()).includes('ember-shell-m2')) return w === 'gone';
+    const at = { cacheName: 'ember-shell-m2' };
+    return w === 'whole' && !!(await caches.match(url, at)) && !!(await caches.match('/__complete__', at));
+  }, [LAZY, want]);
+
+  state.down = false;
+  await askRepair();
+  await c.waitForTimeout(500);
+  check('a failed chunk its snapshot holds (a passing network error) leaves the snapshot alone', (await holds()) === 'whole');
+  await dropLazy();
+  await askRepair();
+  check('a snapshot that lacks the failed chunk is built again from the host', await settle('whole'));
+  state.down = true;
+  await dropLazy();
+  await askRepair();
+  check('with no host to rebuild from, the broken snapshot is dropped', (await settle('gone')) && JSON.stringify(await snapshots(c)) === JSON.stringify(['ember-shell-m1']));
   await c.goto(`${ORIGIN}/?ember-offline=1`);
   check('offline, the previous complete snapshot then answers', (await c.locator('h1').innerText()) === '/ of m1');
   state.down = false;
   await c.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'purge' }));
-  await c.waitForFunction(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && (await caches.keys()).length === 0, null, { timeout: 15000, polling: 200 });
-  check('a full purge drops every snapshot and unregisters the worker', true);
+  check('a full purge drops every snapshot and unregisters the worker', await until(c, allGone));
   await ctx4.close();
+
+  // 10. Real-sized pages with two connections kept busy by the page: the
+  // install still completes.
+  state.bigPages = true;
+  state.build = 'k1';
+  const ctx5 = await browser.newContext();
+  const k = await ctx5.newPage();
+  // Connections the page keeps busy the whole time, as the app does.
+  await k.addInitScript(() => { for (let i = 0; i < 2; i++) fetch(`/hold?${i}`).catch(() => {}); });
+  await k.goto(`${ORIGIN}/`);
+  const installedBig = await k.waitForFunction(() => window.__ready === 'k1', null, { timeout: 20000 }).then(() => true, () => false);
+  check('with real-sized pages and busy connections the install still completes', installedBig);
+  check('and its snapshot is complete', installedBig && (await k.evaluate(async () => !!(await caches.match('/__complete__', { cacheName: 'ember-shell-k1' })))));
+  state.bigPages = false;
+  for (const res of state.held.splice(0)) res.destroy();
+  await ctx5.close();
 } catch (e) {
   console.error(e);
   fail++;

@@ -91,6 +91,17 @@ export class FakeCacheStorage {
     return c;
   }
 
+  /** caches.match: one cache when cacheName is given, else each in turn.
+   *  Never creates a cache. */
+  async match(input: unknown, opts: { cacheName?: string; ignoreSearch?: boolean } = {}): Promise<Response | undefined> {
+    const names = opts.cacheName ? [opts.cacheName] : [...this.stores.keys()];
+    for (const name of names) {
+      const hit = await this.stores.get(name)?.match(input, opts);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
   async has(name: string): Promise<boolean> {
     return this.stores.has(name);
   }
@@ -156,11 +167,13 @@ export function startWorker(opts: {
     Date,
     Number,
     Error,
+    AbortController,
     console,
     caches,
     navigator,
     fetch: opts.fetch,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms * (opts.timerScale ?? 1)),
+    clearTimeout,
     location: new URL(`${opts.origin}/shell-sw.js?build=${encodeURIComponent(opts.build)}`),
     clients: { matchAll: async () => [{ postMessage: (m: unknown) => messages.push(m) }] },
     skipWaiting: async () => {

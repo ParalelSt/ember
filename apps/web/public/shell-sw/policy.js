@@ -34,6 +34,11 @@
   // cold start on a blank screen for a minute.
   var NAV_TIMEOUT_MS = 3000;
   var BATCH_SIZE = 20;
+  // Install deadlines, for one page or the manifest (body included) and for
+  // one batch of static files. A fetch that hangs then fails the install
+  // (the next start tries again) instead of holding it forever.
+  var INSTALL_FETCH_MS = 30000;
+  var INSTALL_BATCH_MS = 120000;
   // Pages that hold sign-in state or one-time tokens, or are not the app
   // shell at all: never stored, never served from a cache.
   var NEVER_CACHE = ['/auth', '/link', '/admin', '/session', '/apk'];
@@ -230,6 +235,8 @@
     BUILD_HEADER: BUILD_HEADER,
     NAV_TIMEOUT_MS: NAV_TIMEOUT_MS,
     BATCH_SIZE: BATCH_SIZE,
+    INSTALL_FETCH_MS: INSTALL_FETCH_MS,
+    INSTALL_BATCH_MS: INSTALL_BATCH_MS,
     cacheName: cacheName,
     buildOf: buildOf,
     classify: classify,
