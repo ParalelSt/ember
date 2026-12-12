@@ -4,11 +4,16 @@ import { dehydrate, hydrate, type DehydratedState, type QueryClient } from '@tan
  *  of a persisted key changes shape: an app update alone keeps the cache, so
  *  the first start after one still has the lists, offline too. */
 const PREFIX = 'ember.qcache.v2:';
+/** Every saved-lists key, of any schema and any account. */
+const ANY_PREFIX = 'ember.qcache.';
 /** Online, a saved list older than this is not shown (it refreshes anyway,
  *  but a day-old Home is more confusing than a spinner). */
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_TOTAL = 2.5 * 1024 * 1024;
-const MAX_QUERY = 1024 * 1024;
+/** Caps in characters (JSON length). localStorage keeps strings as UTF-16,
+ *  so a character is about 2 bytes of the origin's quota (5 to 10 MB), which
+ *  the player's queue and the settings need too. */
+export const MAX_TOTAL_CHARS = 1024 * 1024;
+const MAX_QUERY_CHARS = 600 * 1024;
 
 /** The lists an offline start needs: the library, likes, an opened
  *  playlist, Recently played, the mixes. Kept whatever their age while
@@ -44,18 +49,44 @@ export const isOfflineCritical = (key: readonly unknown[]) => matches(key, OFFLI
 const blobSize = (queries: Persisted[], now: number) =>
   JSON.stringify({ savedAt: now, state: { mutations: [], queries } }).length;
 
+/** Other accounts' saved lists (a shared device), and older schemas: gone
+ *  before a save, so the space goes to the account signed in now. */
+function evictOthers(storage: Storage, keep: string): void {
+  const stale: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key && key.startsWith(ANY_PREFIX) && key !== keep) stale.push(key);
+  }
+  for (const key of stale) storage.removeItem(key);
+}
+
+const isQuotaError = (e: unknown) =>
+  e instanceof DOMException && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+
 export function saveQueryCache(client: QueryClient, userId: string, storage: Storage = localStorage, now = Date.now()): void {
   try {
     if (!userId) return;
+    const key = queryCacheStorageKey(userId);
+    evictOthers(storage, key);
     const state = dehydrate(client, { shouldDehydrateQuery: (q) => q.state.status === 'success' && isAllowed(q.queryKey) });
     const selected = state.queries
       .map((query) => ({ query, size: JSON.stringify(query).length, critical: isOfflineCritical(query.queryKey) }))
-      .filter((item) => item.size <= MAX_QUERY);
+      .filter((item) => item.size <= MAX_QUERY_CHARS);
     // Over the cap: the Home shelves go first, then the largest lists.
     selected.sort((a, b) => Number(b.critical) - Number(a.critical) || a.size - b.size);
-    while (selected.length && blobSize(selected.map((x) => x.query), now) > MAX_TOTAL) selected.pop();
-    const blob: CacheBlob = { savedAt: now, state: { mutations: [], queries: selected.map((x) => x.query) } };
-    storage.setItem(queryCacheStorageKey(userId), JSON.stringify(blob));
+    while (selected.length && blobSize(selected.map((x) => x.query), now) > MAX_TOTAL_CHARS) selected.pop();
+    // A full storage (the quota is shared): leave out one more list at a
+    // time. If not even one fits, the blob saved before stays as it is.
+    while (selected.length) {
+      const blob: CacheBlob = { savedAt: now, state: { mutations: [], queries: selected.map((x) => x.query) } };
+      try {
+        storage.setItem(key, JSON.stringify(blob));
+        return;
+      } catch (e) {
+        if (!isQuotaError(e)) return;
+        selected.pop();
+      }
+    }
   } catch { /* Storage is optional; the in-memory cache remains authoritative. */ }
 }
 

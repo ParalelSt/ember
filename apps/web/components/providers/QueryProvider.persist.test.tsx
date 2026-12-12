@@ -9,6 +9,7 @@ let authUser: { id: string } | null = null;
 vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: authUser }) }));
 import {
   MAX_AGE_MS,
+  MAX_TOTAL_CHARS,
   OFFLINE_CRITICAL_KEYS,
   PERSISTED_QUERY_KEYS,
   queryCacheStorageKey,
@@ -118,24 +119,62 @@ describe('persisted query cache', () => {
     expect(store.getItem(queryCacheStorageKey('u1'))).toBeNull();
   });
 
-  it('over the size cap the Home shelves go before the offline lists, then the largest', () => {
+  it('over the size cap (1M characters, about 2 MB of storage) the Home shelves go first, then the largest', () => {
     const store = storage(); const client = new QueryClient();
-    client.setQueryData(['likes'], 'l'.repeat(900 * 1024));
-    client.setQueryData(['history'], 'h'.repeat(900 * 1024));
+    client.setQueryData(['likes'], 'l'.repeat(300 * 1024));
+    client.setQueryData(['history'], 'h'.repeat(450 * 1024));
     client.setQueryData(['trending'], 't'.repeat(100 * 1024));
-    client.setQueryData(['playlists'], 'y'.repeat(800 * 1024));
+    client.setQueryData(['playlists'], 'y'.repeat(300 * 1024));
     saveQueryCache(client, 'u1', store);
-    const saved = JSON.parse(store.getItem(queryCacheStorageKey('u1'))!);
-    const keys = saved.state.queries.map((q: { queryKey: unknown[] }) => q.queryKey[0]);
+    const raw = store.getItem(queryCacheStorageKey('u1'))!;
+    const keys = JSON.parse(raw).state.queries.map((q: { queryKey: unknown[] }) => q.queryKey[0]);
     expect(keys).not.toContain('trending');
+    expect(keys).not.toContain('history');
+    expect(keys).toContain('likes');
     expect(keys).toContain('playlists');
-    expect(JSON.stringify(saved).length).toBeLessThan(2.5 * 1024 * 1024);
+    expect(raw.length).toBeLessThanOrEqual(MAX_TOTAL_CHARS);
+    expect(MAX_TOTAL_CHARS).toBeLessThanOrEqual(1024 * 1024);
+  });
+
+  it("evicts other accounts' saved lists (and the old v1 format) before saving", () => {
+    const store = storage();
+    store.setItem('ember.qcache.v2:someone-else', 'x'.repeat(1000));
+    store.setItem('ember.qcache.v1:u1', 'x'.repeat(1000));
+    store.setItem('ember.player.v1', 'keep me');
+    const client = new QueryClient(); client.setQueryData(['likes'], ['mine']);
+    saveQueryCache(client, 'u1', store);
+    expect(store.getItem('ember.qcache.v2:someone-else')).toBeNull();
+    expect(store.getItem('ember.qcache.v1:u1')).toBeNull();
+    expect(store.getItem('ember.player.v1')).toBe('keep me');
+    expect(store.getItem(queryCacheStorageKey('u1'))).toContain('mine');
+  });
+
+  it('a full storage never throws: it saves a smaller blob, or keeps the old one', () => {
+    const store = storage();
+    const limit = { chars: 300 * 1024 };
+    const tight: Storage = {
+      ...store,
+      getItem: store.getItem, removeItem: store.removeItem, key: store.key, clear: store.clear,
+      get length() { return store.length; },
+      setItem: (k, v) => {
+        if (v.length > limit.chars) throw new DOMException('full', 'QuotaExceededError');
+        store.setItem(k, v);
+      },
+    };
+    const client = new QueryClient();
+    client.setQueryData(['likes'], 'l'.repeat(200 * 1024));
+    client.setQueryData(['history'], 'h'.repeat(200 * 1024));
+    expect(() => saveQueryCache(client, 'u1', tight)).not.toThrow();
+    const saved = JSON.parse(store.getItem(queryCacheStorageKey('u1'))!);
+    expect(saved.state.queries).toHaveLength(1);
+    limit.chars = 10;
+    expect(() => saveQueryCache(client, 'u1', tight)).not.toThrow();
+    expect(store.getItem(queryCacheStorageKey('u1'))).not.toBeNull();
   });
 
   it('shows the cached lists before paint, and an account switch swaps them without remounting', () => {
     const store = storage();
     const a = new QueryClient(); a.setQueryData(['likes'], ['cached-u1']); saveQueryCache(a, 'u1', store);
-    const b = new QueryClient(); b.setQueryData(['likes'], ['cached-u2']); saveQueryCache(b, 'u2', store);
     vi.stubGlobal('localStorage', store);
     let mounts = 0;
     function Probe() {
@@ -146,6 +185,9 @@ describe('persisted query cache', () => {
     authUser = { id: 'u1' };
     const view = render(<QueryProvider><QueryPersistence /><Probe /><Counter /></QueryProvider>);
     expect(screen.getByText('cached-u1')).toBeInTheDocument();
+    // The second account's lists were saved on this device meanwhile (a save
+    // keeps only the signed-in account's, so it comes after the first restore).
+    const b = new QueryClient(); b.setQueryData(['likes'], ['cached-u2']); saveQueryCache(b, 'u2', store);
     authUser = { id: 'u2' };
     act(() => { view.rerender(<QueryProvider><QueryPersistence /><Probe /><Counter /></QueryProvider>); });
     expect(screen.getByText('cached-u2')).toBeInTheDocument();
