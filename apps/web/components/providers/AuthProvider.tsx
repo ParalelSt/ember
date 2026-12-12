@@ -17,7 +17,7 @@ import { parseThemeDoc, sameDoc } from '@/lib/theme/model';
 import { logger } from '@/lib/logger/client';
 import { flushNativeCookies } from '@/lib/nativeCookies';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
-import { isOnlineNow } from '@/stores/useConnectivity';
+import { connectivityStore, isOnlineNow } from '@/stores/useConnectivity';
 import { removeQueryCache } from '@/lib/query/persist';
 
 /** Minimal user shape exposed to the app, matches the old Supabase one
@@ -192,15 +192,31 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
     // by a blip.
     // A failed refresh that was not a refusal leaves the store as it was,
     // so nobody is signed in on screen yet: the cookie's user is, offline.
+    // Such a session was never checked with the server: once the app is
+    // online it is, one time (a refusal ends it like any other).
+    let unchecked = false;
     const keepOffline = () => {
       const kept = offlineUser(pb);
       if (kept) setUser(kept);
+      unchecked = true;
     };
+    const refusal = (err: unknown) => {
+      const status = (err as { status?: unknown } | null)?.status;
+      return status === 401 || status === 403 || status === 404;
+    };
+    const stopWatching = connectivityStore.subscribe((s) => {
+      if (s.status !== 'online' || !unchecked) return;
+      unchecked = false;
+      Promise.resolve().then(() => pb.collection('users').authRefresh()).catch((err: unknown) => {
+        if (refusal(err)) pb.authStore.clear();
+        // Still no answer: the next time the app is online asks again.
+        else unchecked = true;
+      });
+    });
     if (!initialUser && pb.authStore.isValid && isOnlineNow()) {
       pb.collection('users').authRefresh()
         .catch((err: unknown) => {
-          const status = (err as { status?: unknown } | null)?.status;
-          if (status === 401 || status === 403 || status === 404) pb.authStore.clear();
+          if (refusal(err)) pb.authStore.clear();
           else keepOffline();
         })
         .finally(() => setLoading(false));
@@ -214,7 +230,10 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
       setLoading(false);
     }
 
-    return () => { unsub(); };
+    return () => {
+      unsub();
+      stopWatching();
+    };
   }, [pb, initialUser]);
 
   const userId = user?.id;

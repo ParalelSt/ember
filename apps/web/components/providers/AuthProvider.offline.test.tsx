@@ -126,3 +126,40 @@ describe('AuthProvider online', () => {
     expect(authRefresh).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthProvider back online', () => {
+  it('a session started offline is checked once the connection is back: refused, it ends', async () => {
+    act(() => setConnectivity('offline'));
+    authStore.record = { id: 'u1', email: 'a@b.c', name: 'A' };
+    authRefresh.mockRejectedValue(new ClientResponseError({ status: 401, response: { message: 'expired' } }));
+    const seen = mount(null);
+    await waitFor(() => expect((seen.user as { id?: string } | null)?.id).toBe('u1'));
+    expect(authRefresh).not.toHaveBeenCalled();
+    act(() => setConnectivity('online'));
+    await waitFor(() => expect(authRefresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(authStore.clear).toHaveBeenCalledTimes(1));
+    // Only the first time: a later blip does not ask again.
+    act(() => setConnectivity('offline'));
+    act(() => setConnectivity('online'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(authRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('checked and still valid: nobody is signed out', async () => {
+    act(() => setConnectivity('offline'));
+    authStore.record = { id: 'u1', email: 'a@b.c', name: 'A' };
+    authRefresh.mockResolvedValue({});
+    mount(null);
+    act(() => setConnectivity('online'));
+    await waitFor(() => expect(authRefresh).toHaveBeenCalledTimes(1));
+    expect(authStore.clear).not.toHaveBeenCalled();
+  });
+
+  it('a session that started online is not asked again on a reconnect', async () => {
+    mount(me);
+    act(() => setConnectivity('offline'));
+    act(() => setConnectivity('online'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(authRefresh).not.toHaveBeenCalled();
+  });
+});
