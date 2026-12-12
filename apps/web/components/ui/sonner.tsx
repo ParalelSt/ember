@@ -1,9 +1,14 @@
 "use client"
 
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { useEffect } from "react"
+import { Toaster as Sonner, toast, type ToasterProps } from "sonner"
+import { installTapToDismiss } from "@/lib/toastTap"
 import { CircleCheckIcon, InfoIcon, WarningIcon as TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "@/components/icons"
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  // A tap on a toast dismisses it on a touch screen (lib/toastTap): sonner
+  // alone kept a touched toast on screen for good.
+  useEffect(() => installTapToDismiss(document, () => toast.dismiss()), [])
   return (
     <Sonner
       theme="system"
