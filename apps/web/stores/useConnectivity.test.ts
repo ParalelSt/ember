@@ -5,6 +5,7 @@ import {
   CONNECTIVITY_SESSION_KEY,
   PING_MIN_GAP_MS,
   PING_RETRY_MS,
+  PING_RETRY_OFFLINE_MS,
   REMEMBER_MS,
   bindQueryOnline,
   connectivityStatus,
@@ -13,6 +14,7 @@ import {
   pingServer,
   resetConnectivityForTests,
   setConnectivity,
+  settleConnectivity,
   startingStatus,
   useConnectivity,
 } from './useConnectivity';
@@ -146,14 +148,40 @@ describe('connectivity transitions', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('offline with no connection waits for the online event instead of pinging', async () => {
+  it('offline per the browser still asks the server (every PING_RETRY_OFFLINE_MS), and an answer wins', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn();
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     vi.stubGlobal('fetch', fetchMock);
     setOnLine(false);
     setConnectivity('offline');
-    await vi.advanceTimersByTimeAsync(PING_RETRY_MS * 2);
-    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(PING_RETRY_OFFLINE_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(connectivityStatus()).toBe('offline');
+    // navigator.onLine was wrong: the server answers.
+    fetchMock.mockResolvedValue(answer(200));
+    await vi.advanceTimersByTimeAsync(PING_RETRY_OFFLINE_MS);
+    expect(connectivityStatus()).toBe('online');
+  });
+
+  it('a settle on a false navigator.onLine checks with the server, and a server answer is not undone by the next settle', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(answer(200));
+    vi.stubGlobal('fetch', fetchMock);
+    setOnLine(false);
+    settleConnectivity();
+    await vi.waitFor(() => expect(connectivityStatus()).toBe('online'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    settleConnectivity();
+    noteRequestFailed();
+    expect(connectivityStatus()).toBe('online');
+  });
+
+  it('a real offline event is believed again after a server answer beat navigator.onLine', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200)));
+    setOnLine(false);
+    settleConnectivity();
+    await vi.waitFor(() => expect(connectivityStatus()).toBe('online'));
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    expect(connectivityStatus()).toBe('offline');
   });
 
   it('useConnectivity re-renders on a change', () => {

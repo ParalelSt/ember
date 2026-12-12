@@ -27,6 +27,10 @@ const LIBRARY_OFFLINE_PARAM = 'offline';
 export const SETTLE_MS = 2000;
 /** While not online, how often to ask the server whether it is back. */
 export const PING_RETRY_MS = 15_000;
+/** The same while the browser says there is no connection at all: it can
+ *  be wrong (a WebView that missed the network coming back), so the server
+ *  is still asked, less often. */
+export const PING_RETRY_OFFLINE_MS = 30_000;
 /** At most one ping per this long, however many calls fail. */
 export const PING_MIN_GAP_MS = 5_000;
 /** The page's last known state, across the full page loads an offline
@@ -92,6 +96,16 @@ export const connectivityStore = createStore<ConnectivityState>(() => ({
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let pinging: Promise<Connectivity> | null = null;
 let lastPingAt = 0;
+/** The server answered while `navigator.onLine` said false: the flag is
+ *  wrong on this device for now, so settles and failed calls stop trusting
+ *  it until the browser's own events say something new. */
+let navigatorWrong = false;
+
+/** No connection, as far as can be told: the browser says so and the
+ *  server has not proven it wrong. */
+function believedOffline(): boolean {
+  return navigatorOffline() && !navigatorWrong;
+}
 
 export function connectivityStatus(): Connectivity {
   return connectivityStore.getState().status;
@@ -103,13 +117,14 @@ export function isOnlineNow(): boolean {
 
 function scheduleRetry(): void {
   if (retryTimer !== null || typeof window === 'undefined') return;
+  // Asked even when the browser says there is no connection (it can be
+  // wrong, and a stuck offline state pauses every query); less often then.
   retryTimer = setTimeout(() => {
     retryTimer = null;
     if (connectivityStatus() === 'online') return;
-    // No connection at all: the `online` event says when there is one.
-    if (!navigatorOffline()) void pingServer({ force: true });
+    void pingServer({ force: true });
     scheduleRetry();
-  }, PING_RETRY_MS);
+  }, navigatorOffline() ? PING_RETRY_OFFLINE_MS : PING_RETRY_MS);
 }
 
 function stopRetry(): void {
@@ -139,6 +154,8 @@ export function pingServer({ force = false }: { force?: boolean } = {}): Promise
     try {
       const res = await fetch(`${BASE}${PING_PATH}`, { cache: 'no-store', credentials: 'include' });
       next = GATEWAY.includes(res.status) ? 'server-down' : 'online';
+      // Something answered: whatever navigator.onLine says is not so.
+      if (navigatorOffline()) navigatorWrong = true;
     } catch {
       next = navigatorOffline() ? 'offline' : 'server-down';
     }
@@ -152,7 +169,7 @@ export function pingServer({ force = false }: { force?: boolean } = {}): Promise
 
 /** An api call got no answer at all (lib/api req()). */
 export function noteRequestFailed(): void {
-  if (navigatorOffline()) {
+  if (believedOffline()) {
     setConnectivity('offline');
     return;
   }
@@ -164,26 +181,35 @@ export function noteServerAnswered(): void {
   if (connectivityStatus() !== 'online') setConnectivity('online');
 }
 
-/** A mount's settle (see useOnline): the browser still says offline. */
+/** A mount's settle (see useOnline): the browser still says offline. That
+ *  is believed (queries pause at once) but checked with the server, whose
+ *  answer wins. */
 export function settleConnectivity(): void {
-  if (navigatorOffline()) setConnectivity('offline');
+  if (!believedOffline()) return;
+  setConnectivity('offline');
+  void pingServer();
 }
 
 function install(): void {
-  window.addEventListener('online', () => setConnectivity('online'));
-  window.addEventListener('offline', () => setConnectivity('offline'));
+  window.addEventListener('online', () => {
+    navigatorWrong = false;
+    setConnectivity('online');
+  });
+  window.addEventListener('offline', () => {
+    // A fresh event from the browser is believed again.
+    navigatorWrong = false;
+    setConnectivity('offline');
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && connectivityStatus() !== 'online' && !navigatorOffline()) {
-      void pingServer();
-    }
+    if (document.visibilityState === 'visible' && connectivityStatus() !== 'online') void pingServer();
   });
   const status = connectivityStatus();
   if (status !== 'online') {
     remember(status);
     scheduleRetry();
-    // Started offline on a hint, with the browser saying there is a
-    // connection: find out at once rather than in PING_RETRY_MS.
-    if (!navigatorOffline()) void pingServer({ force: true });
+    // Started offline (a hint, or the previous page's state): find out at
+    // once rather than in PING_RETRY_MS. With no connection it fails at once.
+    void pingServer({ force: true });
   }
 }
 
@@ -221,6 +247,7 @@ export function resetConnectivityForTests(status: Connectivity = 'online'): void
   stopRetry();
   pinging = null;
   lastPingAt = 0;
+  navigatorWrong = false;
   try {
     sessionStorage.removeItem(CONNECTIVITY_SESSION_KEY);
   } catch {
