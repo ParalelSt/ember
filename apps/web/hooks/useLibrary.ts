@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { skipToken, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { skipToken, useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -11,6 +11,9 @@ import { logger } from '@/lib/logger/client';
 import { LIKED_PIN, RECENT_PIN, pinLiked, pinList, playableFor } from '@/lib/offline';
 import { nativeOfflinePresent } from '@/lib/offlineNative';
 import { planMoves } from '@/lib/collab';
+import { refFromPinId } from '@/lib/collections';
+import { useOnline } from '@/lib/useOnline';
+import { useOfflineCollections, useOfflineFallback, withOfflineData } from '@/hooks/useOfflineFallback';
 import type { CollectionTrack, Playlist, Track } from '@/types/track';
 
 /** How often an open collaborative playlist asks for other people's
@@ -75,13 +78,16 @@ export function useQueryUploads() {
   });
 }
 
+/** Liked songs. Offline with none loaded or saved here: the downloaded
+ *  Liked songs (the `liked` pin), straight from the device. */
 export function useQueryLikes() {
   const { user } = useAuth();
-  return useQuery({
+  const query = useQuery({
     queryKey: QK.likes,
     queryFn: () => api.listLikes().then((r) => r.tracks),
     enabled: !!user,
   });
+  return useOfflineFallback(query, LIKED_PIN, (tracks) => tracks);
 }
 
 export function useQueryHistory() {
@@ -112,7 +118,14 @@ export function useQueryPlaylists({ poll = true }: { poll?: boolean } = {}) {
     // Only on coming on screen: the poll itself does the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll]);
-  return query;
+  // Offline with no list loaded or saved here: the downloaded playlists.
+  const online = useOnline();
+  const offlineNeeded = !online && !!user && query.data === undefined;
+  const downloaded = useOfflineCollections(offlineNeeded);
+  if (!offlineNeeded || !downloaded) return query;
+  return withOfflineData<UseQueryResult<Playlist[]>>(query, downloaded
+    .filter((c) => refFromPinId(c.id).kind === 'playlist')
+    .map((c): Playlist => ({ id: c.id, name: c.name, created_at: '', artwork_url: null, track_count: c.total })));
 }
 
 /** How many songs each playlist holds, by id. Only the head unit's covers
@@ -176,13 +189,21 @@ export function playlistPollMs(state: { status: string; data?: PlaylistData; err
   return state.data?.playlist.collaborative ? COLLAB_POLL_MS : false;
 }
 
+/** One playlist with its songs. Offline with none loaded or saved here: a
+ *  downloaded playlist's songs from the device, under the name it was
+ *  pinned with. Not downloaded, it stays without data (the page says so). */
 export function useQueryPlaylist(id: string) {
   const qc = useQueryClient();
-  return useQuery({
+  const query = useQuery({
     queryKey: QK.playlist(id),
     queryFn: fetchPlaylist(qc, id),
     refetchInterval: (q) => playlistPollMs(q.state),
   });
+  const pinName = useOfflineStore((s) => s.pins.find((p) => p.id === id)?.name ?? null);
+  return useOfflineFallback(query, id, (tracks) => ({
+    playlist: { id, name: pinName ?? 'Playlist', created_at: '', artwork_url: null, track_count: tracks.length },
+    tracks,
+  }));
 }
 
 /** The songs of several playlists at once (the Copy to… picker's "N already

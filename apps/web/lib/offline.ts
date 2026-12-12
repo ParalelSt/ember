@@ -174,6 +174,24 @@ async function notifySwIndex(message: SwIndexAdd | SwIndexRemove): Promise<void>
   reg?.active?.postMessage(message);
 }
 
+/** Every browser-storage download's manifest (the playlists saved to OPFS),
+ *  for the offline data layer (lib/offline/source). Empty where there is no
+ *  OPFS or nothing saved. */
+export async function readOfflineManifests(): Promise<OfflineManifest[]> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return [];
+  const root = await getOpfsRoot();
+  const playlistsDir = await getDirIfExists(root, [PLAYLISTS_DIR]);
+  if (!playlistsDir) return [];
+  const out: OfflineManifest[] = [];
+  for (const { name, kind } of await listEntries(playlistsDir)) {
+    if (kind !== 'directory') continue;
+    const dir = await getDirIfExists(root, [PLAYLISTS_DIR, name]);
+    const manifest = dir && await readJson<OfflineManifest>(dir, 'manifest.json');
+    if (manifest) out.push(manifest);
+  }
+  return out;
+}
+
 /** Hydrates the offline store at app boot. On Android this subscribes to the
  *  native plugin's `offline` events and pulls its current status; everywhere
  *  else it reads OPFS. Idempotent. */

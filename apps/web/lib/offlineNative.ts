@@ -46,6 +46,10 @@ interface EmberOfflinePlugin {
   addListener(event: 'offline', cb: (s: NativeStatus) => void): unknown;
   addListener(event: 'nativeLog', cb: (e: NativeLogEvent) => void): unknown;
   status(): Promise<NativeStatus>;
+  /** The stored track JSON of one pin, in pin order (the songs as they were
+   *  pinned). Rejects for an unknown pin. Absent on builds before 0.4.x's
+   *  offline library: treat a missing method as no songs. */
+  tracks?(o: { id: string }): Promise<{ tracks: unknown[] }>;
   pin(o: { id: string; name: string; tracks: Track[] }): Promise<NativeStatus>;
   unpin(o: { id: string }): Promise<NativeStatus>;
   cancel(o: { id: string }): Promise<NativeStatus>;
@@ -59,6 +63,18 @@ const plugin = (): EmberOfflinePlugin | null => cap()?.Plugins?.EmberOffline ?? 
 
 export const nativeOfflinePresent = (): boolean => plugin() !== null;
 export const nativeStatus = () => plugin()!.status();
+/** A pin's songs as the app stored them (raw JSON, see lib/offline/toTrack).
+ *  Empty when the app has no such method or no such pin. */
+export async function nativeTracks(id: string): Promise<unknown[]> {
+  const p = plugin();
+  if (typeof p?.tracks !== 'function') return [];
+  try {
+    const out = await p.tracks({ id });
+    return Array.isArray(out?.tracks) ? out.tracks : [];
+  } catch {
+    return [];
+  }
+}
 export const nativePin = (id: string, name: string, tracks: Track[]) => plugin()!.pin({ id, name, tracks });
 export const nativeUnpin = (id: string) => plugin()!.unpin({ id });
 export const nativeCancel = (id: string) => plugin()!.cancel({ id });
