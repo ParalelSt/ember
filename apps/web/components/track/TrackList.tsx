@@ -26,6 +26,9 @@ export interface TrackActions {
    *  A predicate rather than a flag on the row so the rule itself stays in
    *  `lib/playback/queueNav` and this list keeps taking data in. */
   isUnavailable?: (track: Track) => boolean;
+  /** Offline, and the song has no copy on the device: its row is dimmed and
+   *  a tap explains (see TrackRow's `notDownloaded`). Undefined online. */
+  isOutOfReach?: (track: Track) => boolean;
   /** A downloaded track's local art URL, or null/undefined to fall back to
    *  `track.artworkUrl`. Lets an offline list show local artwork without
    *  this component reaching into the offline store itself. */
@@ -86,6 +89,7 @@ export function TrackList({
   onToggle,
   onLike,
   isUnavailable,
+  isOutOfReach,
   artworkSrcFor,
 }: Props) {
   // Every row gets the same handlers, with its own track handed back as
@@ -160,6 +164,7 @@ export function TrackList({
           trailing={trailing?.(t)}
           trailingPlayControl={trailingPlayControl}
           unavailable={unavailable}
+          notDownloaded={!unavailable && !!isOutOfReach?.(t)}
           onReplace={unavailable && onReplace ? onReplace : undefined}
           onSelect={selection?.selecting ? handleSelect : undefined}
           selected={selection?.selecting ? selection.isSelected(t.id) : false}

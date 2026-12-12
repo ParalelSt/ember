@@ -266,3 +266,24 @@ it('pads the heading and every row the same, and centers the clock over the time
   for (const row of screen.getAllByTestId('track-row')) expect(row).toHaveClass('px-row');
   expect(screen.getByLabelText('Duration')).toHaveClass('justify-self-center');
 });
+
+describe('TrackList (offline, not downloaded)', () => {
+  it('dims only the rows out of reach, and a tap explains instead of playing', async () => {
+    const { toast } = await import('sonner');
+    const spy = vi.spyOn(toast, 'message').mockImplementation(() => 'id');
+    const onPlay = vi.fn();
+    const isOutOfReach = (t: Track) => t.id !== 'youtube:a1';
+    render(<TrackList tracks={tracks} {...actions({ onPlay })} isOutOfReach={isOutOfReach} />);
+    const rows = screen.getAllByTestId('track-row');
+    expect(rows.map((r) => r.getAttribute('data-not-downloaded'))).toEqual([null, 'true', 'true']);
+    expect(rows[1].className).toContain('opacity-60');
+    // Nothing is wrong with the song: no badge, no replacement.
+    expect(screen.queryByTestId('unavailable-badge')).toBeNull();
+    fireEvent.click(rows[1]);
+    expect(onPlay).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledWith(`"Second Wind" isn't downloaded. It plays once you're back online.`);
+    fireEvent.click(rows[0]);
+    expect(onPlay).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});

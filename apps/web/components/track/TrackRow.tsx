@@ -67,6 +67,11 @@ export interface TrackRowProps {
    *  song radio could not play stays visible in the queue instead of
    *  silently vanishing. The pill's tooltip gives the reason. */
   unavailable?: boolean;
+  /** Offline, and this song has no copy on the device: dimmed like an
+   *  unavailable row, and a tap says it plays once the connection is back
+   *  (the player would skip it). No badge, no replacement: nothing is wrong
+   *  with the song. */
+  notDownloaded?: boolean;
   /** Opens the find-replacement flow. Only rendered on an unavailable row,
    *  and only where a replacement is actionable (a playlist, or Liked). */
   onReplace?: (track: Track) => void;
@@ -178,6 +183,7 @@ export const TrackRow = memo(function TrackRow({
   leading,
   titleLeading,
   unavailable = false,
+  notDownloaded = false,
   onReplace,
   artworkFallback,
   artworkSrc,
@@ -203,6 +209,10 @@ export const TrackRow = memo(function TrackRow({
     ? () => {
         if (unavailable) {
           toast.message(`Couldn't play "${track.title}": ${reasonPhrase(track.unavailableReason)}.`);
+          return;
+        }
+        if (notDownloaded) {
+          toast.message(`"${track.title}" isn't downloaded. It plays once you're back online.`);
           return;
         }
         onPlay(track);
@@ -349,11 +359,12 @@ export const TrackRow = memo(function TrackRow({
       <div
         onClick={playOrToast}
         data-unavailable={unavailable ? 'true' : undefined}
+        data-not-downloaded={notDownloaded ? 'true' : undefined}
         className={cn(
           'group flex items-center gap-3 px-3 py-2 rounded-md transition-colors',
           onPlay && 'cursor-pointer hover:bg-card',
           active && !trailingPlayControl && 'text-ember',
-          unavailable && 'opacity-60',
+          (unavailable || notDownloaded) && 'opacity-60',
           className,
         )}
       >
@@ -389,6 +400,7 @@ export const TrackRow = memo(function TrackRow({
     <div
       data-testid="track-row"
       data-unavailable={unavailable ? 'true' : undefined}
+      data-not-downloaded={notDownloaded ? 'true' : undefined}
       data-selected={selecting ? String(selected) : undefined}
       tabIndex={selecting || onPlay ? 0 : undefined}
       role="group"
@@ -414,7 +426,7 @@ export const TrackRow = memo(function TrackRow({
           ? (showAlbum ? '@3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_60px_auto]' : '@3xl:grid-cols-[minmax(0,1fr)_60px_auto]')
           : (showAlbum ? '@3xl:grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_60px_auto]' : '@3xl:grid-cols-[40px_minmax(0,1fr)_60px_auto]'),
         active && !trailingPlayControl && 'text-ember',
-        unavailable && 'opacity-60',
+        (unavailable || notDownloaded) && 'opacity-60',
         selecting && selected && 'bg-ember/10 hover:bg-ember/15',
         className,
       )}

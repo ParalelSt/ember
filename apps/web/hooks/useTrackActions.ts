@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { usePlayer } from '@/components/player/PlayerProvider';
 import { useLikeRule } from '@/hooks/useLikeToggle';
-import { isUnavailable } from '@/lib/playback/queueNav';
+import { isPlayableOffline, isUnavailable } from '@/lib/playback/queueNav';
 import { localArtFor } from '@/lib/offlineNative';
+import { useOnline } from '@/lib/useOnline';
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import type { TrackActions } from '@/components/track/TrackList';
 import type { Track } from '@/types/track';
 
@@ -21,6 +23,8 @@ import type { Track } from '@/types/track';
  *  rebuilds its toggle closure every render, so the exposed `onLike` is a
  *  stable wrapper that reads the latest rule through a ref: same
  *  behaviour, stable identity. */
+const NOTHING_OUT_OF_REACH = () => false;
+
 export function useTrackActions(): Required<TrackActions> {
   const { current, isPlaying, playTrack, toggle } = usePlayer();
   const { likedIds, toggle: onLike } = useLikeRule();
@@ -37,6 +41,19 @@ export function useTrackActions(): Required<TrackActions> {
     [artFiles],
   );
 
+  // Offline, a song with no copy here (downloaded, or auto-cached) is dimmed
+  // and a tap explains: the player would skip it. The same rule as the
+  // queue sheet's (lib/playback/queueNav isPlayableOffline).
+  const online = useOnline();
+  const trackFiles = useOfflineStore((s) => s.trackFiles);
+  const webFiles = useOfflineStore((s) => s.webFiles);
+  const cachedIds = useAutoCacheStore((s) => s.cachedIds);
+  const isOutOfReach = useMemo(() => {
+    if (online) return NOTHING_OUT_OF_REACH;
+    const local = new Set([...Object.keys(trackFiles), ...Object.keys(webFiles)]);
+    return (track: Track) => !isPlayableOffline(track, cachedIds, local);
+  }, [online, trackFiles, webFiles, cachedIds]);
+
   const currentId = current?.id ?? null;
   return useMemo(
     () => ({
@@ -49,10 +66,11 @@ export function useTrackActions(): Required<TrackActions> {
       // The "is this track dead" rule, handed to the list as a predicate so
       // every page that spreads these actions greys the same rows.
       isUnavailable,
+      isOutOfReach,
       // Downloaded tracks keep their art locally: prefer that so a row still
       // shows a thumbnail when offline (the remote artworkUrl won't load).
       artworkSrcFor,
     }),
-    [currentId, isPlaying, likedIds, playTrack, toggle, stableOnLike, artworkSrcFor],
+    [currentId, isPlaying, likedIds, playTrack, toggle, stableOnLike, isOutOfReach, artworkSrcFor],
   );
 }

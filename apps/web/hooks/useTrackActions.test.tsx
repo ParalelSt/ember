@@ -160,3 +160,19 @@ describe('useTrackActions', () => {
     expect(result.current.artworkSrcFor(remote)).toBe('https://example.test/c3.jpg');
   });
 });
+
+describe('useTrackActions offline', () => {
+  it('online nothing is out of reach; offline what has no copy here is', async () => {
+    const { setConnectivity, resetConnectivityForTests } = await import('@/stores/useConnectivity');
+    useOfflineStore.setState({ trackFiles: { 'youtube:a1': '/f/a1' }, webFiles: {} });
+    const { result } = setup();
+    expect(result.current.isOutOfReach(likedTrack)).toBe(false);
+    expect(result.current.isOutOfReach(variant)).toBe(false);
+    act(() => setConnectivity('offline'));
+    expect(result.current.isOutOfReach(likedTrack)).toBe(false);
+    expect(result.current.isOutOfReach(variant)).toBe(true);
+    act(() => resetConnectivityForTests('online'));
+    expect(result.current.isOutOfReach(variant)).toBe(false);
+    useOfflineStore.setState({ trackFiles: {} });
+  });
+});

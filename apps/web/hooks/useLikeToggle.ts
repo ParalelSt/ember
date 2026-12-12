@@ -5,7 +5,10 @@ import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useExecuteToggleLike, useQueryLikes } from '@/hooks/useLibrary';
 import { canonicalId } from '@/lib/trackIdentity';
+import { isOnlineNow } from '@/stores/useConnectivity';
 import type { Track } from '@/types/track';
+
+export const OFFLINE_LIKE_MESSAGE = "You're offline. Likes need a connection.";
 
 export interface LikeRule {
   /** Canonical ids (canonicalId) of the liked list. A track is "liked" only
@@ -40,6 +43,12 @@ export function useLikeRule(): LikeRule {
     if (!track) return;
     if (!user) {
       toast.message('Sign in to like tracks', { description: 'Liking saves songs to your library.' });
+      return;
+    }
+    // Offline the heart cannot reach the server: said once, nothing queued
+    // (the mutation would be refused anyway, see QueryProvider).
+    if (!isOnlineNow()) {
+      toast.message(OFFLINE_LIKE_MESSAGE, { id: 'offline-like' });
       return;
     }
     // Only an entry with this very id counts, so liking a variant adds that

@@ -151,3 +151,18 @@ describe('the like rule is exact track id only', () => {
     expect(api.unlike).not.toHaveBeenCalled();
   });
 });
+
+describe('useLikeRule offline', () => {
+  it('a heart offline says it needs a connection and sends nothing', async () => {
+    const { setConnectivity, resetConnectivityForTests } = await import('@/stores/useConnectivity');
+    const { OFFLINE_LIKE_MESSAGE } = await import('./useLikeToggle');
+    api.listLikes.mockResolvedValue({ tracks: [] });
+    const { result } = renderHook(() => useLikeRule(), { wrapper });
+    act(() => setConnectivity('offline'));
+    toast.message.mockClear();
+    act(() => result.current.toggle(likedTrack));
+    expect(toast.message).toHaveBeenCalledWith(OFFLINE_LIKE_MESSAGE, { id: 'offline-like' });
+    expect(api.like).not.toHaveBeenCalled();
+    act(() => resetConnectivityForTests('online'));
+  });
+});
