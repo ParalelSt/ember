@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps } from 'react';
+import { Suspense, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { useOfflineStore } from '@/stores/useOfflineStore';
@@ -16,10 +16,35 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePat
 vi.mock('@/lib/useOnline', () => ({ useOnline: () => online.value }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'A' } }) }));
 vi.mock('@/components/library/CollectionPage', () => ({
-  CollectionPage: ({ title, tracks }: { title: string; tracks: { id: string }[] }) => <h1>{title}: {tracks.length}</h1>,
+  CollectionPage: ({ title, tracks, belowTitle, onCoverClick, coverLabel, moreActions, reorder, children }: {
+    title: string;
+    tracks: { id: string }[];
+    belowTitle?: ReactNode;
+    onCoverClick?: () => void;
+    coverLabel?: string;
+    moreActions?: { key: string }[];
+    reorder?: unknown;
+    children?: ReactNode;
+  }) => (
+    <div>
+      <h1>{title}: {tracks.length}</h1>
+      <div
+        data-testid="controls"
+        data-cover={onCoverClick ? coverLabel : ''}
+        data-more={(moreActions ?? []).map((a) => a.key).join(',')}
+        data-reorder={reorder ? 'yes' : 'no'}
+      >
+        {belowTitle}
+      </div>
+      {children}
+    </div>
+  ),
 }));
+vi.mock('@/components/library/PeopleChip', () => ({ PeopleChip: () => <button type="button">People on it</button> }));
 vi.mock('@/components/library/CollaborateSheet', () => ({ CollaborateSheet: () => null }));
-vi.mock('@/components/track/menus/TrackSearchPicker', () => ({ TrackSearchPicker: () => null }));
+vi.mock('@/components/ui/confirm-dialog', () => ({ ConfirmDialog: () => null }));
+vi.mock('@/components/library/RenamePlaylistDialog', () => ({ RenamePlaylistDialog: () => null }));
+vi.mock('@/components/track/menus/TrackSearchPicker', () => ({ TrackSearchPicker: () => <p>Recommended for this playlist</p> }));
 vi.mock('@/components/track/menus/ReplaceTrackDialog', () => ({ ReplaceTrackDialog: () => null }));
 vi.mock('@/components/track/menus/TrackMenu', () => ({ TrackMenu: () => null }));
 vi.mock('@/components/track/menus/CopySongsBar', () => ({ CopySongsBar: () => null }));
@@ -83,6 +108,41 @@ describe('/playlist/[id] offline', () => {
     playlist.data = { playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null }, tracks: [{ id: 'a', title: 'A' }] };
     await open();
     expect(screen.getByRole('heading', { name: 'Road trip: 1' })).toBeInTheDocument();
+  });
+
+  it('offline, nothing that changes the playlist on the server is there at all', async () => {
+    playlist.data = { playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null, role: 'owner' }, tracks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] };
+    await open();
+    const controls = screen.getByTestId('controls');
+    expect(controls.dataset.cover).toBe('');
+    expect(controls.dataset.more).toBe('');
+    expect(controls.dataset.reorder).toBe('no');
+    expect(screen.queryByRole('button', { name: 'People on it' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Add songs' })).toBeNull();
+    expect(screen.queryByText('Recommended for this playlist')).toBeNull();
+  });
+
+  it('online, the owner has them all', async () => {
+    online.value = true;
+    playlist.data = { playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null, role: 'owner' }, tracks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] };
+    await open();
+    const controls = screen.getByTestId('controls');
+    expect(controls.dataset.cover).toBe('Change playlist cover');
+    expect(controls.dataset.more).toBe('collaborate,rename,delete');
+    expect(controls.dataset.reorder).toBe('yes');
+    expect(screen.getByRole('button', { name: 'People on it' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add songs' })).toBeInTheDocument();
+    expect(screen.getByText('Recommended for this playlist')).toBeInTheDocument();
+  });
+
+  it("offline, someone else's playlist keeps its Shared by badge but loses Leave", async () => {
+    playlist.data = {
+      playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null, role: 'editor', owner_name: 'Bo', collaborative: true },
+      tracks: [{ id: 'a', title: 'A' }],
+    };
+    await open();
+    expect(screen.getByTestId('controls').dataset.more).toBe('');
+    expect(screen.getByText(/Bo/)).toBeInTheDocument();
   });
 
   it('online it loads as before', async () => {

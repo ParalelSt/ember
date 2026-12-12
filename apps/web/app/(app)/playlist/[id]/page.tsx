@@ -206,6 +206,10 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   const sharedBy = isOwner
     ? undefined
     : { name: playlist.owner_name || 'someone', avatarUrl: playlist.owner_avatar_url ?? null };
+  // Offline, everything that changes the playlist on the server is hidden
+  // (it would only be refused): the cover, the people on it, Rename, Delete
+  // and Leave, Edit order, and the Add songs search with its recommendations.
+  const canEdit = isOnline;
 
   // Edit order: everyone who can open the playlist can reorder it. It
   // edits the playlist's own order, so it starts by showing that order.
@@ -300,12 +304,16 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
       title={playlist.name}
       meta={meta}
       belowTitle={
-        sharedBy ? <SharedByBadge owner={sharedBy} /> : <PeopleChip people={people} onOpen={() => setCollabOpen(true)} />
+        sharedBy ? (
+          <SharedByBadge owner={sharedBy} />
+        ) : canEdit ? (
+          <PeopleChip people={people} onOpen={() => setCollabOpen(true)} />
+        ) : undefined
       }
       cover={{ src: localCoverSrc ?? playlist.artwork_url, icon: null }}
       // The cover is the owner's to change.
-      onCoverClick={isOwner ? () => fileInputRef.current?.click() : undefined}
-      coverLabel={isOwner ? 'Change playlist cover' : undefined}
+      onCoverClick={isOwner && canEdit ? () => fileInputRef.current?.click() : undefined}
+      coverLabel={isOwner && canEdit ? 'Change playlist cover' : undefined}
       coverBusy={updateArtwork.isPending}
       tracks={tracks}
       context={context}
@@ -342,12 +350,16 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
           />
         ) : undefined
       }
-      moreActions={playlistMenuActions(isOwner ? 'owner' : 'member', {
-        onCollaborate: () => setCollabOpen(true),
-        onRename: () => setRenameOpen(true),
-        onDelete: () => setConfirmDeleteOpen(true),
-        onLeave: () => setConfirmLeaveOpen(true),
-      })}
+      moreActions={
+        canEdit
+          ? playlistMenuActions(isOwner ? 'owner' : 'member', {
+              onCollaborate: () => setCollabOpen(true),
+              onRename: () => setRenameOpen(true),
+              onDelete: () => setConfirmDeleteOpen(true),
+              onLeave: () => setConfirmLeaveOpen(true),
+            })
+          : undefined
+      }
       moreLabel="Playlist options"
       moreName={playlist.name}
       onRemoveTrack={(trackId) => {
@@ -361,7 +373,7 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
       addedLabel={addedLabel}
       addedBy={collaborative ? addedBy : undefined}
       reorder={
-        showImport
+        showImport || !canEdit
           ? undefined
           : {
               editing: draftOrder !== null,
@@ -390,10 +402,12 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
         onChange={handleArtworkPick}
       />
 
-      <section className="mt-10 max-w-3xl">
-        <SectionHeader title="Add songs" className="mb-3" />
-        <TrackSearchPicker added={tracks} seeds={tracks} onAdd={handleAdd} />
-      </section>
+      {canEdit && (
+        <section className="mt-10 max-w-3xl">
+          <SectionHeader title="Add songs" className="mb-3" />
+          <TrackSearchPicker added={tracks} seeds={tracks} onAdd={handleAdd} />
+        </section>
+      )}
 
       <ConfirmDialog
         open={confirmDeleteOpen}
