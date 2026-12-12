@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { CloudArrowDownIcon } from '@/components/icons';
 import { EmptyState } from '@/components/page/EmptyState';
@@ -7,6 +8,9 @@ import { EmptyState } from '@/components/page/EmptyState';
 interface Props {
   href?: string;
   label?: string;
+  /** Another heading and line, e.g. a playlist that is not downloaded. */
+  title?: string;
+  children?: ReactNode;
 }
 
 /** Try again. A reload with no network can land on the browser's own error
@@ -19,18 +23,20 @@ function retry() {
   else toast.message('Still offline. This page comes back by itself once you are connected.');
 }
 
-/** Shown on every route except /library and /playlist/<id> when the user
- *  is offline. Library is special-cased to show their downloaded pins. */
-export function OfflinePlaceholder({ href = '/library', label = 'Go to Downloaded' }: Props) {
+/** The one offline empty state: shown (through OnlineOnly) on search,
+ *  artist, album, radio, chart, mix and Home when the user is offline, and
+ *  as "Not downloaded" on a playlist that is not on the device. Library,
+ *  Liked songs and a downloaded playlist show what is downloaded instead. */
+export function OfflinePlaceholder({ href = '/library', label = 'Go to Downloaded', title = "You're offline", children }: Props) {
   return (
     <EmptyState
       icon={<CloudArrowDownIcon />}
-      title="You're offline"
+      title={title}
       titleAs="h1"
       action={{ label, href }}
       secondaryAction={{ label: 'Try again', onClick: retry }}
     >
-      Only your downloaded playlists are available right now.
+      {children ?? 'Only your downloaded playlists are available right now.'}
     </EmptyState>
   );
 }

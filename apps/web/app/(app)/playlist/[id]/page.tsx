@@ -43,6 +43,8 @@ import { useOfflinePin } from '@/hooks/useOfflinePin';
 import { localArtFor } from '@/lib/offlineNative';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { useOnline } from '@/lib/useOnline';
+import { usePinned } from '@/hooks/useOfflineFallback';
+import { OfflinePlaceholder } from '@/components/OfflinePlaceholder';
 import {
   useExecuteAddToPlaylist,
   useExecuteDeletePlaylist,
@@ -127,6 +129,8 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   // isn't blank instead of the actual cover.
   const isOnline = useOnline();
   const isPinned = useOfflineStore((s) => s.downloaded.includes(pinIdFor(ref)));
+  // Downloaded or downloading here: offline, its songs come from the device.
+  const onDevice = usePinned(pinIdFor(ref));
   const artFiles = useOfflineStore((s) => s.artFiles);
   const localCoverSrc = !isOnline && isPinned
     ? (tracks.map((t) => localArtFor(t, artFiles)).find((src) => src) ?? null)
@@ -172,6 +176,15 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
         )}
         <Link href="/library" className="text-ember hover:underline">Back to library</Link>
       </EmptyState>
+    );
+  }
+  // Offline, a playlist that is neither downloaded nor saved on the device
+  // has nothing to show until the connection is back.
+  if (!data && !isOnline && !onDevice) {
+    return (
+      <OfflinePlaceholder title="Not downloaded">
+        This playlist isn&apos;t on this device. It opens once you&apos;re back online.
+      </OfflinePlaceholder>
     );
   }
   if (isLoading || !data) return <EmptyState>Loading…</EmptyState>;
