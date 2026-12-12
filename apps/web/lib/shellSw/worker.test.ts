@@ -118,6 +118,10 @@ describe('activate: keep the current and the previous snapshot', () => {
   it('deletes older snapshots and never a cache that is not ours', async () => {
     const caches = new FakeCacheStorage(ORIGIN, fetcher(server()));
     await installed('b0', server('b0'), caches);
+    // Completed at different times (the marker's completedAt is Date.now()):
+    // two installs in the same millisecond tied, and which one counted as
+    // the previous snapshot was up to the order of the keys.
+    await new Promise((r) => setTimeout(r, 5));
     await installed('b1', server('b1'), caches);
     await caches.open('someone-else');
     await installed('b2', server('b2'), caches);
