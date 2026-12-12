@@ -19,6 +19,7 @@ import { flushNativeCookies } from '@/lib/nativeCookies';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { connectivityStore, isOnlineNow } from '@/stores/useConnectivity';
 import { removeQueryCache } from '@/lib/query/persist';
+import { purgeShellSw, shellSwWanted } from '@/lib/shellSw/client';
 
 /** Minimal user shape exposed to the app, matches the old Supabase one
  *  closely enough that consumers don't care which backend produced it. */
@@ -100,6 +101,17 @@ function offlineUser(pb: ReturnType<typeof createClient>): AuthUser | null {
   }
 }
 
+/** The longest a sign-out waits on the shell worker's purge before it
+ *  moves on to /auth (the worker finishes on its own either way). */
+const SHELL_PURGE_WAIT_MS = 1500;
+
+/** The Android app's offline shell keeps whole pages, and they hold the
+ *  account: they go with the session (lib/shellSw/client purgeShellSw). */
+function purgeAccountShell(): Promise<void> {
+  if (!shellSwWanted()) return Promise.resolve();
+  return Promise.race([purgeShellSw(), new Promise<void>((r) => setTimeout(r, SHELL_PURGE_WAIT_MS))]);
+}
+
 function claimAccountPlayback(userId: string): void {
   try {
     const owner = localStorage.getItem(PLAYBACK_OWNER_KEY);
@@ -145,6 +157,7 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
   useEffect(
     () => onSessionExpired(() => {
       forgetUser();
+      void purgeAccountShell();
       if (pb.authStore.token || pb.authStore.record) pb.authStore.clear();
     }),
     [pb],
@@ -368,6 +381,8 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
         } catch {
           // Storage refused (a private window): the other tabs keep theirs.
         }
+        // The offline shell's saved pages hold this account too.
+        await purgeAccountShell();
         // Hard-navigate so the liked / history caches from the signed-out
         // user can't leak into the next session. The persisted settings
         // (ember.settings.v1) survive because they live in localStorage,

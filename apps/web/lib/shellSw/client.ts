@@ -1,5 +1,7 @@
 import { logger } from '@/lib/logger/client';
 import { nativePlatform } from '@/lib/playback/nativePlatform';
+import { isShellWorker } from '@/lib/shellSw/purge';
+import { usePlayerStore } from '@/stores/usePlayerStore';
 
 /** The page's half of the Android app's offline shell: registers the shell
  *  service worker (public/shell-sw.js), obeys the host's kill switch
@@ -52,14 +54,7 @@ export function shellScriptUrl(buildId: string): string {
 /** A registration of the shell worker (any of its versions), as opposed to
  *  the retired /sw.js or anything else. */
 export function isShellRegistration(reg: Pick<ServiceWorkerRegistration, 'active' | 'waiting' | 'installing'>): boolean {
-  return [reg.active, reg.waiting, reg.installing].some((w) => {
-    if (!w) return false;
-    try {
-      return new URL(w.scriptURL).pathname === SHELL_SCRIPT;
-    } catch {
-      return false;
-    }
-  });
+  return [reg.active, reg.waiting, reg.installing].some(isShellWorker);
 }
 
 /** The address without the app's offline hint, or null when it has none.
@@ -156,6 +151,105 @@ export async function teardownShellSw(): Promise<void> {
   await tellNativeReady(null);
 }
 
+/** Sign-out (or a session the server ended): the snapshots hold the
+ *  account's pages, so they all go. Every shell worker is asked to purge
+ *  (it carries on even when the page navigates away at once), the page
+ *  removes the worker and the snapshots itself too, and the app forgets
+ *  the snapshot so an offline cold start opens offline.html. The next
+ *  signed-in start registers the worker again. Never throws. */
+export async function purgeShellSw(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const controller = navigator.serviceWorker.controller;
+    if (isShellWorker(controller)) controller!.postMessage({ type: 'purge' });
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const reg of regs.filter(isShellRegistration)) {
+      for (const w of [reg.active, reg.waiting, reg.installing]) if (w && w !== controller) w.postMessage({ type: 'purge' });
+    }
+    await teardownShellSw();
+  } catch (e) {
+    logger.warn('shell-sw', 'purge failed', { message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** The build a shell worker was registered for (its ?build=), or null. */
+export function workerBuild(w: Pick<ServiceWorker, 'scriptURL'> | null | undefined): string | null {
+  if (!isShellWorker(w)) return null;
+  return new URL(w!.scriptURL).searchParams.get('build');
+}
+
+/** Resolves once `w` has left the waiting state (it activates, or turns out
+ *  redundant), or after `timeoutMs`. True when it moved on in time. */
+function leftWaiting(w: ServiceWorker, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (w.state !== 'installed') {
+      resolve(true);
+      return;
+    }
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      w.removeEventListener('statechange', onChange);
+      resolve(ok);
+    };
+    const onChange = () => {
+      if (w.state !== 'installed') done(true);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    w.addEventListener('statechange', onChange);
+  });
+}
+
+/** A release reload (a required web update, or a tap on Update): a newer
+ *  build's shell worker that already finished its snapshot and waits takes
+ *  over first, so the page that comes back is served by it and offline
+ *  serves its snapshot from now on, not one cold start later. The page is
+ *  about to go, so nothing runs on under the new worker. True when a waiting
+ *  worker was asked; it is given at most `timeoutMs` to take over. */
+export async function activateWaitingShell(timeoutMs = 1500): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const waiting = regs.filter(isShellRegistration).map((r) => r.waiting).find((w) => isShellWorker(w));
+    if (!waiting) return false;
+    waiting.postMessage({ type: 'skipWaiting' });
+    await leftWaiting(waiting, timeoutMs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a page that just started may let this build's waiting worker take
+ *  over now instead of at the next cold start. Only when all of these hold:
+ *  - the waiting worker is this very page's build (its snapshot is complete,
+ *    since a worker only gets to waiting after its install wrote the marker),
+ *    so the page gets the worker that matches its own HTML;
+ *  - the worker in charge is another build (else there is nothing to do);
+ *  - nothing is playing (the conservative reading of "never swap under a
+ *    running page": a page that just loaded and plays nothing has nothing
+ *    in flight that the swap could touch).
+ *  The old build's chunks stay served after the swap: the new worker looks
+ *  in every kept snapshot, and activation keeps the previous one. */
+export function mayTakeOverAtStart(
+  reg: Pick<ServiceWorkerRegistration, 'active' | 'waiting'>,
+  buildId: string,
+  complete: readonly SnapshotInfo[],
+  playing: boolean,
+): boolean {
+  if (!buildId || playing) return false;
+  if (workerBuild(reg.waiting) !== buildId) return false;
+  if (workerBuild(reg.active) === buildId) return false;
+  return complete.some((s) => s.buildId === buildId);
+}
+
+async function takeOverAtStart(reg: ServiceWorkerRegistration | undefined, buildId: string): Promise<void> {
+  if (!reg?.waiting) return;
+  const playing = usePlayerStore.getState().isPlaying;
+  if (!mayTakeOverAtStart(reg, buildId, await completeSnapshots(), playing)) return;
+  reg.waiting.postMessage({ type: 'skipWaiting' });
+  logger.breadcrumb('shell-sw', 'this build took over at start', { buildId });
+}
+
 /** Everything that is not the shell's: the retired /sw.js and whatever it
  *  left in Cache Storage. Same reasoning as RegisterSW's wipe, minus the
  *  shell. OPFS (pinned downloads, the auto cache) is never touched. */
@@ -191,7 +285,10 @@ export async function startShellSw(buildId: string = process.env.NEXT_PUBLIC_BUI
       logger.breadcrumb('shell-sw', 'turned off by the host: worker and snapshots removed');
       return;
     }
-    if (sw === 'on') await navigator.serviceWorker.register(shellScriptUrl(buildId), { scope: '/', updateViaCache: 'none' });
+    if (sw === 'on') {
+      const reg = await navigator.serviceWorker.register(shellScriptUrl(buildId), { scope: '/', updateViaCache: 'none' });
+      await takeOverAtStart(reg, buildId);
+    }
     await reportSnapshot();
   } catch (e) {
     logger.warn('shell-sw', 'setup failed', { message: e instanceof Error ? e.message : String(e) });

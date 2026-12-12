@@ -9,6 +9,7 @@ import {
   performUpdate,
   requestUpdate,
   resetUpdateForTests,
+  releaseReload,
   setApplyDepsForTests,
   takeUpdateResume,
   watchPendingUpdate,
@@ -475,3 +476,29 @@ function resetUpdateForTests2() {
   useUpdateStore.setState({ ...INITIAL_UPDATE_STATE });
   if (keep) localStorage.setItem('ember.update.force', keep);
 }
+
+describe('releaseReload (the reload into a new web build)', () => {
+  it('in the Android app, a waiting shell worker takes over first, then the page reloads', async () => {
+    const order: string[] = [];
+    const takeOver = vi.fn(async () => {
+      order.push('takeOver');
+      return true;
+    });
+    await releaseReload(() => order.push('reload'), takeOver, () => true);
+    expect(order).toEqual(['takeOver', 'reload']);
+  });
+
+  it('still reloads when the take-over fails', async () => {
+    const reload = vi.fn();
+    await releaseReload(reload, async () => { throw new Error('no'); }, () => true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('everywhere else it is the plain reload', async () => {
+    const reload = vi.fn();
+    const takeOver = vi.fn(async () => true);
+    await releaseReload(reload, takeOver, () => false);
+    expect(takeOver).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});

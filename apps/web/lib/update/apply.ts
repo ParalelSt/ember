@@ -14,6 +14,7 @@ import { loadDeviceInfo } from '@/lib/versions/device';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { logger } from '@/lib/logger/client';
+import { activateWaitingShell, shellSwWanted } from '@/lib/shellSw/client';
 import { findUpdates, newer, pickOffer, type UpdateOffer } from './check';
 
 /** Checking for, and bringing in, a newer Ember (lib/update/check.ts says
@@ -110,8 +111,22 @@ function cacheBustingReload(): void {
   }
 }
 
+/** The reload into a new web build (a tap on Update, or a required
+ *  release). In the Android app a newer build's shell worker that already
+ *  waits with a complete snapshot takes over first (it is given a moment),
+ *  so the page that comes back and every offline start after it use the new
+ *  build at once. Everywhere else it is the plain reload. */
+export async function releaseReload(
+  reload: () => void = cacheBustingReload,
+  takeOver: () => Promise<boolean> = activateWaitingShell,
+  wanted: () => boolean = shellSwWanted,
+): Promise<void> {
+  if (wanted()) await takeOver().catch(() => false);
+  reload();
+}
+
 const defaultDeps: ApplyDeps = {
-  reload: cacheBustingReload,
+  reload: () => void releaseReload(),
   installDesktop: installDesktopViaTauri,
   installAndroid: installAppUpdateWithResume,
   openInstallSettings,

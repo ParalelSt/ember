@@ -6,14 +6,19 @@ import {
   SHELL_MARKER_PATH,
   SHELL_READY_MESSAGE,
   completeSnapshots,
+  activateWaitingShell,
   isShellRegistration,
+  mayTakeOverAtStart,
   newestSnapshot,
+  purgeShellSw,
   readShellSwitch,
   shellScriptUrl,
   shellSwWanted,
   startShellSw,
   withoutOfflineHint,
+  workerBuild,
 } from './client';
+import { usePlayerStore } from '@/stores/usePlayerStore';
 
 // The page's half of the Android offline shell: when the worker is
 // registered, what is cleared, and what the app is told about the snapshot.
@@ -21,7 +26,27 @@ import {
 const ORIGIN = 'http://localhost:3050';
 
 function worker(path: string) {
-  return { scriptURL: ORIGIN + path } as ServiceWorker;
+  return { scriptURL: ORIGIN + path, state: 'activated', postMessage: vi.fn() } as unknown as ServiceWorker;
+}
+
+/** A waiting worker whose state moves when it is told to skip waiting, the
+ *  way a real one activates. */
+function waitingWorker(path: string, activates = true) {
+  const listeners: (() => void)[] = [];
+  const w = {
+    scriptURL: ORIGIN + path,
+    state: 'installed',
+    postMessage: vi.fn((m: { type?: string }) => {
+      if (m?.type !== 'skipWaiting' || !activates) return;
+      setTimeout(() => {
+        w.state = 'activating';
+        for (const fn of listeners) fn();
+      }, 5);
+    }),
+    addEventListener: (_t: string, fn: () => void) => listeners.push(fn),
+    removeEventListener: vi.fn(),
+  };
+  return w;
 }
 
 function registration(path: string, slot: 'active' | 'waiting' | 'installing' = 'active') {
@@ -205,5 +230,142 @@ describe('startShellSw', () => {
     serverSays({ shellSw: 'on' });
     await expect(startShellSw('b2')).resolves.toBeUndefined();
     expect(register).toHaveBeenCalled();
+  });
+});
+
+describe('release safety', () => {
+  let store: FakeCacheStorage;
+
+  beforeEach(() => {
+    store = new FakeCacheStorage(ORIGIN, async () => new Response(''));
+    vi.stubGlobal('caches', store);
+  });
+
+  function serviceWorker(value: Record<string, unknown>) {
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value });
+  }
+
+  it('reads the build a shell worker was registered for', () => {
+    expect(workerBuild(worker('/shell-sw.js?build=0.7.57-abc'))).toBe('0.7.57-abc');
+    expect(workerBuild(worker('/sw.js?build=x'))).toBeNull();
+    expect(workerBuild(null)).toBeNull();
+  });
+
+  it('sign-out: every shell worker is told to purge, the page drops worker and snapshots, the app forgets the snapshot', async () => {
+    const shellReady = vi.fn(async () => undefined);
+    android({ shellReady });
+    await snapshot(store, 'b1', 100);
+    await snapshot(store, 'b2', 200);
+    await store.open('not-ours');
+    const controller = worker('/shell-sw.js?build=b1');
+    const reg = { active: controller, waiting: worker('/shell-sw.js?build=b2'), installing: null, unregister: vi.fn(async () => true) };
+    const old = registration('/sw.js');
+    serviceWorker({ controller, getRegistrations: async () => [reg, old] });
+    await purgeShellSw();
+    expect(controller.postMessage).toHaveBeenCalledWith({ type: 'purge' });
+    expect(controller.postMessage).toHaveBeenCalledTimes(1);
+    expect(reg.waiting.postMessage).toHaveBeenCalledWith({ type: 'purge' });
+    expect(reg.unregister).toHaveBeenCalled();
+    expect(old.unregister).not.toHaveBeenCalled();
+    expect(await store.keys()).toEqual(['not-ours']);
+    expect(shellReady).toHaveBeenLastCalledWith({ buildId: null });
+  });
+
+  it('sign-out with no worker at all still clears what is there and never throws', async () => {
+    const shellReady = vi.fn(async () => undefined);
+    android({ shellReady });
+    await snapshot(store, 'b1', 100);
+    serviceWorker({ controller: null, getRegistrations: async () => { throw new Error('denied'); } });
+    await expect(purgeShellSw()).resolves.toBeUndefined();
+  });
+
+  it('a release reload lets the waiting build take over first', async () => {
+    const waiting = waitingWorker('/shell-sw.js?build=b2');
+    serviceWorker({ getRegistrations: async () => [{ active: worker('/shell-sw.js?build=b1'), waiting, installing: null }] });
+    expect(await activateWaitingShell(500)).toBe(true);
+    expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'skipWaiting' });
+    expect(waiting.state).toBe('activating');
+  });
+
+  it('a waiting worker that does not move is waited on for a moment only', async () => {
+    const waiting = waitingWorker('/shell-sw.js?build=b2', false);
+    serviceWorker({ getRegistrations: async () => [{ active: null, waiting, installing: null }] });
+    const t0 = Date.now();
+    expect(await activateWaitingShell(50)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  it('with nothing waiting (or only a foreign worker) a release reload asks nothing', async () => {
+    const foreign = waitingWorker('/sw.js');
+    serviceWorker({ getRegistrations: async () => [{ active: null, waiting: foreign, installing: null }] });
+    expect(await activateWaitingShell(50)).toBe(false);
+    expect(foreign.postMessage).not.toHaveBeenCalled();
+    serviceWorker({ getRegistrations: async () => [] });
+    expect(await activateWaitingShell(50)).toBe(false);
+  });
+
+  describe('take over at start', () => {
+    const complete = [{ buildId: 'b2', completedAt: 200 }];
+    const reg = (active: string | null, waiting: string | null) => ({
+      active: active ? worker(`/shell-sw.js?build=${active}`) : null,
+      waiting: waiting ? worker(`/shell-sw.js?build=${waiting}`) : null,
+    });
+
+    it("only this page's own build, complete, over another build, with nothing playing", () => {
+      expect(mayTakeOverAtStart(reg('b1', 'b2'), 'b2', complete, false)).toBe(true);
+      // A first install: nothing in charge yet.
+      expect(mayTakeOverAtStart(reg(null, 'b2'), 'b2', complete, false)).toBe(true);
+    });
+
+    it('never while something plays', () => {
+      expect(mayTakeOverAtStart(reg('b1', 'b2'), 'b2', complete, true)).toBe(false);
+    });
+
+    it("never a worker of another build than the page's (the page would run under a foreign worker)", () => {
+      expect(mayTakeOverAtStart(reg('b1', 'b3'), 'b2', [{ buildId: 'b3', completedAt: 300 }], false)).toBe(false);
+      expect(mayTakeOverAtStart(reg('b2', 'b3'), 'b2', complete, false)).toBe(false);
+    });
+
+    it('never without its complete snapshot, and never with nothing waiting', () => {
+      expect(mayTakeOverAtStart(reg('b1', 'b2'), 'b2', [], false)).toBe(false);
+      expect(mayTakeOverAtStart(reg('b1', null), 'b2', complete, false)).toBe(false);
+      expect(mayTakeOverAtStart(reg('b1', 'b2'), '', complete, false)).toBe(false);
+    });
+
+    it('startShellSw asks the waiting worker of this build to take over when it may', async () => {
+      android({ shellReady: vi.fn(async () => undefined), shellBooted: vi.fn(async () => undefined) });
+      await snapshot(store, 'b2', 200);
+      const r = reg('b1', 'b2');
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ shellSw: 'on' })));
+      serviceWorker({
+        getRegistrations: async () => [{ ...r, installing: null }],
+        register: vi.fn(async () => r),
+        startMessages: vi.fn(),
+        addEventListener: vi.fn(),
+      });
+      usePlayerStore.setState({ isPlaying: false });
+      await startShellSw('b2');
+      expect(r.waiting!.postMessage).toHaveBeenCalledWith({ type: 'skipWaiting' });
+    });
+
+    it('startShellSw leaves the waiting worker alone while a song plays', async () => {
+      android({ shellReady: vi.fn(async () => undefined), shellBooted: vi.fn(async () => undefined) });
+      await snapshot(store, 'b2', 200);
+      const r = reg('b1', 'b2');
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ shellSw: 'on' })));
+      serviceWorker({
+        getRegistrations: async () => [{ ...r, installing: null }],
+        register: vi.fn(async () => r),
+        startMessages: vi.fn(),
+        addEventListener: vi.fn(),
+      });
+      usePlayerStore.setState({ isPlaying: true });
+      try {
+        await startShellSw('b2');
+      } finally {
+        usePlayerStore.setState({ isPlaying: false });
+      }
+      expect(r.waiting!.postMessage).not.toHaveBeenCalled();
+    });
   });
 });
