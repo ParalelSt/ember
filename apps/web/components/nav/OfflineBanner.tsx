@@ -19,7 +19,7 @@ export function OfflineBanner() {
       role="status"
       data-testid="offline-banner"
       data-status={status}
-      className="flex shrink-0 items-center justify-center gap-cluster border-b border-border bg-card px-page py-1.5 text-meta text-muted-foreground"
+      className="flex shrink-0 items-center justify-center gap-cluster border-b border-border bg-card px-page py-cluster text-meta text-muted-foreground"
     >
       <CloudArrowDownIcon className="size-4 shrink-0" aria-hidden />
       <span className="truncate">{OFFLINE_BANNER_TEXT[status]}</span>
