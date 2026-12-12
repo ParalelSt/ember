@@ -1,7 +1,7 @@
 'use client';
 
 import { MutationCache, QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { bindQueryOnline, isOnlineNow } from '@/stores/useConnectivity';
 
 /** One more try for a query that failed, unless the server refused it (a
@@ -29,10 +29,6 @@ export function refuseOfflineEdit(): void {
   if (!isOnlineNow()) throw Object.assign(new Error(OFFLINE_EDIT_MESSAGE), { offline: true });
 }
 
-// Queries pause while the app cannot reach Ember (stores/useConnectivity)
-// and resume when it can, instead of failing into "Couldn't load" states.
-if (typeof window !== 'undefined') bindQueryOnline(onlineManager);
-
 export function QueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
@@ -47,5 +43,12 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         },
       }),
   );
+  // Queries pause while the app cannot reach Ember (stores/useConnectivity)
+  // and resume when it can, instead of failing into "Couldn't load" states.
+  // Bound after hydration, so a page that starts offline hydrates exactly as
+  // the server rendered it (queries "fetching"), and in a layout effect,
+  // which runs before any query subscribes (their effects are passive), so
+  // nothing is fetched first.
+  useLayoutEffect(() => bindQueryOnline(onlineManager), []);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
