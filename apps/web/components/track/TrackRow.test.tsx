@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { TrackRow } from './TrackRow';
+import { OFFLINE_ARTIST_MESSAGE, TrackRow } from './TrackRow';
 import type { Track } from '@/types/track';
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { message: vi.fn(), error: vi.fn() }));
@@ -31,6 +31,28 @@ const track: Track = {
 };
 
 describe('TrackRow (list density)', () => {
+  it('offline, the artist name stays put and says why (its page cannot load)', () => {
+    const onPlay = vi.fn();
+    toast.message.mockClear();
+    render(<TrackRow track={track} index={0} onPlay={onPlay} linksOffline />);
+    const link = screen.getByRole('link', { name: 'The Nulls' });
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(toast.message).toHaveBeenCalledWith(OFFLINE_ARTIST_MESSAGE);
+    // Not a tap on the row either.
+    expect(onPlay).not.toHaveBeenCalled();
+  });
+
+  it('online, the artist name opens the artist page as always', () => {
+    toast.message.mockClear();
+    render(<TrackRow track={track} index={0} />);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    screen.getByRole('link', { name: 'The Nulls' }).dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(toast.message).not.toHaveBeenCalled();
+  });
+
   it('renders the title, album, duration and artist link', () => {
     render(<TrackRow track={track} index={2} />);
     expect(screen.getByText('Midnight Drive')).toBeInTheDocument();

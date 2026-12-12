@@ -22,6 +22,9 @@ export type TrackRowDensity = 'list' | 'compact';
  *  colours, so its secondary text is not `muted-foreground`. */
 export type TrackRowTone = 'default' | 'sidebar';
 
+/** What a tap on an artist's name says offline (see `linksOffline`). */
+export const OFFLINE_ARTIST_MESSAGE = "You're offline. Artist pages need a connection.";
+
 const SUBTLE: Record<TrackRowTone, string> = {
   default: 'text-muted-foreground',
   sidebar: 'text-sidebar-foreground/55',
@@ -72,6 +75,9 @@ export interface TrackRowProps {
    *  (the player would skip it). No badge, no replacement: nothing is wrong
    *  with the song. */
   notDownloaded?: boolean;
+  /** Offline: the artist's name does not open the artist page (it cannot
+   *  load, and the app would land on the Library instead); a tap says why. */
+  linksOffline?: boolean;
   /** Opens the find-replacement flow. Only rendered on an unavailable row,
    *  and only where a replacement is actionable (a playlist, or Liked). */
   onReplace?: (track: Track) => void;
@@ -184,6 +190,7 @@ export const TrackRow = memo(function TrackRow({
   titleLeading,
   unavailable = false,
   notDownloaded = false,
+  linksOffline = false,
   onReplace,
   artworkFallback,
   artworkSrc,
@@ -513,7 +520,16 @@ export const TrackRow = memo(function TrackRow({
             {track.artistId && !selecting ? (
               // stopPropagation so following the artist link never counts as
               // a click on the row.
-              <Link href={`/artist/${track.artistId}`} onClick={(e) => e.stopPropagation()} className="hover:underline">
+              <Link
+                href={`/artist/${track.artistId}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!linksOffline) return;
+                  e.preventDefault();
+                  toast.message(OFFLINE_ARTIST_MESSAGE);
+                }}
+                className="hover:underline"
+              >
                 {track.artist}
               </Link>
             ) : (

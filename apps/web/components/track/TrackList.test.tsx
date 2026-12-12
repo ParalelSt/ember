@@ -267,6 +267,20 @@ it('pads the heading and every row the same, and centers the clock over the time
   expect(screen.getByLabelText('Duration')).toHaveClass('justify-self-center');
 });
 
+describe('TrackList (offline links)', () => {
+  it('offline, every row\'s artist name stays put', async () => {
+    const { toast } = await import('sonner');
+    const spy = vi.spyOn(toast, 'message').mockImplementation(() => 'id');
+    render(<TrackList tracks={tracks} {...actions({})} offline />);
+    const link = screen.getAllByRole('link').find((a) => a.getAttribute('href')?.startsWith('/artist/'))!;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
 describe('TrackList (offline, not downloaded)', () => {
   it('dims only the rows out of reach, and a tap explains instead of playing', async () => {
     const { toast } = await import('sonner');

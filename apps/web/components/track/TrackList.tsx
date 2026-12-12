@@ -29,6 +29,9 @@ export interface TrackActions {
   /** Offline, and the song has no copy on the device: its row is dimmed and
    *  a tap explains (see TrackRow's `notDownloaded`). Undefined online. */
   isOutOfReach?: (track: Track) => boolean;
+  /** Offline: links to pages that need a connection (the artist's name)
+   *  stay put and say why. */
+  offline?: boolean;
   /** A downloaded track's local art URL, or null/undefined to fall back to
    *  `track.artworkUrl`. Lets an offline list show local artwork without
    *  this component reaching into the offline store itself. */
@@ -90,6 +93,7 @@ export function TrackList({
   onLike,
   isUnavailable,
   isOutOfReach,
+  offline = false,
   artworkSrcFor,
 }: Props) {
   // Every row gets the same handlers, with its own track handed back as
@@ -165,6 +169,7 @@ export function TrackList({
           trailingPlayControl={trailingPlayControl}
           unavailable={unavailable}
           notDownloaded={!unavailable && !!isOutOfReach?.(t)}
+          linksOffline={offline}
           onReplace={unavailable && onReplace ? onReplace : undefined}
           onSelect={selection?.selecting ? handleSelect : undefined}
           selected={selection?.selecting ? selection.isSelected(t.id) : false}

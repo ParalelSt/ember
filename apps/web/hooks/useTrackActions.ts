@@ -67,10 +67,11 @@ export function useTrackActions(): Required<TrackActions> {
       // every page that spreads these actions greys the same rows.
       isUnavailable,
       isOutOfReach,
+      offline: !online,
       // Downloaded tracks keep their art locally: prefer that so a row still
       // shows a thumbnail when offline (the remote artworkUrl won't load).
       artworkSrcFor,
     }),
-    [currentId, isPlaying, likedIds, playTrack, toggle, stableOnLike, isOutOfReach, artworkSrcFor],
+    [currentId, isPlaying, likedIds, playTrack, toggle, stableOnLike, isOutOfReach, online, artworkSrcFor],
   );
 }

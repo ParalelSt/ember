@@ -171,8 +171,10 @@ describe('useTrackActions offline', () => {
     act(() => setConnectivity('offline'));
     expect(result.current.isOutOfReach(likedTrack)).toBe(false);
     expect(result.current.isOutOfReach(variant)).toBe(true);
+    expect(result.current.offline).toBe(true);
     act(() => resetConnectivityForTests('online'));
     expect(result.current.isOutOfReach(variant)).toBe(false);
+    expect(result.current.offline).toBe(false);
     useOfflineStore.setState({ trackFiles: {} });
   });
 });
