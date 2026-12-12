@@ -25,6 +25,7 @@ import { ApproveSheetHost } from '@/components/auth/ApproveSheetHost';
 import { RedesignIntroHost } from '@/components/intro/RedesignIntroHost';
 import { OfflineBanner } from '@/components/nav/OfflineBanner';
 import { hydrateOfflineStore } from '@/lib/offline';
+import { useShellRoutes } from '@/hooks/useShellRoutes';
 import { logger } from '@/lib/logger/client';
 import { useUiStore } from '@/stores/useUiStore';
 import { useChangelog } from '@/hooks/useChangelog';
@@ -69,6 +70,8 @@ function NewAppShell({ children }: { children: ReactNode }) {
   // Phones: a sideways swipe on Home, Search or Library goes to the tab
   // beside it, in the bottom bar's order (lib/tabSwipe).
   useTabSwipe(scrollerRef);
+  // Android app: the shell worker keeps each downloaded playlist's page.
+  useShellRoutes();
 
   // Hydrate the offline store on app boot. On Android this subscribes to the
   // native EmberOffline plugin's pins/trackFiles; elsewhere it reads OPFS
