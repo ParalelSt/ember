@@ -46,6 +46,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => auth.path }));
 
 import { RedesignIntro } from './RedesignIntro';
 import { INTRO_DELAY_MS, RedesignIntroHost } from './RedesignIntroHost';
+import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
 
 function setWidth(width: number) {
   act(() => {
@@ -174,6 +175,16 @@ describe('RedesignIntroHost', () => {
     render(<RedesignIntroHost />);
     advance(10000);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays closed while offline, and opens once the app is online again', () => {
+    act(() => setConnectivity('offline'));
+    render(<RedesignIntroHost />);
+    advance(10000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => resetConnectivityForTests('online'));
+    advance(INTRO_DELAY_MS + 10);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('stays closed when already seen', () => {

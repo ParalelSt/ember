@@ -7,6 +7,7 @@ import { RequestDialog } from '@/components/RequestDialog';
 import { RedesignIntro } from '@/components/intro/RedesignIntro';
 import { introBlockedPath, introSeen } from '@/lib/redesignIntro';
 import { useUiStore } from '@/stores/useUiStore';
+import { useConnectivity } from '@/stores/useConnectivity';
 
 /** Settle time after the app opens, and how often to look again while
  *  something else is open (ms). */
@@ -29,7 +30,7 @@ function otherModalOpen(): boolean {
 
 /** Opens the "new design" intro once per device, on the first app open for a
  *  signed-in user (never over sign-in, link or legal pages, never over another
- *  modal), and again whenever Settings asks (Help > Tour the new design). Also
+ *  modal, never offline), and again whenever Settings asks (Help > Tour the new design). Also
  *  owns the request dialog its last step opens on the Fix tab. */
 export function RedesignIntroHost() {
   const { user } = useAuth();
@@ -38,9 +39,13 @@ export function RedesignIntroHost() {
   const setOpen = useUiStore((s) => s.setIntroOpen);
   const [requestOpen, setRequestOpen] = useState(false);
   const blocked = introBlockedPath(pathname);
+  // Not while Ember cannot be reached: an offline start is for the music on
+  // the device, and the tour points at pages that need a connection. It
+  // opens on the next start that is online.
+  const online = useConnectivity() === 'online';
 
   useEffect(() => {
-    if (!user || blocked || introSeen()) return;
+    if (!user || blocked || !online || introSeen()) return;
     let timer: ReturnType<typeof setTimeout>;
     const attempt = () => {
       if (introSeen()) return;
@@ -49,7 +54,7 @@ export function RedesignIntroHost() {
     };
     timer = setTimeout(attempt, INTRO_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [user, blocked, setOpen]);
+  }, [user, blocked, online, setOpen]);
 
   return (
     <>
