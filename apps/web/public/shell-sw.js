@@ -13,6 +13,10 @@
 //
 // No skipWaiting on install: a new build's worker takes over on the next cold
 // start, so a page that is open never has its worker swapped underneath it.
+// Only the page asks for it early (the skipWaiting message): a page that just
+// started on the waiting worker's own build with nothing playing, and the
+// reload into a new release (lib/shellSw/client.ts). Either way the old
+// build's chunks stay served from its kept snapshot.
 
 importScripts('/shell-sw/policy.js' + self.location.search);
 
@@ -46,7 +50,7 @@ self.addEventListener('message', (event) => {
   const msg = event.data || {};
   if (msg.type === 'skipWaiting') self.skipWaiting();
   else if (msg.type === 'cacheRoutes' && Array.isArray(msg.routes)) event.waitUntil(cacheRoutes(msg.routes));
-  else if (msg.type === 'purge') event.waitUntil(purge());
+  else if (msg.type === 'purge') event.waitUntil(purge(typeof msg.buildId === 'string' && msg.buildId ? msg.buildId : null));
 });
 
 function isOffline() {
@@ -115,8 +119,22 @@ async function prune() {
   for (const name of P.pruneList(names, await completeSnapshots(), BUILD)) await caches.delete(name);
 }
 
-async function purge() {
+/** With a build: only that build's snapshot goes (a page of it could not
+ *  load one of its chunks, so it cannot be trusted); offline then falls back
+ *  to the previous complete snapshot. Without: every snapshot goes and the
+ *  worker unregisters itself (sign-out: the cached pages hold the account),
+ *  so the next signed-in start registers it again and builds a new one. */
+async function purge(buildId) {
+  if (buildId) {
+    await caches.delete(P.cacheName(buildId));
+    return;
+  }
   for (const name of await caches.keys()) if (P.buildOf(name) !== null) await caches.delete(name);
+  try {
+    await self.registration.unregister();
+  } catch {
+    // Already gone, or an odd state: the snapshots are gone either way.
+  }
 }
 
 /** A hashed static file: any snapshot that has it (this build's first, so

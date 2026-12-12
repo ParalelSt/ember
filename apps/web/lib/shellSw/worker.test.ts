@@ -286,11 +286,31 @@ describe('messages from the page', () => {
     expect(w.skipWaitingCalls).toBe(1);
   });
 
-  it('purge drops every snapshot (sign-out: the pages hold the account) and nothing else', async () => {
+  it('purge drops every snapshot (sign-out: the pages hold the account) and nothing else, then unregisters', async () => {
     const { w } = await installed();
     await w.caches.open('someone-else');
     await w.message({ type: 'purge' });
     expect(await w.caches.keys()).toEqual(['someone-else']);
+    expect(w.unregisterCalls).toBe(1);
+  });
+
+  it('purge of one build drops only that snapshot, and the worker stays', async () => {
+    const caches = new FakeCacheStorage(ORIGIN, fetcher(server()));
+    await installed('b1', server('b1'), caches);
+    const { w, s } = await installed('b2', server('b2'), caches);
+    await w.message({ type: 'purge', buildId: 'b2' });
+    expect((await w.caches.keys()).sort()).toEqual(['ember-shell-b1']);
+    expect(w.unregisterCalls).toBe(0);
+    // Offline, the previous complete snapshot answers.
+    s.offline = true;
+    expect(await (await w.fetch(nav('/library'))).response!.text()).toBe('<html>/library of b1</html>');
+  });
+
+  it('purge of a build it does not hold changes nothing', async () => {
+    const { w } = await installed();
+    await w.message({ type: 'purge', buildId: 'zz' });
+    expect(await w.caches.keys()).toEqual(['ember-shell-b2']);
+    expect(w.unregisterCalls).toBe(0);
   });
 
   it('cacheRoutes stores pinned playlist pages and ignores anything else', async () => {

@@ -126,6 +126,7 @@ export interface Worker {
   messages: unknown[];
   navigator: { onLine: boolean };
   skipWaitingCalls: number;
+  unregisterCalls: number;
   install(): Promise<void>;
   activate(): Promise<void>;
   fetch(req: FakeRequest): Promise<FetchOutcome>;
@@ -145,7 +146,7 @@ export function startWorker(opts: {
   const caches = opts.caches ?? new FakeCacheStorage(opts.origin, opts.fetch);
   caches.fetcher = opts.fetch;
   const navigator = { onLine: true };
-  const state = { skipWaitingCalls: 0 };
+  const state = { skipWaitingCalls: 0, unregisterCalls: 0 };
   const scope: Record<string, unknown> = {
     URL,
     Response,
@@ -164,6 +165,12 @@ export function startWorker(opts: {
     clients: { matchAll: async () => [{ postMessage: (m: unknown) => messages.push(m) }] },
     skipWaiting: async () => {
       state.skipWaitingCalls++;
+    },
+    registration: {
+      unregister: async () => {
+        state.unregisterCalls++;
+        return true;
+      },
     },
     addEventListener: (type: string, fn: (e: unknown) => void) => {
       (listeners[type] ??= []).push(fn);
@@ -191,6 +198,9 @@ export function startWorker(opts: {
     navigator,
     get skipWaitingCalls() {
       return state.skipWaitingCalls;
+    },
+    get unregisterCalls() {
+      return state.unregisterCalls;
     },
     install: () => extendable('install'),
     activate: () => extendable('activate'),
