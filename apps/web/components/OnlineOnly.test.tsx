@@ -27,6 +27,17 @@ describe('OnlineOnly', () => {
     expect(screen.queryByText(/offline/i)).toBeNull();
   });
 
+  it('offline, shows what the page gives for it instead (Home: its downloads)', () => {
+    useOnline.mockReturnValue(false);
+    render(
+      <OnlineOnly offline={<p>Downloads</p>}>
+        <p>Home shelves</p>
+      </OnlineOnly>,
+    );
+    expect(screen.getByText('Downloads')).toBeInTheDocument();
+    expect(screen.queryByText('Home shelves')).toBeNull();
+  });
+
   it('renders the placeholder instead of its children while offline', () => {
     useOnline.mockReturnValue(false);
     render(

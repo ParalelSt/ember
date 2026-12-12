@@ -24,7 +24,7 @@ function retry() {
 }
 
 /** The one offline empty state: shown (through OnlineOnly) on search,
- *  artist, album, radio, chart, mix and Home when the user is offline, and
+ *  artist, album, radio, chart, mix, and Home with nothing downloaded, and
  *  as "Not downloaded" on a playlist that is not on the device. Library,
  *  Liked songs and a downloaded playlist show what is downloaded instead. */
 export function OfflinePlaceholder({ href = '/library', label = 'Go to Downloaded', title = "You're offline", children }: Props) {

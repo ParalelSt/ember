@@ -16,6 +16,7 @@ import {
   useQueryNewReleases,
 } from '@/hooks/useLibrary';
 import { OnlineOnly } from '@/components/OnlineOnly';
+import { OfflineHome } from '@/components/home/OfflineHome';
 import { usePlayer } from '@/components/player/PlayerProvider';
 import { useUiStore } from '@/stores/useUiStore';
 import { FriendsListening } from '@/components/FriendsListening';
@@ -372,7 +373,8 @@ function NewHomePage() {
   };
 
   return (
-    <OnlineOnly>
+    // Offline: the downloads instead (nothing else on Home can load).
+    <OnlineOnly offline={<OfflineHome />}>
       {focused ? (
         <TrackShelf
           title={focused.title}
