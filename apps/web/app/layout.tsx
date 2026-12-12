@@ -4,6 +4,7 @@ import { createClient } from '@/lib/pocketbase/server';
 import { fileUrl } from '@/lib/pocketbase/fileUrl';
 import { AuthProvider, type AuthUser } from '@/components/providers/AuthProvider';
 import { QueryProvider } from '@/components/providers/QueryProvider';
+import { QueryPersistence } from '@/components/providers/QueryPersistence';
 import { PlayerProvider } from '@/components/player/PlayerProvider';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { LoggerInit } from '@/components/LoggerInit';
@@ -99,6 +100,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <ThemeApplier initial={theme} stripped={initialUser !== null && theme === null} />
               <LoggerInit />
               <ExternalLinks />
+              <QueryPersistence />
               <VersionLog />
               <RegisterSW />
               <PlayerProvider>

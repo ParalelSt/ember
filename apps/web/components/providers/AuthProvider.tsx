@@ -18,6 +18,7 @@ import { logger } from '@/lib/logger/client';
 import { flushNativeCookies } from '@/lib/nativeCookies';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { isOnlineNow } from '@/stores/useConnectivity';
+import { removeQueryCache } from '@/lib/query/persist';
 
 /** Minimal user shape exposed to the app, matches the old Supabase one
  *  closely enough that consumers don't care which backend produced it. */
@@ -331,6 +332,8 @@ export function AuthProvider({ children, initialUser }: { children: ReactNode; i
       signOut: async () => {
         logger.breadcrumb('auth', 'signout', { userId: user?.id });
         forgetUser();
+        // The account's saved lists (lib/query/persist) go with it.
+        if (user?.id) removeQueryCache(user.id);
         pb.authStore.clear();
         // A carlist this account hosts is not the next account's: the flag
         // is kept on the device and turns radio off (bughunt X6).

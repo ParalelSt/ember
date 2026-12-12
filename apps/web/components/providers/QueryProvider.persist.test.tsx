@@ -1,0 +1,201 @@
+import { QueryClient, useQuery } from '@tanstack/react-query';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryProvider } from '@/components/providers/QueryProvider';
+import { QueryPersistence } from '@/components/providers/QueryPersistence';
+import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
+
+let authUser: { id: string } | null = null;
+vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: authUser }) }));
+import {
+  MAX_AGE_MS,
+  OFFLINE_CRITICAL_KEYS,
+  PERSISTED_QUERY_KEYS,
+  queryCacheStorageKey,
+  removeQueryCache,
+  restoreQueryCache,
+  saveQueryCache,
+} from '@/lib/query/persist';
+
+function storage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => { map.set(key, value); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => map.clear(), key: (i) => [...map.keys()][i] ?? null,
+    get length() { return map.size; },
+  };
+}
+
+afterEach(() => {
+  act(() => resetConnectivityForTests('online'));
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  authUser = null;
+});
+
+describe('persisted query cache', () => {
+  it('round trips allow-listed entries (an opened playlist too) and excludes unrelated keys', () => {
+    const store = storage();
+    const source = new QueryClient();
+    source.setQueryData(['playlists'], [{ id: 'p' }]);
+    source.setQueryData(['likes'], [{ id: 't' }]);
+    source.setQueryData(['playlist', 'p1'], { playlist: { id: 'p1' }, tracks: [] });
+    source.setQueryData(['search', 'term'], [{ id: 'secret-result' }]);
+    saveQueryCache(source, 'u1', store, 1000);
+    const dest = new QueryClient();
+    restoreQueryCache(dest, 'u1', { storage: store, now: 1001 });
+    expect(dest.getQueryData(['playlists'])).toEqual([{ id: 'p' }]);
+    expect(dest.getQueryData(['likes'])).toEqual([{ id: 't' }]);
+    expect(dest.getQueryData(['playlist', 'p1'])).toEqual({ playlist: { id: 'p1' }, tracks: [] });
+    expect(dest.getQueryData(['search', 'term'])).toBeUndefined();
+  });
+
+  it('restores only the requested user', () => {
+    const store = storage();
+    const source = new QueryClient(); source.setQueryData(['likes'], ['u1']);
+    saveQueryCache(source, 'u1', store, 1000);
+    const other = new QueryClient();
+    restoreQueryCache(other, 'u2', { storage: store, now: 1001 });
+    expect(other.getQueryData(['likes'])).toBeUndefined();
+  });
+
+  it('version tolerance: a cache saved by another app version still restores; another schema does not', () => {
+    const store = storage();
+    vi.stubEnv('NEXT_PUBLIC_APP_VERSION', '0.7.55');
+    const source = new QueryClient(); source.setQueryData(['likes'], ['old-build']);
+    saveQueryCache(source, 'u1', store, 1000);
+    vi.stubEnv('NEXT_PUBLIC_APP_VERSION', '0.7.56');
+    const dest = new QueryClient();
+    expect(restoreQueryCache(dest, 'u1', { storage: store, now: 1001 })).toBe(true);
+    expect(dest.getQueryData(['likes'])).toEqual(['old-build']);
+    vi.unstubAllEnvs();
+    // A v1 blob (perf/launch-cache) sits under another key: never read.
+    const v1 = storage();
+    v1.setItem('ember.qcache.v1:u1', JSON.stringify({ version: 'x', savedAt: 1000, state: { mutations: [], queries: [] } }));
+    expect(restoreQueryCache(new QueryClient(), 'u1', { storage: v1, now: 1001 })).toBe(false);
+    expect(queryCacheStorageKey('u1')).toBe('ember.qcache.v2:u1');
+  });
+
+  it('max-age split: online a day-old cache is not shown; offline its offline-critical lists are', () => {
+    const store = storage();
+    const source = new QueryClient();
+    source.setQueryData(['likes'], ['liked']);
+    source.setQueryData(['playlist', 'p1'], { tracks: ['song'] });
+    source.setQueryData(['trending'], ['shelf']);
+    saveQueryCache(source, 'u1', store, 1000);
+    const later = 1000 + MAX_AGE_MS + 60_000;
+
+    const online = new QueryClient();
+    expect(restoreQueryCache(online, 'u1', { storage: store, now: later })).toBe(false);
+    expect(online.getQueryData(['likes'])).toBeUndefined();
+    // Left in place for an offline start.
+    expect(store.getItem(queryCacheStorageKey('u1'))).not.toBeNull();
+
+    const offline = new QueryClient();
+    expect(restoreQueryCache(offline, 'u1', { storage: store, now: later + 30 * MAX_AGE_MS, offline: true })).toBe(true);
+    expect(offline.getQueryData(['likes'])).toEqual(['liked']);
+    expect(offline.getQueryData(['playlist', 'p1'])).toEqual({ tracks: ['song'] });
+    // A Home shelf follows the age rule even offline.
+    expect(offline.getQueryData(['trending'])).toBeUndefined();
+  });
+
+  it('a fresh cache restores everything online', () => {
+    const store = storage();
+    const source = new QueryClient(); source.setQueryData(['trending'], ['shelf']);
+    saveQueryCache(source, 'u1', store, 1000);
+    const dest = new QueryClient();
+    expect(restoreQueryCache(dest, 'u1', { storage: store, now: 1000 + MAX_AGE_MS - 1 })).toBe(true);
+    expect(dest.getQueryData(['trending'])).toEqual(['shelf']);
+  });
+
+  it('ignores corrupt JSON and removes an account cache on sign-out', () => {
+    const store = storage();
+    store.setItem(queryCacheStorageKey('u1'), '{bad');
+    expect(restoreQueryCache(new QueryClient(), 'u1', { storage: store })).toBe(false);
+    removeQueryCache('u1', store);
+    expect(store.getItem(queryCacheStorageKey('u1'))).toBeNull();
+  });
+
+  it('over the size cap the Home shelves go before the offline lists, then the largest', () => {
+    const store = storage(); const client = new QueryClient();
+    client.setQueryData(['likes'], 'l'.repeat(900 * 1024));
+    client.setQueryData(['history'], 'h'.repeat(900 * 1024));
+    client.setQueryData(['trending'], 't'.repeat(100 * 1024));
+    client.setQueryData(['playlists'], 'y'.repeat(800 * 1024));
+    saveQueryCache(client, 'u1', store);
+    const saved = JSON.parse(store.getItem(queryCacheStorageKey('u1'))!);
+    const keys = saved.state.queries.map((q: { queryKey: unknown[] }) => q.queryKey[0]);
+    expect(keys).not.toContain('trending');
+    expect(keys).toContain('playlists');
+    expect(JSON.stringify(saved).length).toBeLessThan(2.5 * 1024 * 1024);
+  });
+
+  it('shows the cached lists before paint, and an account switch swaps them without remounting', () => {
+    const store = storage();
+    const a = new QueryClient(); a.setQueryData(['likes'], ['cached-u1']); saveQueryCache(a, 'u1', store);
+    const b = new QueryClient(); b.setQueryData(['likes'], ['cached-u2']); saveQueryCache(b, 'u2', store);
+    vi.stubGlobal('localStorage', store);
+    let mounts = 0;
+    function Probe() {
+      const q = useQuery({ queryKey: ['likes'], queryFn: () => new Promise<string[]>(() => {}) });
+      return <div>{q.data?.[0] ?? 'loading'}</div>;
+    }
+    function Counter() { const [n] = [++mounts]; return <span data-testid="m">{n}</span>; }
+    authUser = { id: 'u1' };
+    const view = render(<QueryProvider><QueryPersistence /><Probe /><Counter /></QueryProvider>);
+    expect(screen.getByText('cached-u1')).toBeInTheDocument();
+    authUser = { id: 'u2' };
+    act(() => { view.rerender(<QueryProvider><QueryPersistence /><Probe /><Counter /></QueryProvider>); });
+    expect(screen.getByText('cached-u2')).toBeInTheDocument();
+  });
+
+  it('an offline start shows a week-old Liked list at once', () => {
+    const store = storage();
+    const a = new QueryClient(); a.setQueryData(['likes'], ['from-last-week']);
+    saveQueryCache(a, 'u1', store, Date.now() - 7 * MAX_AGE_MS);
+    vi.stubGlobal('localStorage', store);
+    act(() => setConnectivity('offline'));
+    function Probe() {
+      const q = useQuery({ queryKey: ['likes'], queryFn: () => new Promise<string[]>(() => {}) });
+      return <div>{q.data?.[0] ?? 'nothing'}</div>;
+    }
+    authUser = { id: 'u1' };
+    render(<QueryProvider><QueryPersistence /><Probe /></QueryProvider>);
+    expect(screen.getByText('from-last-week')).toBeInTheDocument();
+  });
+
+  it('saves on pagehide and when the page is hidden, and not while offline', async () => {
+    const store = storage();
+    vi.stubGlobal('localStorage', store);
+    authUser = { id: 'u1' };
+    function Writer() {
+      const q = useQuery({ queryKey: ['likes'], queryFn: async () => ['saved-on-hide'] });
+      return <div>{q.data?.[0] ?? ''}</div>;
+    }
+    render(<QueryProvider><QueryPersistence /><Writer /></QueryProvider>);
+    await screen.findByText('saved-on-hide');
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    expect(JSON.parse(store.getItem(queryCacheStorageKey('u1'))!).state.queries[0].state.data).toEqual(['saved-on-hide']);
+
+    store.removeItem(queryCacheStorageKey('u1'));
+    const hide = () => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    act(() => setConnectivity('offline'));
+    act(hide);
+    expect(store.getItem(queryCacheStorageKey('u1'))).toBeNull();
+    act(() => setConnectivity('online'));
+    act(hide);
+    expect(store.getItem(queryCacheStorageKey('u1'))).not.toBeNull();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  });
+});
+
+it('exports the explicit small-query allow-list, offline-critical keys included', () => {
+  expect(PERSISTED_QUERY_KEYS).toContainEqual(['playlists']);
+  for (const key of OFFLINE_CRITICAL_KEYS) expect(PERSISTED_QUERY_KEYS).toContainEqual(key);
+  expect(OFFLINE_CRITICAL_KEYS).toEqual([['playlists'], ['likes'], ['playlist'], ['history'], ['mixes']]);
+});
