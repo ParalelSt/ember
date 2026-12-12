@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { OFFLINE_PLAYING_TEXT, OFFLINE_STALLED_TEXT, OfflineBanner, offlineText } from './OfflineBanner';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { noneAdapter, type CacheAdapter } from '@/lib/autoCache/adapter';
+import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
 
 const server = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock('@/lib/playback/serverReach', () => ({ checkServerNow: server.check }));
@@ -20,6 +21,17 @@ beforeEach(() => {
 const tryAgain = () => screen.getByRole('button', { name: 'Try again' });
 
 describe('OfflineBanner', () => {
+  it("stays quiet while the app shell's own offline line shows (one notice), and speaks when only the player lost the server", () => {
+    useAutoCacheStore.setState({ online: false });
+    render(<OfflineBanner />);
+    act(() => setConnectivity('offline'));
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    act(() => setConnectivity('server-down'));
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    act(() => resetConnectivityForTests('online'));
+    expect(screen.getByTestId('offline-banner')).toBeInTheDocument();
+  });
+
   it('says nothing online', () => {
     expect(offlineText(true, false)).toBeNull();
     render(<OfflineBanner />);

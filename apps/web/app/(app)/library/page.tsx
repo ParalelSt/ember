@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { HeaderIconButton } from '@/components/page/HeaderIconButton';
 import { CollectionShelf } from '@/components/library/CollectionShelf';
+import { DownloadedShelf } from '@/components/library/DownloadedShelf';
 import { UploadTrackDialog } from '@/components/track/menus/UploadTrackDialog';
 import { CarlistButton } from '@/components/session/CarlistButton';
 import { DownloadIcon, LibraryIcon, PlusIcon, UploadIcon } from '@/components/icons';
@@ -10,7 +11,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { useCollections } from '@/hooks/useCollections';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { useOnline } from '@/lib/useOnline';
-import { hrefFor, iconFor, playlistCover, refFromPinId } from '@/lib/collections';
+import { playlistCover } from '@/lib/collections';
 import { EmptyState } from '@/components/page/EmptyState';
 import { PageTitle } from '@/components/page/PageTitle';
 import { PhoneLibrary } from '@/components/library/PhoneLibrary';
@@ -77,20 +78,10 @@ function NewLibraryPage() {
   if (!isOnline) {
     return (
       <div>
-        <PageTitle className="mb-2">Your library</PageTitle>
-        <p className="text-sm text-muted-foreground mb-6">Offline. Showing what is downloaded.</p>
-        <CollectionShelf
-          title="Downloaded"
-          items={pins.map((p) => {
-            const ref = refFromPinId(p.id);
-            return {
-              title: p.name,
-              subtitle: 'Downloaded',
-              href: hrefFor(ref),
-              cover: { src: null, icon: iconFor(ref) },
-              badge: 'downloaded' as const,
-            };
-          })}
+        {/* The shell's offline line says why only downloads are here. */}
+        <PageTitle className="mb-6">Your library</PageTitle>
+        <DownloadedShelf
+          items={pins}
           empty={
             <EmptyState icon={<DownloadIcon />} title="No downloaded playlists">
               Go online and tap “Download for offline” on a playlist to pin it.

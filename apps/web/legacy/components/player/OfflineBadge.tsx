@@ -1,6 +1,7 @@
 'use client';
 
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useConnectivity } from '@/stores/useConnectivity';
 import { cn } from '@/lib/utils';
 
 export const OFFLINE_PLAYING_TEXT = 'Offline, playing cached songs';
@@ -21,8 +22,11 @@ export function offlineBadgeText(online: boolean, stalled: boolean): string | nu
 export function OfflineBadge({ inline = false, className }: { inline?: boolean; className?: string }) {
   const online = useAutoCacheStore((s) => s.online);
   const stalled = useAutoCacheStore((s) => s.offlineStalled);
+  // The shell's offline line (legacy/components/nav/OfflineBanner) already
+  // says so: one notice, not two.
+  const appOnline = useConnectivity() === 'online';
   const text = offlineBadgeText(online, stalled);
-  if (!text) return null;
+  if (!text || !appOnline) return null;
 
   return (
     <span

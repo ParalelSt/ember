@@ -4,6 +4,7 @@ import AppShellLayout from './layout';
 import { LyricsPanel } from '@legacy/components/player/LyricsPanel';
 import { useUiStore } from '@/stores/useUiStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
 
 /* The shell's own pieces stand in as plain markers: this test is about
  * where the desktop top bar sits, not about what each piece draws. */
@@ -234,5 +235,21 @@ describe('app shell, offline store', () => {
     } finally {
       process.off('unhandledRejection', unhandled);
     }
+  });
+});
+
+describe('app shell, offline', () => {
+  afterEach(() => act(() => resetConnectivityForTests('online')));
+
+  it('says so in one line under the top bar, and only while offline', () => {
+    desktop.value = false;
+    renderShell();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    act(() => setConnectivity('offline'));
+    const banner = screen.getByTestId('offline-banner');
+    expect(banner).toHaveTextContent("You're offline. Downloaded music still plays.");
+    // Right under the top bar, above the content column.
+    expect(screen.getByTestId('phone-topbar').nextElementSibling).toBe(banner);
+    expect(banner.nextElementSibling!.contains(scroller())).toBe(true);
   });
 });

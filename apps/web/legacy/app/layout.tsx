@@ -7,6 +7,7 @@ import '../legacy.css';
 import { Sidebar } from '@legacy/components/nav/Sidebar';
 import { CarRail } from '@legacy/components/nav/CarRail';
 import { TopBar } from '@legacy/components/nav/TopBar';
+import { OfflineBanner } from '@legacy/components/nav/OfflineBanner';
 import { MobileNav } from '@legacy/components/nav/MobileNav';
 import { Drawer } from '@legacy/components/nav/Drawer';
 import { BackToTop } from '@legacy/components/nav/BackToTop';
@@ -85,6 +86,8 @@ export default function AppShellLayout({ children }: { children: ReactNode }) {
       <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} />
       <div className="flex-1 min-h-0 flex flex-col min-w-0">
         <TopBar onMenu={() => setDrawerOpen(true)} menuDot={hasNew} />
+        {/* Offline or Ember unreachable: one line saying so (nothing online). */}
+        <OfflineBanner />
         {/* The content column. --ember-scroller-h is published HERE rather
             than on the scroller itself so everything in the column can read
             it: the LyricsPanel sizes itself to it, and the search dropdown

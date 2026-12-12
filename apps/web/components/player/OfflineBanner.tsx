@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { isAndroidCacheAdapter } from '@/lib/autoCache/androidAdapter';
 import { checkServerNow } from '@/lib/playback/serverReach';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useConnectivity } from '@/stores/useConnectivity';
 import { cn } from '@/lib/utils';
 
 export const OFFLINE_PLAYING_TEXT = 'Offline, playing cached songs';
@@ -18,7 +19,8 @@ export function offlineText(online: boolean, stalled: boolean): string | null {
 }
 
 /** The player's offline state (the auto cache keeps songs playing when the
- *  connection drops; the owner's "Thin banner"): a slim line at the top of
+ *  connection drops; the owner's "Thin banner"), while the app shell's own
+ *  offline line is not showing: a slim line at the top of
  *  the player's footer. The footer sits at the bottom of the window, so the
  *  line grows it upward and the controls stay where they are. Renders nothing
  *  online.
@@ -32,8 +34,12 @@ export function OfflineBanner({ onResumeStalled }: { onResumeStalled?: () => voi
   const online = useAutoCacheStore((s) => s.online);
   const stalled = useAutoCacheStore((s) => s.offlineStalled);
   const [checking, setChecking] = useState(false);
+  // The app shell's own line (components/nav/OfflineBanner) already says
+  // the app is offline: one notice, not two. This strip only speaks when
+  // the player alone lost the server.
+  const appOnline = useConnectivity() === 'online';
   const text = offlineText(online, stalled);
-  if (!text) return null;
+  if (!text || !appOnline) return null;
 
   const tryAgain = async () => {
     setChecking(true);

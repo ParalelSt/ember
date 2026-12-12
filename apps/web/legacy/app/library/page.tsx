@@ -29,8 +29,8 @@ export default function LibraryPage() {
   if (!isOnline) {
     return (
       <div>
-        <PageTitle className="mb-2">Your library</PageTitle>
-        <p className="text-sm text-muted-foreground mb-6">Offline. Showing what is downloaded.</p>
+        {/* The shell's offline line says why only downloads are here. */}
+        <PageTitle className="mb-6">Your library</PageTitle>
         <CollectionShelf
           title="Downloaded"
           size="md"

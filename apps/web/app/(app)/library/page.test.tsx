@@ -211,6 +211,8 @@ describe('Library page, phone', () => {
     render(<LibraryPage />);
     expect(screen.getByRole('heading', { name: 'Downloaded' })).toBeInTheDocument();
     expect(document.querySelector('[data-phone-library]')).toBeNull();
+    // The shell's offline line is the one notice: no second line here.
+    expect(screen.queryByText(/Offline\. Showing what is downloaded/)).toBeNull();
   });
 
   it('desktop with no playlists: an icon, a title and New playlist opens the create dialog', () => {

@@ -2,10 +2,20 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { OFFLINE_PLAYING_TEXT, OFFLINE_STALLED_TEXT, OfflineBadge, offlineBadgeText } from './OfflineBadge';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { resetConnectivityForTests, setConnectivity } from '@/stores/useConnectivity';
 
 beforeEach(() => useAutoCacheStore.setState({ online: true, offlineStalled: false }));
 
 describe('OfflineBadge', () => {
+  it("stays quiet while the shell's offline line shows (one notice)", () => {
+    useAutoCacheStore.setState({ online: false });
+    render(<OfflineBadge inline />);
+    act(() => setConnectivity('offline'));
+    expect(screen.queryByTestId('offline-badge')).toBeNull();
+    act(() => resetConnectivityForTests('online'));
+    expect(screen.getByTestId('offline-badge')).toBeInTheDocument();
+  });
+
   it('says nothing online', () => {
     expect(offlineBadgeText(true, false)).toBeNull();
     render(<OfflineBadge />);
