@@ -57,7 +57,11 @@ describe('req(): GETs retry a network failure', () => {
     await vi.advanceTimersByTimeAsync(1000);
     await settled;
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Three tries of the call, then one ping: the connectivity store asks
+    // /api/version whether Ember is down (stores/useConnectivity).
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/playlists'))).toHaveLength(3);
+    expect(String(fetchMock.mock.calls[3][0])).toMatch(/\/api\/version$/);
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       'api',

@@ -1,52 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { SETTLE_MS, settleConnectivity, useConnectivity } from '@/stores/useConnectivity';
 
-const SETTLE_MS = 2000;
-
-/** What the last online/offline event said in this page; null until one
- *  fires, so a fresh load (and its hydration) starts optimistic. */
-let lastEvent: boolean | null = null;
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    lastEvent = true;
-  });
-  window.addEventListener('offline', () => {
-    lastEvent = false;
-  });
-}
-
-/** Tracks online state. Starts optimistic (`true`) so a page refresh doesn't
- *  flash "You're offline", `navigator.onLine` reads false during the first
- *  ~100-1500ms of page load even on a fine network, until the browser has
- *  confirmed connectivity. We only flip to `false` if:
- *    (a) the `offline` event fires (real disconnect at runtime), or
- *    (b) `navigator.onLine` is still false SETTLE_MS after mount.
- *  Either signal also clears once `online` event fires. */
+/** Tracks online state: true only while Ember is reachable (see
+ *  stores/useConnectivity: `offline` and `server-down` both read false).
+ *  Starts optimistic (`true`) so a page refresh doesn't flash "You're
+ *  offline": `navigator.onLine` reads false during the first ~100-1500ms of
+ *  page load even on a fine network, until the browser has confirmed
+ *  connectivity. It only turns false on evidence:
+ *    (a) the `offline` event fires (real disconnect at runtime),
+ *    (b) `navigator.onLine` is still false SETTLE_MS after mount,
+ *    (c) the Android app opened the page with no network (its hint), or an
+ *        api call and a ping both got no answer.
+ *  A page opened after any of these knows at once. */
 export function useOnline(): boolean {
-  // A page opened after an event (Library from the menu, once the
-  // connection dropped) starts from what it said, not from the optimistic
-  // guess, which showed the online page, its queries paused, for 2 s.
-  const [online, setOnline] = useState(() => lastEvent ?? true);
+  const status = useConnectivity();
 
   useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-
-    const settle = setTimeout(() => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setOnline(false);
-      }
-    }, SETTLE_MS);
-
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-      clearTimeout(settle);
-    };
+    const settle = setTimeout(settleConnectivity, SETTLE_MS);
+    return () => clearTimeout(settle);
   }, []);
 
-  return online;
+  return status === 'online';
 }

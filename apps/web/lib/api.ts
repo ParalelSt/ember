@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger/client';
 import { isPublicPage } from '@/lib/publicPaths';
 import { sessionExpired } from '@/lib/sessionExpired';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE, connectionOk } from '@/lib/connectionBlip';
+import { noteRequestFailed, noteServerAnswered } from '@/stores/useConnectivity';
 import { clipSearchQuery } from '@/lib/searchLimits';
 import type { ImportItem, ImportJob, InspectResult, JobKind } from '@/lib/import/types';
 import type { TransferPreview } from '@/app/api/import/upload/route';
@@ -230,10 +231,14 @@ async function req<T>(path: string, { method = 'GET', body, signal, expected, ba
     } else {
       logger.error('api', `${method} ${path} network error`, entry, failure as Error);
     }
+    // No answer after the retries: the connectivity store checks whether
+    // Ember is down or the device is offline (stores/useConnectivity).
+    if (!aborted) noteRequestFailed();
     throw failure;
   }
   // Any HTTP answer, even an error status, means the connection is back.
   connectionOk();
+  noteServerAnswered();
   if (!res.ok) throw httpFailure(res, data, method, path, expected);
   return data as T;
 }
