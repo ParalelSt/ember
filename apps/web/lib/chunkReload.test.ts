@@ -7,6 +7,11 @@ describe('isChunkLoadError', () => {
     expect(isChunkLoadError(new Error('Loading chunk 5897 failed. (error: /_next/static/chunks/a.js)'))).toBe(true);
     expect(isChunkLoadError(undefined, 'Loading CSS chunk app-layout failed.')).toBe(true);
   });
+  it('matches a dynamic import whose file did not load, in each browser\'s words', () => {
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://e.x/_next/static/chunks/a.js'))).toBe(true);
+    expect(isChunkLoadError(undefined, 'error loading dynamically imported module: https://e.x/a.js')).toBe(true);
+    expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
+  });
   it('ignores other errors', () => {
     expect(isChunkLoadError(new Error('boom'))).toBe(false);
     expect(isChunkLoadError(undefined, 'Loading failed')).toBe(false);
@@ -35,6 +40,26 @@ describe('reloadForChunkFailure', () => {
     reloadForChunkFailure(1_000_000);
     expect(reloadForChunkFailure(1_000_000 + RELOAD_WINDOW_MS + 1)).toBe(true);
     expect(reload).toHaveBeenCalledTimes(2);
+  });
+  it('asks the Android shell worker to drop this build\'s snapshot before the one reload, and not again', () => {
+    const postMessage = vi.fn();
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: { scriptURL: `${window.location.origin}/shell-sw.js?build=b2`, postMessage } },
+    });
+    vi.stubEnv('NEXT_PUBLIC_BUILD_ID', 'b2');
+    try {
+      reload.mockImplementation(() => expect(postMessage).toHaveBeenCalledWith({ type: 'purge', buildId: 'b2' }));
+      expect(reloadForChunkFailure(1_000_000)).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+      // Inside the guard window: no reload, so no purge either.
+      expect(reloadForChunkFailure(1_000_000 + 1)).toBe(false);
+      expect(postMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      reload.mockReset();
+      vi.unstubAllEnvs();
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: undefined });
+    }
   });
   it('does not reload when storage is unusable (cannot guard)', () => {
     vi.stubGlobal('sessionStorage', {

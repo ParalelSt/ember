@@ -10,6 +10,8 @@
  *  why it only happens after an actual chunk failure, when the page is
  *  already broken. */
 
+import { purgeShellBuild } from '@/lib/shellSw/purge';
+
 const GUARD_KEY = 'ember.chunkReload.at';
 /** One automatic reload per this window; a failure inside it is treated as
  *  real and falls through to the normal error UI. */
@@ -17,7 +19,10 @@ export const RELOAD_WINDOW_MS = 30_000;
 /** A link click counts as "where the user was going" for this long. */
 const INTENT_MS = 10_000;
 
-const CHUNK_MESSAGE = /Loading (CSS )?chunk [\w-]+ failed/;
+/** webpack's chunk failure, and the browsers' own words for a dynamic
+ *  import() whose file did not load (Chromium, Firefox, Safari). */
+const CHUNK_MESSAGE =
+  /Loading (CSS )?chunk [\w-]+ failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/;
 
 let intent: { href: string; at: number } | null = null;
 let installed = false;
@@ -70,6 +75,10 @@ export function reloadForChunkFailure(now: number = Date.now()): boolean {
   } catch {
     return false;
   }
+  // In the Android app the page may have come from the shell worker's
+  // snapshot of this build: that snapshot is not trusted any more, so the
+  // reload (and any later offline start) does not land on it again.
+  purgeShellBuild();
   const url = targetUrl(now);
   if (url === window.location.pathname + window.location.search + window.location.hash) {
     window.location.reload();
