@@ -291,6 +291,15 @@ describe('ClientLogger: stale chunk load failure', () => {
     vi.doUnmock('@/lib/autoReport');
   });
 
+  it('hands the failed file to the reload (the Android shell worker checks its snapshot for it)', async () => {
+    const { fresh } = await setup();
+    const chunkReload = await import('@/lib/chunkReload');
+    const spy = vi.spyOn(chunkReload, 'reloadForChunkFailure');
+    fresh.error('react', msg, undefined, new Error(msg));
+    expect(spy).toHaveBeenCalledWith(expect.any(Number), '/_next/static/chunks/app/(app)/settings/help/page-abc.js');
+    spy.mockRestore();
+  });
+
   it('reloads once, logs a warn, and does not auto-report', async () => {
     const { fresh, auto, reload } = await setup();
     fresh.error('react', msg, undefined, new Error(msg));

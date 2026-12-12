@@ -1,6 +1,6 @@
 import { logger } from '@/lib/logger/client';
 import { nativePlatform } from '@/lib/playback/nativePlatform';
-import { isShellWorker } from '@/lib/shellSw/purge';
+import { isShellWorker, workerBuild } from '@/lib/shellSw/purge';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 
 /** The page's half of the Android app's offline shell: registers the shell
@@ -172,11 +172,7 @@ export async function purgeShellSw(): Promise<void> {
   }
 }
 
-/** The build a shell worker was registered for (its ?build=), or null. */
-export function workerBuild(w: Pick<ServiceWorker, 'scriptURL'> | null | undefined): string | null {
-  if (!isShellWorker(w)) return null;
-  return new URL(w!.scriptURL).searchParams.get('build');
-}
+export { workerBuild };
 
 /** Resolves once `w` has left the waiting state (it activates, or turns out
  *  redundant), or after `timeoutMs`. True when it moved on in time. */

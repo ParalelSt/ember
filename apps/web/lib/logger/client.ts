@@ -6,7 +6,7 @@ import { detectShell } from '@/lib/playback/detectShell';
 import type { ClientSnapshot, LogEntry, LogKind, LogLevel, ReportContext } from './types';
 import { scrub } from './sanitize';
 import { maybeAutoReport } from '@/lib/autoReport';
-import { installNavigationIntent, isChunkLoadError, reloadForChunkFailure } from '@/lib/chunkReload';
+import { failedChunkUrl, installNavigationIntent, isChunkLoadError, reloadForChunkFailure } from '@/lib/chunkReload';
 import { routeShape } from '@/lib/perf/route';
 
 /** Hears every route change: the new path, the one before, and whether it
@@ -223,7 +223,7 @@ class ClientLogger {
     try {
       // A stale build asking for chunks the server no longer has: one guarded
       // full reload fixes it, so it is a warning, never an automatic report.
-      if (isChunkLoadError(err, message) && reloadForChunkFailure()) {
+      if (isChunkLoadError(err, message) && reloadForChunkFailure(Date.now(), failedChunkUrl(err, message))) {
         this.warn('chunk', `reloading after: ${message}`, data);
         this.flush();
         return;

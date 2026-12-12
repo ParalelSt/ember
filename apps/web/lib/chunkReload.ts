@@ -12,6 +12,8 @@
 
 import { purgeShellBuild } from '@/lib/shellSw/purge';
 
+export { failedChunkUrl } from '@/lib/shellSw/purge';
+
 const GUARD_KEY = 'ember.chunkReload.at';
 /** One automatic reload per this window; a failure inside it is treated as
  *  real and falls through to the normal error UI. */
@@ -66,7 +68,7 @@ function targetUrl(now: number): string {
 /** True when a reload was started (the caller should then not report the
  *  failure). False when the guard already fired recently, or storage is
  *  unusable (cannot prove it will not loop): show the error UI as before. */
-export function reloadForChunkFailure(now: number = Date.now()): boolean {
+export function reloadForChunkFailure(now: number = Date.now(), failedUrl: string | null = null): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const last = Number(window.sessionStorage.getItem(GUARD_KEY));
@@ -76,9 +78,10 @@ export function reloadForChunkFailure(now: number = Date.now()): boolean {
     return false;
   }
   // In the Android app the page may have come from the shell worker's
-  // snapshot of this build: that snapshot is not trusted any more, so the
-  // reload (and any later offline start) does not land on it again.
-  purgeShellBuild();
+  // snapshot of this build: the worker checks it for the file that failed
+  // and builds it again if it lacks it, so neither the reload nor a later
+  // offline start lands on a broken snapshot.
+  purgeShellBuild(failedUrl);
   const url = targetUrl(now);
   if (url === window.location.pathname + window.location.search + window.location.hash) {
     window.location.reload();

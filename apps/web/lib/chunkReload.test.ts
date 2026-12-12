@@ -41,19 +41,20 @@ describe('reloadForChunkFailure', () => {
     expect(reloadForChunkFailure(1_000_000 + RELOAD_WINDOW_MS + 1)).toBe(true);
     expect(reload).toHaveBeenCalledTimes(2);
   });
-  it('asks the Android shell worker to drop this build\'s snapshot before the one reload, and not again', () => {
+  it('asks the Android shell worker of this build to check the failed file before the one reload, and not again', () => {
     const postMessage = vi.fn();
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: { controller: { scriptURL: `${window.location.origin}/shell-sw.js?build=b2`, postMessage } },
     });
     vi.stubEnv('NEXT_PUBLIC_BUILD_ID', 'b2');
+    const url = '/_next/static/chunks/a-1.js';
     try {
-      reload.mockImplementation(() => expect(postMessage).toHaveBeenCalledWith({ type: 'purge', buildId: 'b2' }));
-      expect(reloadForChunkFailure(1_000_000)).toBe(true);
+      reload.mockImplementation(() => expect(postMessage).toHaveBeenCalledWith({ type: 'purge', buildId: 'b2', url }));
+      expect(reloadForChunkFailure(1_000_000, url)).toBe(true);
       expect(reload).toHaveBeenCalledTimes(1);
-      // Inside the guard window: no reload, so no purge either.
-      expect(reloadForChunkFailure(1_000_000 + 1)).toBe(false);
+      // Inside the guard window: no reload, so nothing is asked either.
+      expect(reloadForChunkFailure(1_000_000 + 1, url)).toBe(false);
       expect(postMessage).toHaveBeenCalledTimes(1);
     } finally {
       reload.mockReset();
