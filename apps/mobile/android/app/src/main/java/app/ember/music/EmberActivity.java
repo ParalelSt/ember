@@ -296,15 +296,17 @@ public class EmberActivity extends BridgeActivity {
      * all: no plugin, no convertFileSrc, nothing to play downloads with. The
      * native message channel ("androidBridge") is already allowed on that
      * origin, so registering the same runtime for it is the only missing half.
-     * Only the two plugins the page calls are exported: EmberOffline for the
+     * Only the plugins the page calls are exported: EmberOffline for the
      * downloads, MediaSession for real lock-screen controls (the WebView does
-     * not publish a system session for navigator.mediaSession on its own).
+     * not publish a system session for navigator.mediaSession on its own), and
+     * EmberPlayer so a song started here keeps playing in the native player
+     * when the page hands over to the server on reconnect.
      */
     private void injectBridgeIntoErrorPage() {
         String errorUrl = getBridge() == null ? null : getBridge().getErrorUrl();
         if (errorUrl == null || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
         List<PluginHandle> exported = new ArrayList<>();
-        for (String name : new String[] { "EmberOffline", "MediaSession" }) {
+        for (String name : new String[] { "EmberOffline", "MediaSession", "EmberPlayer" }) {
             PluginHandle p = getBridge().getPlugin(name);
             if (p != null) exported.add(p);
         }

@@ -493,6 +493,14 @@ const body = (page) => page.locator('body').innerText();
   check('no em dashes in the page', !source.includes('\u2014'));
   check('no placeholder mix copy', !source.includes('Layout preview'));
   check('the bundled page stays under 50 KiB', Buffer.byteLength(source) < 50 * 1024);
+  // The page only sees plugins EmberActivity exports to it; a missing one is
+  // silently undefined (EmberPlayer was, so songs played in-page and stopped
+  // on reconnect instead of handing over to the native player).
+  const activity = fs.readFileSync(new URL('../apps/mobile/android/app/src/main/java/app/ember/music/EmberActivity.java', import.meta.url), 'utf8');
+  const exported = (activity.match(/for \(String name : new String\[\] \{([^}]*)\}/) || [, ''])[1];
+  for (const name of new Set([...source.matchAll(/Plugins\??\.(\w+)/g)].map((m) => m[1]))) {
+    check(`the native app exports ${name} to the page`, exported.includes(`"${name}"`));
+  }
 }
 
 await browser.close();
