@@ -93,7 +93,8 @@ it('counts skipped files and offers confirmed partial removal', () => {
     onDownload={vi.fn()} onRemove={onRemove} onCancel={vi.fn()} />);
   fireEvent.click(screen.getByLabelText('Download for offline'));
   fireEvent.click(screen.getByText('Download all'));
-  expect(screen.getByText('About 283.2 MB. 1 already downloaded are skipped.')).toBeVisible();
+  expect(screen.getByText('Download 59 more songs?')).toBeVisible();
+  expect(screen.getByText('About 180.3 MB. 1 already downloaded.')).toBeVisible();
   fireEvent.click(screen.getByText('Cancel'));
   fireEvent.click(screen.getByLabelText('Download for offline'));
   fireEvent.click(screen.getByText('Remove downloaded songs'));

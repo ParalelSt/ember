@@ -30,12 +30,17 @@ export interface DownloadButtonProps {
   onRemove: () => void;
 }
 
+/** Downloads are ~128 kbps audio, about 16 KB per second of song. The
+ *  store's byte total can't be used for an average: it and the file map
+ *  are updated at different times, so their ratio swings wildly. */
+const BYTES_PER_SECOND = 16_000;
+const FALLBACK_SONG_BYTES = 4.8e6;
+const songBytes = (t: Track) => (t.durationSec > 0 ? t.durationSec * BYTES_PER_SECOND : FALLBACK_SONG_BYTES);
+
 function useEstimate(songs: Track[], files: Record<string, string>) {
-  const totalBytes = useOfflineStore(s => s.totalBytes);
-  const count = Object.keys(files).length;
-  const average = count && totalBytes ? totalBytes / count : 4.8e6;
-  const skipped = songs.filter(t => files[t.id]).length;
-  const bytes = (songs.length - skipped) * average;
+  const toFetch = songs.filter(t => !files[t.id]);
+  const skipped = songs.length - toFetch.length;
+  const bytes = toFetch.reduce((sum, t) => sum + songBytes(t), 0);
   const size = bytes < 1e9 ? (bytes / 1e6).toFixed(1) + ' MB' : (bytes / 1e9).toFixed(1) + ' GB';
   return { size, skipped };
 }
@@ -48,8 +53,8 @@ export function DownloadConfirmation({ songs, files, onClose, onConfirm }: {
 }) {
   const { size, skipped } = useEstimate(songs, files);
   return (
-    <ConfirmDialog open onOpenChange={onClose} title={`Download ${songs.length} songs?`}
-      description={`About ${size}.` + (skipped ? ` ${skipped} already downloaded are skipped.` : '')}
+    <ConfirmDialog open onOpenChange={onClose} title={skipped ? `Download ${songs.length - skipped} more ${songs.length - skipped === 1 ? 'song' : 'songs'}?` : `Download ${songs.length} songs?`}
+      description={`About ${size}.` + (skipped ? ` ${skipped} already downloaded.` : '')}
       confirmLabel="Download" onConfirm={onConfirm} />
   );
 }
