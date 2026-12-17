@@ -1,6 +1,10 @@
 'use client';
 
 import { usePlayer } from '@/components/player/PlayerProvider';
+import { TrackCard } from '@/components/track/TrackCard';
+import { TrackShelf } from '@/components/track/TrackShelf';
+import { MusicIcon } from '@/components/icons';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useRecentSongs } from '@/stores/useRecentSongs';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { DownloadedShelf } from '@/components/library/DownloadedShelf';
@@ -18,7 +22,8 @@ export function OfflineHome() {
   const collections = useOfflineCollections(true);
   const pins = useOfflineStore((s) => s.pins);
   const items = collections ?? pins;
-  const { playTrack } = usePlayer();
+  const { current, isPlaying, playTrack, toggle } = usePlayer();
+  const isDesktop = useIsDesktop();
   const cached = useAutoCacheStore(s => s.cachedIds);
   const stats = useAutoCacheStore(s => s.stats);
   const history = useRecentSongs(s => s.songs);
@@ -32,17 +37,29 @@ export function OfflineHome() {
     <div data-testid="offline-home">
       <p className="mb-stack text-sm text-muted-foreground">{OFFLINE_HOME_LINE}</p>
       {items.length > 0 && <DownloadedShelf items={items} />}
+      {/* The same song rows as the online Home: cover tiles, sideways. */}
       {Object.entries({ 'Recently played': recent, 'Cached songs': other }).map(([title, songs]) => songs.length > 0 && (
-        <section key={title} className="mt-stack">
-          <h2 className="mb-row text-xl font-bold">{title}</h2>
-          {songs.map(song => (
-            <button key={song.id} className="block w-full rounded-lg px-block py-row text-left hover:bg-card"
-              onClick={() => playTrack(song, songs)}>
-              <span className="block truncate font-semibold">{song.title}</span>
-              <span className="block truncate text-sm text-muted-foreground">{song.artist}</span>
-            </button>
-          ))}
-        </section>
+        <div key={title} className="mt-stack">
+          <TrackShelf
+            layout={isDesktop ? 'desktop-row' : 'row'}
+            title={title}
+            tracks={songs}
+            limit={Infinity}
+            rowKey={title === 'Recently played' ? 'offline-recent' : 'offline-cached'}
+            renderCard={(t, list) => (
+              <TrackCard
+                track={t}
+                variant={isDesktop ? 'tile-lg' : 'tile'}
+                kind="Song"
+                artworkFallback={<MusicIcon className="size-10" />}
+                active={current?.id === t.id}
+                playing={current?.id === t.id ? isPlaying : false}
+                onActivate={(track) => playTrack(track, list)}
+                onToggle={toggle}
+              />
+            )}
+          />
+        </div>
       ))}
     </div>
   );

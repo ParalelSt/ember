@@ -21,7 +21,7 @@ export function DownloadedShelf({ items, empty }: { items: readonly DownloadedIt
         const ref = refFromPinId(p.id);
         return {
           title: p.name,
-          subtitle: 'Downloaded',
+          subtitle: 'Available offline',
           href: hrefFor(ref),
           cover: { src: null, icon: iconFor(ref) },
           badge: 'downloaded' as const,

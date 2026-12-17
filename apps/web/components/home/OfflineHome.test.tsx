@@ -47,7 +47,7 @@ describe('OfflineHome', () => {
 });
 
 const playTrack = vi.hoisted(() => vi.fn());
-vi.mock('@/components/player/PlayerProvider', () => ({ usePlayer: () => ({ playTrack }) }));
+vi.mock('@/components/player/PlayerProvider', () => ({ usePlayer: () => ({ playTrack, toggle: vi.fn(), current: null, isPlaying: false }) }));
 
 it('plays the newest 50 local songs in order, including cached songs without a pin', async () => {
   const { makeTrack } = await import('@/test-utils/fakeBackend');
@@ -62,7 +62,7 @@ it('plays the newest 50 local songs in order, including cached songs without a p
   expect(screen.getByText('Recently played')).toBeInTheDocument();
   expect(screen.queryByText('Song 0')).toBeNull();
   expect(screen.queryByText('Song 51')).toBeNull();
-  screen.getByText('Song 2').click();
+  (screen.getByText('Song 2').closest('.cursor-pointer') as HTMLElement).click();
   expect(playTrack).toHaveBeenCalledWith(recent[2], recent.slice(1, 51));
 });
 
@@ -76,6 +76,6 @@ it('offers a prefetched song without counting it as played', async () => {
   });
   render(<OfflineHome />);
   expect(screen.queryByText('Recently played')).toBeNull();
-  screen.getByText(song.title).click();
+  (screen.getByText(song.title).closest('.cursor-pointer') as HTMLElement).click();
   expect(playTrack).toHaveBeenCalledWith(song, [song]);
 });

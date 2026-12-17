@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CheckIcon, PeopleIcon } from '@/components/icons';
+import { PeopleIcon, DownloadIcon } from '@/components/icons';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionCover, type CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { SharedByBadge } from '@/components/library/SharedByBadge';
@@ -58,7 +58,7 @@ export function CollectionCard({ title, subtitle, href, cover, badge, shared, sh
           )}
         </div>
         <Link href={href} className="mt-cluster block min-w-0 line-clamp-2 break-words text-[15px] font-bold leading-snug hover:underline">
-          {badge === 'downloaded' && <CheckIcon className="mr-1 inline size-3.5 align-[-2px] text-ember" />}
+          {badge === 'downloaded' && <DownloadIcon aria-label="Available offline" className="mr-1 inline size-3.5 align-[-2px] text-ember" />}
           {shared && !sharedBy && <PeopleIcon data-testid="shared-badge" aria-label="Shared" className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground" />}
           {title}
         </Link>
@@ -73,7 +73,7 @@ export function CollectionCard({ title, subtitle, href, cover, badge, shared, sh
         {/* The marks sit inline before the name, so they wrap and clamp
             with it instead of taking a column of their own. */}
         <div className="mt-cluster min-w-0 line-clamp-2 break-words text-sm font-bold leading-snug">
-          {badge === 'downloaded' && <CheckIcon className="mr-1 inline size-3.5 align-[-2px] text-ember" />}
+          {badge === 'downloaded' && <DownloadIcon aria-label="Available offline" className="mr-1 inline size-3.5 align-[-2px] text-ember" />}
           {shared && !sharedBy && <PeopleIcon data-testid="shared-badge" aria-label="Shared" className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground" />}
           {title}
         </div>
@@ -88,7 +88,7 @@ export function CollectionCard({ title, subtitle, href, cover, badge, shared, sh
     <Link href={href} data-collection-tile className="group block min-w-0">
       <CollectionCover {...cover} className={cn('w-full rounded-[8px] shadow-none', cover.className)} />
       <div className="mt-cluster flex min-w-0 items-center gap-inset">
-        {badge === 'downloaded' && <CheckIcon className="size-3.5 shrink-0 text-ember" />}
+        {badge === 'downloaded' && <DownloadIcon aria-label="Available offline" className="size-3.5 shrink-0 text-ember" />}
         {shared && !sharedBy && <PeopleIcon data-testid="shared-badge" aria-label="Shared" className="size-3.5 shrink-0 text-muted-foreground" />}
         <div className="truncate text-xs font-semibold md:text-sm">{title}</div>
       </div>

@@ -4,8 +4,8 @@ import { CloudArrowDownIcon } from '@/components/icons';
 import { useConnectivity } from '@/stores/useConnectivity';
 
 export const OFFLINE_BANNER_TEXT = {
-  offline: "You're offline. Downloaded music still plays.",
-  'server-down': "Can't reach Ember right now. Downloaded music still plays.",
+  offline: "You're offline. Saved songs still play.",
+  'server-down': "Can't reach Ember right now. Saved songs still play.",
 } as const;
 
 /** One thin line at the top of the content while Ember cannot be reached
