@@ -50,7 +50,12 @@ export function ProgressSummary({ testId, status, busy, children, title, action,
     <div
       data-testid={testId}
       data-status={status}
-      className="flex items-center gap-row rounded-lg border border-border bg-card px-block py-row max-md:flex-col max-md:items-stretch"
+      // Stacks on phones only when there is a button to give the full width
+      // (Review); a lone dismiss stays at the end of the row.
+      className={cn(
+        'flex items-center gap-row rounded-lg border border-border bg-card px-block py-row',
+        action && 'max-md:flex-col max-md:items-stretch',
+      )}
     >
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{title}</div>
