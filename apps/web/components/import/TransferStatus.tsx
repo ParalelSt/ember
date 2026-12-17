@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { AlertIcon, CheckIcon, ChevronRightIcon, CloseIcon } from '@/components/icons';
+import { StatusPill } from '@/components/primitives/StatusPill';
 import { ProgressRing } from '@/components/primitives/ProgressRing';
 import { useImportActions, useImportJobs } from '@/hooks/useImports';
 import { chipState, followedTransfer, isExactJob, shouldNotify, toCheck } from '@/lib/import/transferFollow';
@@ -73,73 +74,49 @@ export function TransferStatus() {
     router.push(reviewHref(j));
   };
 
-  const pillAt = cn(
-    'absolute left-1/2 z-40 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-inset whitespace-nowrap rounded-full border border-border bg-popover/95 shadow-2xl backdrop-blur',
-    overBar ? 'bottom-24' : 'bottom-row md:bottom-block',
-  );
   const open = notice ? toCheck(notice) : 0;
 
   return (
     <>
       {showPill && state && job && (
         state.kind === 'running' || state.kind === 'paused' ? (
-          <div data-testid="transfer-pill" className={cn(pillAt, 'p-inset pr-cluster')}>
-            <button
-              type="button"
-              data-testid="transfer-chip-status"
-              data-state={state.kind}
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
-              className="flex min-w-0 items-center gap-row rounded-full pr-cluster text-left"
-            >
-              {state.kind === 'running' ? (
-                <ProgressRing done={state.done} total={state.total} size={28} label="Transfer progress" />
-              ) : (
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-                  <AlertIcon className="h-4 w-4" />
-                </span>
-              )}
-              <span className="min-w-0">
-                <b className="block text-[13px]">{state.kind === 'running' ? `Transferring · ${state.percent}%` : 'Transfer paused'}</b>
-                <small data-testid="transfer-pill-detail" className="block truncate text-[11.5px] text-muted-foreground">
-                  {state.kind === 'paused'
-                    ? state.message
-                    : expanded
-                      ? transferTimeLeft(state.total - state.done, isExactJob(job))
-                      : `${state.done.toLocaleString('en-GB')} of ${state.total.toLocaleString('en-GB')}`}
-                </small>
+          <StatusPill
+            testId="transfer"
+            state={state.kind}
+            overBar={overBar}
+            expanded={expanded}
+            onToggle={() => setExpanded((v) => !v)}
+            leading={state.kind === 'running' ? (
+              <ProgressRing done={state.done} total={state.total} size={28} label="Transfer progress" />
+            ) : (
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+                <AlertIcon className="h-4 w-4" />
               </span>
-            </button>
-            {expanded && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="rounded-full"
-                disabled={actions.update.isPending}
-                onClick={() => {
-                  actions.update.mutate(state.kind === 'running' ? 'cancel' : 'retry');
-                  setExpanded(false);
-                }}
-              >
-                {state.kind === 'running' ? 'Stop' : 'Retry'}
-              </Button>
             )}
-          </div>
+            title={state.kind === 'running' ? `Transferring · ${state.percent}%` : 'Transfer paused'}
+            detail={state.kind === 'paused'
+              ? state.message
+              : expanded
+                ? transferTimeLeft(state.total - state.done, isExactJob(job))
+                : `${state.done.toLocaleString('en-GB')} of ${state.total.toLocaleString('en-GB')}`}
+            action={{
+              label: state.kind === 'running' ? 'Stop' : 'Retry',
+              disabled: actions.update.isPending,
+              onClick: () => {
+                actions.update.mutate(state.kind === 'running' ? 'cancel' : 'retry');
+                setExpanded(false);
+              },
+            }}
+          />
         ) : (
-          <button
-            type="button"
-            data-testid="transfer-chip-status"
-            data-state={state.kind}
+          <StatusPill
+            testId="transfer"
+            state={state.kind}
+            overBar={overBar}
+            title={state.kind === 'check' ? `${state.count} to check` : 'Transfer done'}
             onClick={() => openReview(job)}
-            className={cn(pillAt, 'py-inset pl-inset pr-row text-[13px] font-semibold')}
-          >
-            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-ember/15 text-ember">
-              <CheckIcon className="h-3.5 w-3.5" />
-            </span>
-            {state.kind === 'check' ? `${state.count} to check` : 'Transfer done'}
-            <ChevronRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
-          </button>
+            trailing={<ChevronRightIcon className="h-3.5 w-3.5 text-muted-foreground" />}
+          />
         )
       )}
       {notice && (

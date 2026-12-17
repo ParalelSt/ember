@@ -16,6 +16,7 @@ import { NowPlaying } from '@/components/player/NowPlaying';
 import { LYRICS_PANEL_W, LyricsPanel } from '@/components/player/LyricsPanel';
 import { SearchOverlayContainer } from '@/components/search/SearchOverlayContainer';
 import { SessionHostBridge } from '@/components/session/SessionHostBridge';
+import { DownloadStatus } from '@/components/library/DownloadStatus';
 import { TransferStatus } from '@/components/import/TransferStatus';
 import { AppUpdatePillHost } from '@/components/update/AppUpdatePill';
 import { UpdateReminder } from '@/components/update/UpdateReminder';
@@ -172,6 +173,7 @@ function NewAppShell({ children }: { children: ReactNode }) {
             {/* A transfer in the background: its floating pill and its
                 "Transfer done" card, over whatever page is open. */}
             <TransferStatus />
+            <DownloadStatus />
             {/* The update of an Android app from before 0.4.34 (downloading,
                 ready, tap to install); not even mounted anywhere else. */}
             <AppUpdatePillHost />

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sortTracks } from '@/lib/playlistCopy';
 import { toast } from 'sonner';
-import type { CollectionDownload } from '@/components/library/DownloadProgress';
+import type { CollectionDownload } from '@/components/library/DownloadButton';
 import { pinIdFor, type CollectionRef } from '@/lib/collections';
 import { cancelDownload, downloadPlaylist, pinList, playableFor, removeDownload, type DownloadResult } from '@/lib/offline';
 import { nativeOfflinePresent, useNativeOfflinePresent, useOfflineDownloadAllowed } from '@/lib/offlineNative';
@@ -99,9 +99,9 @@ export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[])
       for (const song of choice ?? playable) union.set(song.id, song);
       const result = await save([...union.values()], choice ? 'some' : 'all');
       const note = failedNote(result);
-      // Native pin() resolves as soon as the pin is recorded, before a
-      // single byte lands, so promising "Downloaded" there is a lie.
-      toast.success(`${nativeOfflinePresent() ? `Downloading "${name}"` : `Downloaded "${name}"`}${note}`);
+      // On the phone the bottom download pill already shows the progress
+      // and the result; a toast would say the same thing twice.
+      if (!nativeOfflinePresent()) toast.success(`Downloaded "${name}"${note}`);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') {
         toast.error(`Couldn't download "${name}", please try again.`);
@@ -134,7 +134,10 @@ export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[])
     onDownload,
     // Classic pages still require this callback in their button contract.
     onUpdate: () => onDownload(),
-    onCancel: () => cancelDownload(id),
+    onCancel: () => {
+      useOfflineStore.getState().markStopping(id);
+      cancelDownload(id);
+    },
     onRemove,
   };
 }

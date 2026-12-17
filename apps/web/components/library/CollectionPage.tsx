@@ -12,10 +12,9 @@ import type { SortState } from '@/lib/playlistCopy';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionHeader } from '@/components/page/CollectionHeader';
 import { ACTION_CIRCLE, ACTION_CIRCLE_ON, ActionBar } from '@/components/page/ActionBar';
-import { DownloadProgress, type CollectionDownload } from './DownloadProgress';
 import { useTrackSelection } from '@/hooks/useTrackSelection';
 import { Button } from '@/components/ui/button';
-import { DownloadButton, DownloadConfirmation } from '@/components/library/DownloadButton';
+import { DownloadButton, DownloadConfirmation, type CollectionDownload } from '@/components/library/DownloadButton';
 import type { CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { cn } from '@/lib/utils';
 import { filterTracks } from '@/lib/listSearch';
@@ -336,7 +335,6 @@ export function CollectionPage({
           </div>
         )}
         {banner}
-        {download && <DownloadProgress {...download} />}
         {list ?? (tracks.length === 0 ? (
           <EmptyState {...empty}>{emptyMessage}</EmptyState>
         ) : (
@@ -471,10 +469,10 @@ export function CollectionPage({
       </div>
       {choosing ? (
         <div data-copy-bar className="sticky bottom-block z-20 mt-stack flex justify-center">
-          <div className="flex w-full max-w-2xl justify-end gap-row rounded-xl border border-border bg-popover px-block py-row shadow-soft">
-            <Button variant="ghost" onClick={picking.exit}>Cancel</Button>
-            <Button variant="ember" disabled={!picking.count} onClick={() => setConfirming(true)}>
-              Download {picking.count} songs
+          <div className="flex w-full max-w-2xl gap-row rounded-xl border border-border bg-popover px-block py-row shadow-soft">
+            <Button variant="ghost" className="flex-1" onClick={picking.exit}>Cancel</Button>
+            <Button variant="ember" className="flex-1" disabled={!picking.count} onClick={() => setConfirming(true)}>
+              Download {picking.count} {picking.count === 1 ? 'song' : 'songs'}
             </Button>
           </div>
           {confirming && (

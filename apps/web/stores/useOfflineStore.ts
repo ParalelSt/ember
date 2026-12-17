@@ -8,6 +8,7 @@ export interface InFlight {
   current: number;
   total: number;
   trackTitle: string;
+  stopping?: boolean;
 }
 
 interface OfflineState {
@@ -35,6 +36,7 @@ interface OfflineState {
   webFiles: Record<string, string>;
 
   setHydration: (input: { downloaded: string[]; totalBytes: number }) => void;
+  markStopping: (id: string) => void;
   beginDownload: (playlistId: string, total: number) => void;
   updateProgress: (playlistId: string, current: number, trackTitle: string) => void;
   finishDownload: (playlistId: string, bytesAdded: number) => void;
@@ -92,6 +94,11 @@ export const useOfflineStore = create<OfflineState>()(
               .map((p) => [p.id, { current: p.done, total: p.total, trackTitle: s.progress?.id === p.id ? s.progress.title : '' }]),
           ),
         }),
+
+      markStopping: (id) =>
+        set((s) => s.inFlight[id] ? {
+          inFlight: { ...s.inFlight, [id]: { ...s.inFlight[id], stopping: true } },
+        } : s),
 
       beginDownload: (playlistId, total) =>
         set((s) => ({

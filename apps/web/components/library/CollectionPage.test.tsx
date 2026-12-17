@@ -562,11 +562,11 @@ it('locks saved songs and confirms only newly picked songs', () => {
   expect(screen.getByLabelText('Select Slow Static')).toBeDisabled();
   expect(screen.getByText('Download 0 songs')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('Select Harbor Lights'));
-  fireEvent.click(screen.getByText('Download 1 songs'));
-  expect(screen.getByText('Download 1 songs?')).toBeVisible();
+  fireEvent.click(screen.getByText('Download 1 song'));
+  expect(screen.getByText('Download 1 song?')).toBeVisible();
   fireEvent.click(within(screen.getByRole('dialog')).getByText('Cancel'));
   expect(onDownload).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Download 1 songs'));
+  fireEvent.click(screen.getByText('Download 1 song'));
   fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(onDownload).toHaveBeenCalledWith([b]);
 });

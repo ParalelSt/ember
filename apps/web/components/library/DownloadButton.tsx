@@ -12,6 +12,10 @@ import { ProgressRing } from '@/components/primitives/ProgressRing';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 
+import type { DownloadResult } from '@/lib/offline';
+
+export type CollectionDownload = DownloadButtonProps & { summary?: DownloadResult };
+
 export interface DownloadButtonProps {
   state: 'idle' | 'downloading' | 'downloaded';
   progress?: { current: number; total: number };
@@ -53,7 +57,7 @@ export function DownloadConfirmation({ songs, files, onClose, onConfirm }: {
 }) {
   const { size, skipped } = useEstimate(songs, files);
   return (
-    <ConfirmDialog open onOpenChange={onClose} title={skipped ? `Download ${songs.length - skipped} more ${songs.length - skipped === 1 ? 'song' : 'songs'}?` : `Download ${songs.length} songs?`}
+    <ConfirmDialog open onOpenChange={onClose} title={skipped ? `Download ${songs.length - skipped} more ${songs.length - skipped === 1 ? 'song' : 'songs'}?` : `Download ${songs.length} ${songs.length === 1 ? 'song' : 'songs'}?`}
       description={`About ${size}.` + (skipped ? ` ${skipped} already downloaded.` : '')}
       confirmLabel="Download" onConfirm={onConfirm} />
   );
