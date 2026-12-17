@@ -25,7 +25,7 @@
         display: flex; align-items: center; justify-content: space-between;
         padding: calc(var(--safe-top) + 20px) 20px 8px;
       }
-      .brand { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+      .brand { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
       .msg { font-size: 15px; opacity: 0.6; }
       button {
         font: inherit; color: var(--foreground, #ededed); background: var(--surface, #1f1f1f);
@@ -33,7 +33,7 @@
       }
       button:active { background: var(--surface-2, #2a2a2a); }
       .center { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-      .pin { padding: 16px 20px 4px; }
+      .pin { padding: 18px 20px 4px; }
       .pin h2 { font-size: 17px; font-weight: 600; margin: 0; }
       .pin .count { font-size: 13px; opacity: 0.5; margin-top: 2px; }
       .collection { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border, #171717); cursor: pointer; } .collection .art { width: 52px; height: 52px; border-radius: 6px; background: var(--surface, #1f1f1f); object-fit: cover; flex-shrink: 0; }
@@ -48,26 +48,146 @@
       .title { font-size: 15px; }
       .artist { font-size: 13px; opacity: 0.55; margin-top: 2px; }
       .bar {
-        position: fixed; left: 0; right: 0; bottom: 0;
-        display: none; align-items: center; gap: 12px;
-        padding: 12px 16px calc(var(--safe-bottom) + 12px);
-        background: var(--sidebar, #141414); border-top: 1px solid var(--border, #262626);
+        position:fixed; left:0; right:0; bottom:calc(68px + var(--safe-bottom));
+        display:none; align-items:center; gap:10px; min-height:72px;
+        padding:10px 16px 18px; background:var(--sidebar,#090909); border-top:1px solid var(--border,#222);
       }
       .bar.on { display: flex; }
+      .bar .now-art { width:56px; height:56px; flex:none; border-radius:6px; object-fit:cover; background:var(--surface-2,#2a2a2a); }
       .bar .now { flex: 1; min-width: 0; }
       .bar .now div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bar button { border:0; background:none; padding:8px; }
+      .bar #toggle { width:48px; height:48px; border-radius:50%; background:#f7f7f7; color:#111; font-size:20px; }
+      .progress { position:absolute; left:16px; right:16px; bottom:7px; height:4px; appearance:none; border-radius:9px; background:var(--surface-2,#292929); }
+      .progress::-webkit-slider-thumb { appearance:none; width:10px; height:10px; border-radius:50%; background:var(--ember,#ff5555); }
+      .shell-header { position: sticky; top: 0; z-index: 2; display:flex; align-items:center; justify-content:space-between; height:56px; padding:0 12px; background:var(--sidebar,#111); border-bottom:1px solid var(--border,#222); }
+      .identity { display:flex; align-items:center; justify-content:center; gap:8px; position:absolute; left:50%; transform:translateX(-50%); }
+      .flame { color:var(--ember,#ff5555); font-size:18px; }
+      .shell-header .brand { font-size:16px; }
+      .header-side { width:36px; }
+      .offline-banner { display:flex; justify-content:center; padding:8px 16px; background:var(--surface,#1f1f1f); border-bottom:1px solid var(--border,#222); color:var(--muted-foreground,#999); font-size:12px; }
+      .page-title { padding: 20px 16px 8px; font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
+      .section-title { padding: 0 16px 12px; font-size: 22px; font-weight: 700; line-height:28px; letter-spacing:-.02em; }
+      .intro { padding: 0 20px 14px; color: var(--muted-foreground, #aaa); font-size: 14px; line-height: 1.5; }
+      .placeholder-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 8px 20px; }
+      .placeholder-card { min-height: 110px; padding: 14px; border-radius: 12px; background: var(--surface, #1f1f1f); }
+      .skeleton { height: 12px; border-radius: 8px; background: var(--surface-2, #2a2a2a); margin: 8px 0; }
+      .skeleton.art { height: 64px; width: 64px; border-radius: 8px; }
+      .skeleton.short { width: 55%; }
+      .search-placeholder { margin: 4px 20px 12px; padding: 12px 15px; border-radius: 12px; background: var(--surface, #1f1f1f); color: var(--muted-foreground, #aaa); }
+      .tabs { display: flex; gap: 10px; padding: 12px 20px; }
+      .tabs span { border-radius: 999px; padding: 8px 14px; background: var(--surface, #1f1f1f); }
+      .tabs span:first-child { color: #111; background: var(--ember, #ff5555); }
+      .nav { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 8px calc(8px + var(--safe-bottom)); background: var(--sidebar, #111); border-top: 1px solid var(--border, #222); }
+      .nav button { border: 0; background: transparent; padding: 7px 4px; color: var(--muted-foreground, #888); border-radius: 8px; font-size: 12px; }
+      .nav button.active { color: var(--foreground, #eee); }
+      .nav .icon { display: block; font-size: 19px; margin-bottom: 2px; }
+      .shelf { padding: 4px 20px 18px; }
+      .home-chips { position:sticky; top:56px; z-index:1; display:flex; gap:8px; overflow:auto; padding:10px 16px 12px; background:var(--background,#0a0a0a); scrollbar-width:none; }
+      .home-chip { flex:none; padding:7px 14px; border:0; border-radius:999px; background:var(--surface,#1f1f1f); font-size:13px; font-weight:600; }
+      .home-chip.active { color:#fff; background:var(--ember,#ff5555); }
+      .quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 16px; margin-bottom:24px; }
+      .quick-card { display:flex; align-items:center; min-width:0; height:56px; overflow:hidden; border-radius:6px; background:var(--surface,#1f1f1f); font-size:13px; font-weight:700; cursor:pointer; }
+      .quick-card img,.quick-art { width:56px; height:56px; flex:none; object-fit:cover; background:var(--surface-2,#2a2a2a); }
+      .quick-art { display:grid; place-items:center; color:#fff; font-size:22px; background:linear-gradient(135deg,#7250d4,#a9a4f5); }
+      .quick-card[data-kind="recent"] .quick-art { background:linear-gradient(135deg,#347785,#83c5c6); }
+      .quick-card[data-kind="uploads"] .quick-art { background:linear-gradient(135deg,#a56a27,#e5c27e); }
+      .quick-card[data-kind="recent"] .quick-art { background:linear-gradient(135deg,#347785,#83c5c6); }
+      .quick-card[data-kind="uploads"] .quick-art { background:linear-gradient(135deg,#a56a27,#e5c27e); }
+      .quick-card span { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; padding:0 10px; line-height:1.15; }
+      .track-shelf { display:flex; gap:12px; overflow-x:auto; padding:0 16px 4px; margin-bottom:24px; scrollbar-width:none; scroll-snap-type:x mandatory; }
+      .track-card { width:140px; flex:0 0 140px; cursor:pointer; scroll-snap-align:start; }
+      .track-card .cover { display:block; width:140px; height:140px; border-radius:8px; object-fit:cover; background:var(--surface,#1f1f1f); }
+      .track-card .cover.blank { display:grid; place-items:center; font-size:32px; color:var(--muted-foreground,#777); }
+      .track-card .track-name { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; margin-top:8px; font-size:14px; font-weight:700; line-height:1.25; }
+      .track-card .track-artist { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; font-size:12px; color:var(--muted-foreground,#999); }
+      .track-card .cover-wrap { position:relative; }
+      .track-card .play-cover { position:absolute; right:8px; bottom:8px; width:38px; height:38px; padding:0; border:0; border-radius:50%; color:#111; background:var(--ember,#ff5555); font-size:16px; opacity:0; transition:opacity .15s ease; }
+      .track-card:active .play-cover,.track-card:focus-within .play-cover { opacity:1; }
+      .home-note { padding:0 16px 4px; color:var(--muted-foreground,#999); font-size:13px; }
+      .hero-card { margin:0 16px 24px; overflow:hidden; border-radius:14px; background:var(--surface,#1f1f1f); }
+      .hero-art { position:relative; display:flex; height:178px; align-items:flex-end; padding:12px; background:linear-gradient(0deg,rgba(0,0,0,.8),transparent 72%),var(--surface-2,#2a2a2a); background-size:cover; background-position:center; }
+      .hero-copy { min-width:0; padding-right:46px; }
+      .hero-title { font-size:19px; font-weight:700; line-height:1.2; }
+      .hero-byline { margin-top:2px; color:#ddd; font-size:12.5px; }
+      .hero-play { position:absolute; right:12px; bottom:12px; border:0; border-radius:50%; width:42px; height:42px; padding:0; color:#111; background:var(--ember,#ff5555); }
+      .hero-rows { padding:4px 12px 8px; }
+      .hero-row { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:7px 0; border-top:1px solid var(--border,#333); background:none; border-left:0; border-right:0; border-bottom:0; border-radius:0; text-align:left; }
+      .hero-row .art { width:34px; height:34px; }
+      .home-section { margin-bottom:24px; }
+      .empty-note { margin: 8px 20px; padding: 16px; border-radius: 12px; background: var(--surface, #1f1f1f); color: var(--muted-foreground, #aaa); line-height: 1.45; }
+      @media (max-height: 700px) { .page-title { padding-top: 16px; } .section-title { padding-top: 14px; } }
+
+      /* Main app tokens: globals.css, TopBar, HomeChips, QuickGrid,
+         PhoneFitRow/TrackCard, PhonePlayerBar and MobileNav. */
+      * { box-sizing:border-box; }
+      .shell-header { height:calc(56px + var(--safe-top)); padding:var(--safe-top) 12px 0; }
+      .header-side { display:grid;place-items:center;width:36px;height:32px; }
+      .header-side svg { width:20px;height:20px; }
+      .flame svg { display:block;width:16px;height:16px; }
+      .home-chips { top:calc(56px + var(--safe-top)); padding:24px 24px 12px;margin-bottom:8px; }
+      .home-chip { line-height:20px;background:var(--secondary,#242424); }
+      .quick-grid { padding:0 24px;margin-bottom:40px; }
+      .quick-card { background:var(--secondary,#242424); }
+      .quick-art svg { width:19px;height:19px; }
+      .quick-card[data-kind="liked"] .quick-art svg { width:34px;height:34px; }
+      .quick-card[data-kind="genre"] .quick-art { background:var(--card,#242424);color:#999; }
+      .section-title { padding:0 24px 12px;line-height:28px;font-size:22px; }
+      .track-shelf { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 24px;margin:0;overflow:visible; }
+      .track-card { width:auto;min-width:0; }
+      .track-card .cover { width:100%;height:auto;aspect-ratio:1;border-radius:8px; }
+      .cover.blank .glyph svg { width:40px;height:40px; }
+      .track-name { line-height:1.375; }
+      .home-section { margin-bottom:40px; }
+      .nav { padding:0 0 var(--safe-bottom);height:calc(53px + var(--safe-bottom)); }
+      .nav button { padding:8px 0;font-size:11px;font-weight:500;line-height:16px; }
+      .nav .icon { display:block;margin:0 auto 4px;width:20px;height:20px; }
+      .icon svg { display:block;width:20px;height:20px; }
+      .bar { bottom:calc(53px + var(--safe-bottom));padding:12px 16px 22px;gap:12px;min-height:98px; }
+      .bar .title { font-size:16px;font-weight:600; }
+      .bar .artist { font-size:14px; }
+      .bar button { display:grid;place-items:center;flex:none;width:40px;height:48px;padding:0; }
+      .bar button svg { width:24px;height:24px; }
+      .bar #toggle { width:40px;height:40px;flex:none; }
+      .bar #toggle svg { width:20px;height:20px; }
+      .progress { right:28px;width:calc(100% - 44px);margin:0; }
+      body { padding-bottom:calc(160px + var(--safe-bottom)); }
+
+      .offline-summary { padding:0 24px 12px;color:var(--muted-foreground,#999);font-size:12px; }
+      .quick-grid { margin-bottom:24px; }
+      .liked-summary { margin:0 24px 32px;padding:20px;border-radius:12px;background:linear-gradient(125deg,#33265c,#19171e); }
+      .liked-heading { font-size:20px;font-weight:700; }
+      .liked-count { margin-top:5px;font-size:13px;color:#b9b4c5; }
+      .liked-actions { display:flex;gap:8px;margin-top:16px; }
+      .liked-actions button { padding:8px 18px;font-size:13px;border:0;background:#eee;color:#111; }
+      .liked-actions button:disabled { opacity:.45; }
+      .mix-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 24px; }
+      .mix-card { display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;aspect-ratio:1.15;padding:16px;border:0;border-radius:8px;text-align:left;overflow:hidden; }
+      .mix-card svg { width:32px;height:32px;margin-bottom:auto;opacity:.65; }
+      .mix-card strong { font-size:18px;line-height:1.15;margin-top:16px; }
+      .mix-card small { font-size:11px;margin-top:7px;opacity:.7; }
+      .mix-color-0 { background:#433348; } .mix-color-1 { background:#314b49; }
+      .offline-playlist { display:flex;align-items:center;gap:12px;margin:0 24px 8px;padding:12px;width:calc(100% - 48px);border:0;border-radius:8px;text-align:left; }
+      .offline-playlist svg { width:40px;height:40px; }
+      .offline-playlist strong { display:block;font-size:14px; }
+      .offline-playlist small { display:block;margin-top:4px;font-size:12px;opacity:.6; }
     </style>
   </head>
   <body>
     <div id="app"></div>
     <div class="bar" id="bar">
+      <img class="now-art" id="nowArt" alt="" />
       <div class="now"><div class="title" id="nowTitle"></div><div class="artist" id="nowArtist"></div></div>
-      <button id="prev" aria-label="Previous">&#9664;&#9664;</button>
+      <button id="shuffle" aria-label="Shuffle">⤨</button>
       <button id="toggle" aria-label="Play or pause">&#9658;</button>
-      <button id="next" aria-label="Next">&#9654;&#9654;</button>
+      <button id="next" aria-label="Next">&#9654;</button>
+      <input id="progress" class="progress" type="range" min="0" max="1000" value="0" aria-label="Playback position" />
     </div>
     <audio id="audio"></audio>
     <script>
+      // SVG geometry copied from the main app shared icon files.
+      var icons = {"HomeIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z\"/></svg>", "SearchIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z\"/></svg>", "LibraryIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm10,47.38-3.35-15.9,46.82-10.06,3.34,15.9Zm70,100.41-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm48,160H56V192h48v16Z\"/></svg>", "MenuIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M228,128a12,12,0,0,1-12,12H40a12,12,0,0,1,0-24H216A12,12,0,0,1,228,128ZM40,76H216a12,12,0,0,0,0-24H40a12,12,0,0,0,0,24ZM216,180H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Z\"/></svg>", "MusicIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M212.92,17.71a7.89,7.89,0,0,0-6.86-1.46l-128,32A8,8,0,0,0,72,56V166.1A36,36,0,1,0,88,196V102.25l112-28V134.1A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.71Z\"/></svg>", "ShuffleIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M237.66,178.34a8,8,0,0,1,0,11.32l-24,24A8,8,0,0,1,200,208V192a72.15,72.15,0,0,1-57.65-30.14l-41.72-58.4A56.1,56.1,0,0,0,55.06,80H32a8,8,0,0,1,0-16H55.06a72.12,72.12,0,0,1,58.59,30.15l41.72,58.4A56.08,56.08,0,0,0,200,176V160a8,8,0,0,1,13.66-5.66ZM143,107a8,8,0,0,0,11.16-1.86l1.2-1.67A56.08,56.08,0,0,1,200,80V96a8,8,0,0,0,13.66,5.66l24-24a8,8,0,0,0,0-11.32l-24-24A8,8,0,0,0,200,48V64a72.15,72.15,0,0,0-57.65,30.14l-1.2,1.67A8,8,0,0,0,143,107Zm-30,42a8,8,0,0,0-11.16,1.86l-1.2,1.67A56.1,56.1,0,0,1,55.06,176H32a8,8,0,0,0,0,16H55.06a72.12,72.12,0,0,0,58.59-30.15l1.2-1.67A8,8,0,0,0,113,149Z\"/></svg>", "PlayIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path transform=\"translate(-24,0)\" d=\"M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z\"/></svg>", "PauseIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z\"/></svg>", "NextIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M208,40V216a8,8,0,0,1-16,0V146.77L72.43,221.55A15.95,15.95,0,0,1,48,208.12V47.88A15.95,15.95,0,0,1,72.43,34.45L192,109.23V40a8,8,0,0,1,16,0Z\"/></svg>", "ClockIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm56,112H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z\"/></svg>", "UploadIcon": "<svg viewBox=\"0 0 256 256\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0ZM88,80h32v64a8,8,0,0,0,16,0V80h32a8,8,0,0,0,5.66-13.66l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,88,80Z\"/></svg>", "FlameIcon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4\"/></svg>"};
+      function glyph(name, cls) { var n = el("span", cls || "glyph"); n.innerHTML = icons[name]; return n; }
       var C = window.Capacitor;
       var plugin = C && C.Plugins && C.Plugins.EmberOffline;
       // The native session gives real lock-screen controls; the WebView does
@@ -184,8 +304,17 @@
       }
 
       function header(again) {
-        var h = el('header');
-        h.appendChild(el('div', 'brand', 'Offline'));
+        var h = el('header', 'shell-header');
+        h.appendChild(glyph('MenuIcon', 'header-side'));
+        var identity = el('div', 'identity');
+        identity.appendChild(glyph('FlameIcon', 'flame'));
+        identity.appendChild(el('div', 'brand', 'Ember'));
+        h.appendChild(identity);
+        h.appendChild(el('div', 'header-side'));
+        return h;
+      }
+
+      function retryButton(again) {
         var retry = el('button', null, 'Try again');
         retry.onclick = again || function () {
           if (!plugin) return location.reload();
@@ -193,8 +322,244 @@
             location.href = (r && r.url) || location.href;
           }, function () { location.reload(); });
         };
-        h.appendChild(retry);
-        return h;
+        return retry;
+      }
+
+      var activeTab = 'home';
+      function navigation(active) {
+        var n = el('nav', 'nav');
+        [['home', '⌂', 'Home'], ['search', '⌕', 'Search'], ['library', '▤', 'Library']].forEach(function (item) {
+          var b = el('button', active === item[0] ? 'active' : '');
+          b.appendChild(glyph({home:'HomeIcon',search:'SearchIcon',library:'LibraryIcon'}[item[0]], 'icon')); b.appendChild(document.createTextNode(item[2]));
+          b.onclick = function () {
+            if (item[0] === 'home') renderHome();
+            else if (item[0] === 'search') renderSearch();
+            else renderLibrary();
+          };
+          n.appendChild(b);
+        });
+        return n;
+      }
+
+      function shellPage(active, title, intro) {
+        app.innerHTML = '';
+        app.appendChild(header());
+        app.appendChild(el('div', 'page-title', title));
+        if (intro) app.appendChild(el('div', 'intro', intro));
+        app.appendChild(navigation(active));
+      }
+
+      function placeholderCard() {
+        var card = el('div', 'placeholder-card');
+        card.appendChild(el('div', 'skeleton art'));
+        card.appendChild(el('div', 'skeleton'));
+        card.appendChild(el('div', 'skeleton short'));
+        return card;
+      }
+
+      function renderHome() {
+        activeTab = 'home'; homeFilter = 'All';
+        app.innerHTML = '';
+        app.appendChild(header());
+        var chips = el('div', 'home-chips');
+        ['All', 'Liked songs', 'Mixes', 'Playlists'].forEach(function (name, i) {
+          var chip = el('button', 'home-chip' + (i === 0 ? ' active' : ''), name);
+          chip.onclick = function () {
+            var allChips = chips.querySelectorAll('.home-chip');
+            for (var c = 0; c < allChips.length; c++) allChips[c].classList.toggle('active', allChips[c] === chip);
+            homeFilter = name; renderHomeContent();
+          };
+          chips.appendChild(chip);
+        });
+        app.appendChild(chips);
+        renderHomeContent();
+        app.appendChild(navigation('home'));
+      }
+
+      var homeFilter = 'All';
+      function renderHomeContent() {
+        var old = app.querySelector('.home-content');
+        if (old) old.remove();
+        var content = el('div', 'home-content');
+        var all = [];
+        sections.forEach(function (s) { s.downloaded.forEach(function (t) {
+          if (!all.some(function (x) { return x.id === t.id; })) all.push(t);
+        }); });
+        if (!all.length) {
+          app.querySelector('.home-chips').remove();
+          var empty = el('section', 'empty-note');
+          empty.appendChild(el('h2', null, 'No songs downloaded yet'));
+          empty.appendChild(el('p', null, 'Connect to the internet, then download songs or playlists in Ember to play them here offline.'));
+          empty.appendChild(retryButton(retryScreen));
+          content.appendChild(empty);
+          app.appendChild(content);
+          return;
+        }
+        var liked = sections.find(function (s) { return /^liked songs$/i.test(s.name); });
+        var recent = sections.find(function (s) { return s.id === 'recent' || /^recently played$/i.test(s.name); });
+        var uploads = sections.find(function (s) { return s.id === 'uploads' || /^uploads$/i.test(s.name); });
+        var byGenre = new Map();
+        all.forEach(function (t) {
+          var seen = new Set();
+          [].concat(t.genres, t.genreTags, t.genre).forEach(function (g) {
+            var name = typeof g === 'string' ? g : (g && (g.name || g.title || g.familyName || g.family));
+            if (typeof name !== 'string') return;
+            name.split(',').forEach(function (part) {
+              var label = part.trim(), key = label.toLowerCase();
+              if (!key || seen.has(key)) return;
+              seen.add(key);
+              if (!byGenre.has(key)) byGenre.set(key, { name: label, tracks: [] });
+              byGenre.get(key).tracks.push(t);
+            });
+          });
+        });
+        var genres = Array.from(byGenre.values()).filter(function (g) { return g.tracks.length >= 2; })
+          .sort(function (a, b) { return b.tracks.length - a.tracks.length; }).slice(0, 6);
+        var picks = el('div', 'quick-grid');
+        function addQuick(name, kind, cover, icon, tracks, pin) {
+          var card = el('div', 'quick-card');
+          card.dataset.kind = kind;
+          if (cover) { var img = document.createElement('img'); img.src = cover; img.alt = ''; card.appendChild(img); }
+          else {
+            var art = el('div', 'quick-art');
+            if (kind === 'liked') art.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09A5.99 5.99 0 0 1 16.5 3C19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.51L12 21.35Z"/></svg>';
+            else art.innerHTML = icons[kind === 'recent' ? 'ClockIcon' : kind === 'uploads' ? 'UploadIcon' : 'MusicIcon'];
+            card.appendChild(art);
+          }
+          card.appendChild(el('span', null, name));
+          card.onclick = function () {
+            if (pin) { history.pushState({ collection: pin.id }, ''); renderCollection(pin.id); }
+            else if (tracks && tracks.length) play(tracks, 0);
+            else renderLibrary();
+          };
+          picks.appendChild(card);
+        }
+        var likedTracks = liked ? liked.downloaded : [];
+        if (homeFilter === 'All') {
+          addQuick('Liked songs', 'liked', null, '♥', likedTracks, liked || null);
+          addQuick('All downloads', 'downloads', null, '♫', all, null);
+          if (recent && recent.downloaded.length) addQuick('Recently played', 'recent', recent.cover, '◷', recent.downloaded, recent);
+          content.appendChild(picks);
+          var availability = el('div', 'offline-summary', all.length + ' songs available offline');
+          content.insertBefore(availability, picks);
+        }
+        if (homeFilter === 'All' || homeFilter === 'Liked songs') {
+          var likesBox = el('section', 'liked-summary');
+          likesBox.appendChild(el('div', 'liked-heading', 'Liked songs'));
+          likesBox.appendChild(el('div', 'liked-count', likedTracks.length + (liked ? ' of ' + liked.tracks.length : '') + ' available offline'));
+          var actions = el('div', 'liked-actions');
+          [['Play', 0], ['Shuffle', -1]].forEach(function (item) {
+            var button = el('button', null, item[0]); button.disabled = !likedTracks.length;
+            button.onclick = function () { play(likedTracks, item[1] < 0 ? Math.floor(Math.random() * likedTracks.length) : 0); };
+            actions.appendChild(button);
+          });
+          likesBox.appendChild(actions); content.appendChild(likesBox);
+          if (homeFilter === 'Liked songs') addTrackShelf('Saved favourites', likedTracks, content);
+        }
+        if (genres.length && (homeFilter === 'All' || homeFilter === 'Mixes')) {
+          var mixes = el('section', 'home-section');
+          mixes.appendChild(el('div', 'section-title', 'Your offline mixes'));
+          var grid = el('div', 'mix-grid');
+          genres.forEach(function (genre, i) {
+            var tracks = genre.tracks;
+            var card = el('button', 'mix-card mix-color-' + (i % 2));
+            card.appendChild(glyph('MusicIcon'));
+            card.appendChild(el('strong', null, genre.name + ' Mix'));
+            card.appendChild(el('small', null, tracks.length + ' downloaded songs'));
+            card.onclick = function () { play(tracks, 0); }; grid.appendChild(card);
+          });
+          mixes.appendChild(grid); content.appendChild(mixes);
+        } else if (homeFilter === 'Mixes') {
+          content.appendChild(el('div', 'home-note', 'Mixes appear when your downloads include at least 2 songs of a genre.'));
+        }
+        if (homeFilter === 'All' || homeFilter === 'Playlists') {
+          var playlists = sections.filter(function (s) { return s !== liked && s !== recent && s !== uploads; });
+          var shelf = el('section', 'home-section');
+          shelf.appendChild(el('div', 'section-title', 'Downloaded playlists'));
+          playlists.forEach(function (s) {
+            var card = el('button', 'offline-playlist'); card.appendChild(glyph('LibraryIcon'));
+            var label = el('div'); label.appendChild(el('strong', null, s.name));
+            label.appendChild(el('small', null, s.downloaded.length + ' of ' + s.tracks.length + ' songs downloaded'));
+            card.appendChild(label); card.onclick = function () { renderCollection(s.id); }; shelf.appendChild(card);
+          });
+          if (!playlists.length) shelf.appendChild(el('div', 'home-note', 'Downloaded playlists will appear here.'));
+          content.appendChild(shelf);
+        }
+        app.insertBefore(content, app.querySelector('.nav'));
+        if (!queue.length && all.length) primePlayer(all, 0);
+      }
+
+      function primePlayer(tracks, i) {
+        queue = tracks; index = i;
+        var t = queue[index]; if (!t) return;
+        audio.src = C.convertFileSrc(t.file);
+        document.getElementById('nowTitle').textContent = t.title || '';
+        document.getElementById('nowArtist').textContent = t.artist || '';
+        var cover = document.getElementById('nowArt'); cover.src = t.art || ''; cover.style.visibility = t.art ? 'visible' : 'hidden';
+        bar.classList.add('on');
+        var meta = { title: t.title || 'Unknown', artist: t.artist || '', album: t.pinName || 'Offline' };
+        if (t.art) meta.artwork = [{ src: t.art, sizes: '512x512' }];
+        if (session) { session.setMetadata(meta); state('paused'); }
+        else if ('mediaSession' in navigator) { navigator.mediaSession.metadata = new MediaMetadata(meta); state('paused'); }
+      }
+
+      function addTrackShelf(title, tracks, parent) {
+        if (!tracks.length) return;
+        var section = el('section', 'home-section');
+        section.appendChild(el('div', 'section-title', title));
+        var shelf = el('div', 'track-shelf');
+        tracks.slice(0, 2).forEach(function (t, i) {
+          var card = el('div', 'track-card');
+          var cover = el('div', 'cover-wrap');
+          if (t.art) { var img = document.createElement('img'); img.className = 'cover'; img.src = t.art; img.alt = ''; cover.appendChild(img); }
+          else { var blank = el('div', 'cover blank'); blank.appendChild(glyph('MusicIcon'));  cover.appendChild(blank); }
+          var playButton = el('button', 'play-cover', '▶'); playButton.setAttribute('aria-label', 'Play ' + (t.title || 'song'));
+          playButton.onclick = function (e) { e.stopPropagation(); play(tracks, i); };
+          cover.appendChild(playButton); card.appendChild(cover);
+          card.appendChild(el('div', 'track-name', t.title || 'Unknown'));
+          card.appendChild(el('div', 'track-artist', 'Song · ' + (t.artist || '')));
+          card.onclick = function () { play(tracks, i); };
+          shelf.appendChild(card);
+        });
+        section.appendChild(shelf); parent.appendChild(section);
+      }
+
+      function renderSearch() {
+        activeTab = 'search';
+        shellPage('search', 'Search', 'Connect to Ember to search the full catalog.');
+        app.appendChild(el('div', 'search-placeholder', '⌕   Search songs, artists, albums'));
+        app.appendChild(el('div', 'section-title', 'Browse all'));
+        var browse = el('div', 'placeholder-grid');
+        browse.appendChild(placeholderCard()); browse.appendChild(placeholderCard());
+        browse.appendChild(placeholderCard()); browse.appendChild(placeholderCard());
+        app.appendChild(browse);
+      }
+
+      function renderLibrary() {
+        activeTab = 'library';
+        shellPage('library', 'Your Library', 'Playlists and songs saved on this device.');
+        var tabs = el('div', 'tabs');
+        tabs.appendChild(el('span', null, 'All'));
+        tabs.appendChild(el('span', null, 'Playlists'));
+        app.appendChild(tabs);
+        if (totalBytes) app.appendChild(el('div', 'status', storageText(totalBytes)));
+        if (!sections.length) app.appendChild(el('div', 'empty-note', 'Nothing downloaded yet. Connect once and download a playlist for offline use.'));
+        sections.forEach(function (s) {
+          var card = el('div', 'collection' + (s.downloaded.length ? '' : ' empty'));
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', s.downloaded.length ? '0' : '-1');
+          if (s.cover) { var img = document.createElement('img'); img.className = 'art'; img.src = s.cover; img.alt = ''; card.appendChild(img); }
+          else card.appendChild(el('div', 'art'));
+          var text = el('div', 'text');
+          text.appendChild(el('h2', null, s.name));
+          text.appendChild(el('div', 'count', s.downloaded.length + ' of ' + s.tracks.length + ' downloaded'));
+          card.appendChild(text);
+          if (s.downloaded.length) {
+            card.onclick = function () { history.pushState({ collection: s.id }, ''); renderCollection(s.id); };
+            card.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') card.onclick(); };
+          }
+          app.appendChild(card);
+        });
       }
 
       // Artwork is decoration: a failed read just skips the callback.
@@ -219,6 +584,10 @@
         if (started && started.catch) started.catch(function () {});
         document.getElementById('nowTitle').textContent = t.title || '';
         document.getElementById('nowArtist').textContent = t.artist || '';
+        var cover = document.getElementById('nowArt');
+        cover.src = t.art || '';
+        cover.style.visibility = t.art ? 'visible' : 'hidden';
+        document.getElementById('progress').value = 0;
         bar.classList.add('on');
         var rows = document.querySelectorAll('.row');
         for (var j = 0; j < rows.length; j++) rows[j].classList.toggle('on', rows[j].dataset.id === t.id);
@@ -255,9 +624,20 @@
         if (audio.paused) audio.play(); else audio.pause();
       }
 
-      document.getElementById('prev').onclick = function () { step(-1); };
+      document.getElementById('shuffle').onclick = function () {
+        if (queue.length < 2) return;
+        var next = Math.floor(Math.random() * queue.length);
+        if (next === index) next = (next + 1) % queue.length;
+        play(queue, next);
+      };
       document.getElementById('next').onclick = function () { step(1); };
       document.getElementById('toggle').onclick = toggle;
+      document.getElementById('progress').oninput = function () {
+        if (audio.duration) audio.currentTime = (Number(this.value) / 1000) * audio.duration;
+      };
+      audio.addEventListener('timeupdate', function () {
+        if (audio.duration) document.getElementById('progress').value = Math.round((audio.currentTime / audio.duration) * 1000);
+      });
       audio.addEventListener('ended', function () { step(1); });
       // There is no stream to fall back to here, so say it plainly: the file is
       // gone or unreadable (deleted outside the app, or a half-written copy).
@@ -265,11 +645,11 @@
         document.getElementById('nowArtist').textContent = 'This download could not be played.';
       });
       audio.addEventListener('play', function () {
-        document.getElementById('toggle').textContent = '❚❚';
+        document.getElementById('toggle').innerHTML = icons.PauseIcon;
         state('playing');
       });
       audio.addEventListener('pause', function () {
-        document.getElementById('toggle').textContent = '▶';
+        document.getElementById('toggle').innerHTML = icons.PlayIcon;
         state('paused');
       });
       var actions = {
@@ -290,39 +670,15 @@
         return (u && n < 10 ? n.toFixed(1) : Math.round(n)) + ' ' + units[u] + ' on this phone';
       }
 
-      function renderHome() {
-        app.innerHTML = '';
-        var any = sections.some(function (s) { return s.downloaded.length; });
-        app.appendChild(header(any ? null : retryScreen));
-        if (totalBytes) app.appendChild(el('div', 'status', storageText(totalBytes)));
-        if (!any) app.appendChild(el('div', 'pin msg', 'Nothing downloaded yet. Connect once and download a playlist for offline use.'));
-        sections.forEach(function (s) {
-          var card = el('div', 'collection' + (s.downloaded.length ? '' : ' empty'));
-          card.setAttribute('role', 'button');
-          card.setAttribute('tabindex', s.downloaded.length ? '0' : '-1');
-          if (s.cover) {
-            var img = document.createElement('img'); img.className = 'art'; img.src = s.cover; img.alt = '';
-            card.appendChild(img);
-          } else card.appendChild(el('div', 'art'));
-          var text = el('div', 'text');
-          text.appendChild(el('h2', null, s.name));
-          text.appendChild(el('div', 'count', s.downloaded.length + ' of ' + s.tracks.length + ' downloaded'));
-          card.appendChild(text);
-          if (s.downloaded.length) {
-            card.onclick = function () { history.pushState({ collection: s.id }, ''); renderCollection(s.id); };
-            card.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') card.onclick(); };
-          }
-          app.appendChild(card);
-        });
-      }
-
       function renderCollection(id) {
         var s = sections.find(function (x) { return x.id === id; });
-        if (!s) return renderHome();
+        if (!s) return renderLibrary();
+        activeTab = 'library';
         app.innerHTML = '';
         app.appendChild(header());
+        app.appendChild(navigation('library'));
         var back = el('button', 'back', 'Back');
-        back.onclick = function () { history.back(); };
+        back.onclick = function () { renderLibrary(); };
         app.appendChild(back);
         var title = el('div', 'pin');
         title.appendChild(el('h2', null, s.name));
@@ -372,7 +728,7 @@
           // Only tracks whose file is actually on disk: a pin can be part done.
           var all = list.map(function (t) {
             return {
-              id: t.id, title: t.title, artist: t.artist, file: files[t.id],
+              id: t.id, title: t.title, artist: t.artist, genres: t.genres, genreTags: t.genreTags, genre: t.genre, file: files[t.id],
               art: artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null,
               pinName: pin.name,
             };
@@ -381,13 +737,15 @@
           sections.push({ id: pin.id, name: pin.name, tracks: all, downloaded: playable,
             cover: playable.find(function (t) { return t.art; })?.art || null });
         }
-        // Nothing playable: try the server first (the Connecting rounds), the
-        // library with its empty cards is what is left if that fails.
+        // Try the server before showing the empty state.
         if (!sections.some(function (s) { return s.downloaded.length; })) return retryScreen();
         renderHome();
         watch();
       }
 
+      document.getElementById('toggle').innerHTML = icons.PlayIcon;
+      document.getElementById('shuffle').innerHTML = icons.ShuffleIcon;
+      document.getElementById('next').innerHTML = icons.NextIcon;
       boot();
     </script>
   </body>

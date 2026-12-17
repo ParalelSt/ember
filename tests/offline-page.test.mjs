@@ -46,7 +46,7 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ['--
 
 /** One page with the fake plugin injected. `pins`/`files` shape the status;
  *  `art` is trackId -> absolute local art path (status().artFiles). */
-async function open({ plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = 0, clock = false, online = true } = {}) {
+async function open({ plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
   const ctx = await browser.newContext();
   // What MainActivity registers as a document-start script for this page.
   if (themeScript) await ctx.addInitScript({ content: themeScript });
@@ -59,8 +59,8 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
     // The page re-reads local art through fetch to hand the native plugin a
     // data: URL; a capfile:// path cannot really be fetched in a browser.
-    if (artBytes) window.fetch = async () => ({ blob: async () => new Blob([artBytes], { type: 'image/jpeg' }) });
-    else window.fetch = async () => {
+    window.fetch = async (url) => {
+      if (artBytes && url.startsWith('capfile:')) return { blob: async () => new Blob([artBytes], { type: 'image/jpeg' }) };
       const n = ++window.__probes, on = window.__reachOn;
       if (on < 0 || (on > 0 && n < on)) throw new TypeError('Failed to fetch');
       return { type: 'opaque' };
@@ -68,9 +68,9 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
     if (!plugin) return;                    // no plugin: the fallback path
     const tracksById = {
       p1: [
-        { id: 't1', title: 'First Song', artist: 'Artist One' },
-        { id: 't2', title: 'Second Song', artist: 'Artist Two' },
-        { id: 't3', title: 'Undownloaded', artist: 'Artist Three' },
+        { id: 't1', title: 'First Song', artist: 'Artist One', genres: [' Rock ', 'ROCK'], genreTags: 'Jazz, Blues' },
+        { id: 't2', title: 'Second Song', artist: 'Artist Two', genre: 'Pop, rock' },
+        { id: 't3', title: 'Undownloaded', artist: 'Artist Three', genreTags: ['Jazz'] },
       ],
       p2: [{ id: 't4', title: 'Liked Song', artist: 'Artist Four' }],
     };
@@ -111,17 +111,29 @@ const twoPins = {
   files: { t1: '/data/offline/t1.m4a', t2: '/data/offline/t2.m4a' },
 };
 
-const openRoadtrip = async (page) => page.locator('.collection').filter({ hasText: 'Roadtrip' }).click();
+const openLibrary = (page) => page.getByRole('button', { name: 'Library' }).click();
+async function openRoadtrip(page) {
+  await openLibrary(page);
+  await page.locator('.collection').filter({ hasText: 'Roadtrip' }).click();
+  // Ignore metadata and paused state from priming the mini player on Home.
+  await page.evaluate(() => { window.__calls.length = 0; });
+}
 
-// 1. Pins render as collection cards, including empty pins.
+// 1. Home shows downloads immediately. Library lists all pins, including empty ones.
 {
   const { ctx, page } = await open(twoPins);
+  check('Home identifies Ember and offline availability', await page.locator('header .brand').innerText() === 'Ember' &&
+    (await page.locator('.offline-summary').innerText()).includes('2 songs available offline'));
+  const playIcon = await page.locator('#toggle').innerHTML();
+  await openLibrary(page);
   const text = await page.locator('body').innerText();
-  check('the header says Offline', text.includes('Offline'));
   check('the pin is listed by name with downloaded count', text.includes('Roadtrip') && text.includes('2 of 3 downloaded'));
   check('Liked songs is ordered before Roadtrip', (await page.locator('.collection h2').allTextContents()).join(',') === 'Liked songs,Roadtrip');
-  check('a pin with nothing downloaded remains visible and disabled', await page.locator('.collection').first().getAttribute('tabindex') === '-1');
-  check('storage text is formatted on the home screen', text.includes('312.0 MB on this phone') || text.includes('312 MB on this phone'));
+  const emptyPin = page.locator('.collection').first();
+  await emptyPin.click();
+  check('an empty pin stays visible and cannot start playback', await emptyPin.isVisible() &&
+    await page.locator('audio').evaluate((a) => a.paused) && await page.locator('.row').count() === 0);
+  check('storage text is formatted in Library', text.includes('312.0 MB on this phone') || text.includes('312 MB on this phone'));
 
   // 2. Tapping a row plays it from the local file, with session metadata.
   await openRoadtrip(page);
@@ -137,7 +149,7 @@ const openRoadtrip = async (page) => page.locator('.collection').filter({ hasTex
   // 3. Next, previous and the lock-screen handlers move within the pin.
   await page.locator('#next').click();
   check('next plays the second track', (await page.locator('#nowTitle').innerText()) === 'Second Song');
-  await page.locator('#prev').click();
+  await page.evaluate(() => window.__handlers.previoustrack());
   check('previous goes back', (await page.locator('#nowTitle').innerText()) === 'First Song');
   await page.evaluate(() => window.__handlers.nexttrack());
   check('the lock-screen next handler advances', (await page.locator('#nowTitle').innerText()) === 'Second Song');
@@ -153,8 +165,9 @@ const openRoadtrip = async (page) => page.locator('.collection').filter({ hasTex
   check('a finished track advances to the next', (await page.locator('#nowTitle').innerText()) === 'Second Song');
 
   // 5. Pause and play keep the button and the session in step.
+  const pauseIcon = await page.locator('#toggle').innerHTML();
   await page.locator('#toggle').click();
-  check('pausing updates the button', (await page.locator('#toggle').innerText()) === '▶');
+  check('pausing restores the play icon', pauseIcon !== playIcon && await page.locator('#toggle').innerHTML() === playIcon);
   const after = await page.evaluate(() => window.__calls);
   check('pausing tells the native session', after.some(([k, v]) => k === 'state' && v === 'paused'));
 
@@ -162,9 +175,30 @@ const openRoadtrip = async (page) => page.locator('.collection').filter({ hasTex
   await page.locator('audio').evaluate((a) => a.dispatchEvent(new Event('error')));
   check('an unplayable download is reported', (await page.locator('#nowArtist').innerText()).includes('could not be played'));
 
-  // 7. Try again goes to the server URL the plugin reports.
-  await Promise.all([page.waitForURL(`file://${serverStub}`), page.getByRole('button', { name: 'Try again' }).click()]);
-  check('Try again loads the server URL', (await page.locator('h1').innerText()) === 'THE SERVER UI');
+  await ctx.close();
+}
+
+// Home playback uses downloaded tracks only.
+{
+  const { ctx, page } = await open({ ...twoPins, files: { ...twoPins.files, t4: '/data/offline/t4.m4a' } });
+  await page.locator('.liked-actions').getByRole('button', { name: 'Play' }).click();
+  check('Liked songs Play starts the liked song', await page.locator('audio').evaluate((a) =>
+    !a.paused && a.src === 'capfile:///data/offline/t4.m4a'));
+  await page.locator('#toggle').click();
+  const mix = page.locator('.mix-card');
+  check('only Rock qualifies, counting each download once', await mix.count() === 1 &&
+    await mix.locator('strong').innerText() === 'Rock Mix' && await mix.locator('small').innerText() === '2 downloaded songs');
+  await mix.click();
+  check('the mix starts its first song', await page.locator('audio').evaluate((a) =>
+    !a.paused && a.src === 'capfile:///data/offline/t1.m4a'));
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ ...twoPins, files: { t1: twoPins.files.t1 } });
+  check('no mix section for one song', !(await page.locator('body').innerText()).includes('Your offline mixes'));
+  await page.getByRole('button', { name: 'Mixes', exact: true }).click();
+  check('Mixes explains the minimum', await page.locator('.home-note').innerText() ===
+    'Mixes appear when your downloads include at least 2 songs of a genre.');
   await ctx.close();
 }
 
@@ -175,12 +209,14 @@ const openRoadtrip = async (page) => page.locator('.collection').filter({ hasTex
   check('collection reports missing song count', (await page.locator('body').innerText()).includes('1 song not downloaded'));
   await page.getByRole('button', { name: 'Retry' }).click();
   check('Retry calls the plugin with the pin id', JSON.stringify(await page.evaluate(() => window.__calls)).includes('["retry","p1"]'));
-  await page.getByRole('button', { name: 'Back' }).click();
-  check('Back button returns home', await page.locator('.collection').count() === 2);
-  await openRoadtrip(page);
   await page.evaluate(() => history.back());
-  await page.waitForFunction(() => !!document.querySelector('.collection'));
-  check('Android history back returns home', await page.locator('.collection').count() === 2);
+  await page.locator('.offline-playlist').waitFor();
+  check('Android history back returns home', await page.locator('.offline-playlist strong').innerText() === 'Roadtrip');
+  await openRoadtrip(page);
+  await page.getByRole('button', { name: 'Back' }).click();
+  check('Back returns to the Library list', await page.locator('.collection').count() === 2);
+  await page.getByRole('button', { name: 'Home' }).click();
+  check('Home restores downloaded playlists', await page.locator('.offline-playlist').isVisible());
   await ctx.close();
   const offline = await open({ ...twoPins, online: false });
   await openRoadtrip(offline.page);
@@ -242,8 +278,16 @@ const openRoadtrip = async (page) => page.locator('.collection').filter({ hasTex
   check('with no pins it first shows Connecting, not Offline', (await page.locator('body').innerText()).includes('Attempt 1 of 5'));
   await page.clock.runFor(16000);
   const text = await page.locator('body').innerText();
-  check('with no pins the page says so', text.includes('Nothing downloaded yet'));
-  check('with no pins there are no rows', (await page.locator('.row').count()) === 0);
+  check('with no pins the page says so', text.includes('No songs downloaded yet'));
+  check('empty Home explains how to download', text.includes('Connect to the internet, then download songs or playlists in Ember to play them here offline.'));
+  check('only Try again appears in Home content', await page.locator('.home-content button').innerText() === 'Try again' &&
+    await page.locator('.row, .home-chips, .quick-grid, .liked-summary, .home-section').count() === 0);
+  check('empty Home keeps the header and navigation', await page.locator('header').isVisible() && await page.locator('nav').isVisible());
+  await page.evaluate(() => { window.__reachOn = 0; });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.clock.runFor(1100);
+  await page.waitForURL(`file://${serverStub}`);
+  check('Try again loads the server URL', (await page.locator('h1').innerText()) === 'THE SERVER UI');
   await ctx.close();
 }
 
@@ -268,12 +312,12 @@ const body = (page) => page.locator('body').innerText();
   check('no Offline screen before the fifth failure', (await body(page)).includes('Attempt'));
   await page.clock.runFor(2000);
   check('five probes were made', (await page.evaluate(() => window.__probes)) === 5);
-  check('then the Offline screen shows', (await body(page)).includes('Nothing downloaded yet') && (await body(page)).includes('Try again'));
+  check('then the Offline screen shows', (await body(page)).includes('No songs downloaded yet') && (await body(page)).includes('Try again'));
   await page.getByRole('button', { name: 'Try again' }).click();
   check('Try again returns to the Connecting state', (await body(page)).includes('Attempt 1 of 5'));
   await page.clock.runFor(16000);
   check('Try again runs five more probes', (await page.evaluate(() => window.__probes)) === 10);
-  check('and ends on the Offline screen again', (await body(page)).includes('Nothing downloaded yet'));
+  check('and ends on the Offline screen again', (await body(page)).includes('No songs downloaded yet'));
   await ctx.close();
 }
 {
@@ -282,14 +326,14 @@ const body = (page) => page.locator('body').innerText();
   await page.evaluate(() => sessionStorage.setItem('emberReturns', JSON.stringify([Date.now(), Date.now(), Date.now()])));
   await page.reload();
   await page.clock.runFor(2000);
-  check('a tripped loop guard shows Offline instead of navigating', page.url().endsWith('offline.html') && (await body(page)).includes('Nothing downloaded yet'));
+  check('a tripped loop guard shows Offline instead of navigating', page.url().endsWith('offline.html') && (await body(page)).includes('No songs downloaded yet'));
   await ctx.close();
 }
 {
   // Downloads exist: the library is up at once; the server answering returns
   // there unless a song was started.
   const idle = await open({ ...twoPins, reachOn: 2, clock: true });
-  check('the library shows with no waiting', (await idle.page.locator('.collection').count()) === 2);
+  check('the library shows with no waiting', await idle.page.locator('.offline-playlist').isVisible() && await idle.page.locator('.liked-summary').isVisible());
   await idle.page.clock.runFor(9000);
   await idle.page.waitForURL(`file://${serverStub}`);
   check('idle in the library, it returns to the server in the background', true);
@@ -339,7 +383,7 @@ const body = (page) => page.locator('body').innerText();
   const title = await page.locator('.row.on .title').evaluate((e) => getComputedStyle(e).color);
   check('the playing row takes the theme accent', title !== 'rgb(245, 158, 11)');
   check('a variable the theme did not send keeps its fallback',
-    (await bgOf(page, '#toggle')) === 'rgb(31, 31, 31)');
+    (await bgOf(page, '.bar')) === 'rgb(9, 9, 9)');
   await ctx.close();
 }
 
@@ -356,7 +400,7 @@ const body = (page) => page.locator('body').innerText();
     const bar = document.querySelector('.bar').getBoundingClientRect();
     return {
       header: getComputedStyle(document.querySelector('header')).paddingTop,
-      bar: getComputedStyle(document.querySelector('.bar')).paddingBottom,
+      nav: getComputedStyle(document.querySelector('.nav')).paddingBottom,
       body: getComputedStyle(document.body).paddingBottom,
       barBottom: bar.bottom,
       nowBottom: document.querySelector('.bar .now').getBoundingClientRect().bottom,
@@ -367,17 +411,17 @@ const body = (page) => page.locator('body').innerText();
   await openRoadtrip(plain.page);
   await plain.page.locator('.row').first().click();
   const p0 = await pads(plain.page);
-  check('without insets the header and bar keep their own padding', p0.header === '20px' && p0.bar === '12px' && p0.body === '96px', JSON.stringify(p0));
+  check('without insets the header and bar keep their own padding', p0.header === '0px' && p0.nav === '0px' && p0.body === '160px' && p0.barBottom === p0.h - 53, JSON.stringify(p0));
   await plain.ctx.close();
 
   const { ctx, page } = await open({ ...twoPins, themeScript: INSET_SCRIPT });
   await openRoadtrip(page);
   await page.locator('.row').first().click();
   const p = await pads(page);
-  check('the header clears the status bar', p.header === '44px', p.header);
-  check('the player bar pads itself above the navigation buttons', p.bar === '60px' && p.barBottom === p.h, JSON.stringify(p));
+  check('the header clears the status bar', p.header === '24px', p.header);
+  check('the player sits above the inset navigation', p.nav === '48px' && p.barBottom === p.h - 53 - 48, JSON.stringify(p));
   check('the playing song in the bar sits above the navigation buttons', p.nowBottom <= p.h - 48, `${p.nowBottom} vs ${p.h - 48}`);
-  check('the list scrolls clear of the taller bar', p.body === '144px', p.body);
+  check('the list scrolls clear of the taller bar', p.body === '208px', p.body);
   await ctx.close();
 }
 
@@ -385,7 +429,8 @@ const body = (page) => page.locator('body').innerText();
 {
   const source = fs.readFileSync(PAGE, 'utf8');
   check('no em dashes in the page', !source.includes('\u2014'));
-  check('the page is one small file', source.split('\n').length < 400);
+  check('no placeholder mix copy', !source.includes('Layout preview'));
+  check('the bundled page stays under 50 KiB', Buffer.byteLength(source) < 50 * 1024);
 }
 
 await browser.close();
