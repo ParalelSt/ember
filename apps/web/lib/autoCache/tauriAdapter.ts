@@ -20,7 +20,7 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { apiUrl } from '@/lib/api';
 import { detectShell } from '@/lib/playback/detectShell';
 import { sessionCookie, toAbsolute } from '@/lib/playback/tauriBackend';
-import { withPrefetchParam, type CacheAdapter, type CacheEntry, type CacheStats } from './adapter';
+import { diskSpace, withPrefetchParam, type CacheAdapter, type CacheEntry, type CacheStats } from './adapter';
 import type { FetchResult } from './policy';
 
 /** Matches CAP_BYTES in cache.rs; replaced by the shell's own figure once
@@ -48,7 +48,7 @@ type RawOutcome =
   | { kind: 'busy' }
   | { kind: 'cancelled' };
 
-interface RawStats { bytes: number; count: number; cap: number; maxFiles?: number }
+interface RawStats { bytes: number; count: number; cap: number; maxFiles?: number; diskTotal?: number; diskFree?: number }
 
 /** The engine's answer as the policy's result. `busy` (another prefetch
  *  running, which the policy's one-at-a-time rule makes rare) and
@@ -136,6 +136,7 @@ export function createTauriCacheAdapter(deps: TauriCacheDeps = {}): TauriCacheAd
     const [raw, stats] = await Promise.all([call<unknown>('cache_entries'), call<RawStats>('cache_stats')]);
     entries = toEntries(raw);
     snapshot = {
+      disk: diskSpace(stats?.diskTotal, stats?.diskFree),
       bytes: typeof stats?.bytes === 'number' ? stats.bytes : 0,
       count: typeof stats?.count === 'number' ? stats.count : entries.size,
       cap: typeof stats?.cap === 'number' ? stats.cap : TAURI_CACHE_CAP_BYTES,

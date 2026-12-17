@@ -42,6 +42,7 @@ export function useDownloadsSettings() {
   const totalBytes = useOfflineStore((s) => s.totalBytes);
   const [pendingClear, setPendingClear] = useState(false);
   const qc = useQueryClient();
+  const disk = useAutoCacheStore((s) => s.stats.disk);
   const cacheBytes = useAutoCacheStore((s) => s.stats.bytes);
   const native = useNativeOfflinePresent();
   const count = native ? pins.length : downloaded.length;
@@ -77,7 +78,7 @@ export function useDownloadsSettings() {
     }
   };
 
-  return { pins, totalBytes, cacheBytes, native, count, retry, pendingClear, setPendingClear };
+  return { pins, totalBytes, cacheBytes, disk, native, count, retry, pendingClear, setPendingClear };
 }
 
 /** "Clear all downloads?", asked before every offline pin is removed. */

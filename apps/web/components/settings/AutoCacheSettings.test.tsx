@@ -1,10 +1,11 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { AUTO_CACHE_UNAVAILABLE_TEXT, AUTO_CACHE_UPDATE_APP_TEXT, AutoCacheSettings } from './AutoCacheSettings';
+import { AUTO_CACHE_UNAVAILABLE_TEXT, AUTO_CACHE_UPDATE_APP_TEXT, AutoCacheSettings, CacheSize } from './AutoCacheSettings';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { noneAdapter, type CacheAdapter } from '@/lib/autoCache/adapter';
 
+vi.mock('@/components/ui/slider', () => import('@/test-utils/sliderMock'));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const clear = vi.fn(async () => {});
@@ -17,7 +18,7 @@ const adapter: CacheAdapter = {
 
 beforeEach(() => {
   clear.mockClear();
-  useSettingsStore.setState({ autoCacheEnabled: true });
+  useSettingsStore.setState({ autoCacheEnabled: true, autoCacheGb: 2 });
   useAutoCacheStore.setState({ adapter, supported: true, needsAppUpdate: false, stats: adapter.stats(), cancelInFlight: null });
 });
 
@@ -94,9 +95,51 @@ describe('AutoCacheSettings', () => {
   });
 });
 
-it('changes the device cache size', () => {
+it('previews keyboard changes until release', () => {
   render(<AutoCacheSettings />);
-  fireEvent.change(screen.getByLabelText('Cache size'), { target: { value: '5' } });
-  expect(useSettingsStore.getState().autoCacheGb).toBe(5);
-  expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('of 5 GB');
+  const slider = screen.getByRole('slider', { name: 'Cache size' });
+  fireEvent.change(slider, { target: { value: '3' } });
+  expect(screen.getByLabelText('Cache size in GB')).toHaveValue(3);
+  expect(useSettingsStore.getState().autoCacheGb).toBe(2);
+  fireEvent.keyUp(slider, { key: 'ArrowRight' });
+  expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('of 3 GB');
+});
+
+it('counts reusable cache space, clamps on Enter and reverts empty edits', () => {
+  const GB = 1024 ** 3;
+  useAutoCacheStore.setState({ stats: { ...adapter.stats(), bytes: GB, disk: { total: 10 * GB, free: 6.5 * GB } } });
+  render(<AutoCacheSettings />);
+  const input = screen.getByLabelText('Cache size in GB');
+  expect(input).toHaveAttribute('max', '7');
+  fireEvent.change(input, { target: { value: '12' } });
+  expect(useSettingsStore.getState().autoCacheGb).toBe(2);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(useSettingsStore.getState().autoCacheGb).toBe(7);
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.blur(input);
+  expect(input).toHaveValue(7);
+});
+
+it('waits for pointer release and keeps the saved limit on a full disk', () => {
+  useSettingsStore.setState({ autoCacheGb: 12 });
+  useAutoCacheStore.setState({ stats: { ...adapter.stats(), disk: { total: 1e11, free: 0 } } });
+  render(<AutoCacheSettings />);
+  const slider = screen.getByRole('slider', { name: 'Cache size' });
+  expect(slider).toHaveAttribute('max', '12');
+  fireEvent.change(slider, { target: { value: '8' } });
+  expect(screen.getByLabelText('Cache size in GB')).toHaveValue(8);
+  expect(useSettingsStore.getState().autoCacheGb).toBe(12);
+  fireEvent.pointerUp(slider);
+  expect(useSettingsStore.getState().autoCacheGb).toBe(8);
+});
+
+it('keeps the 1, 2 or 5 GB choice for Android app builds that report no disk space', () => {
+  const old: CacheAdapter = { ...adapter, kind: 'android-native' };
+  useAutoCacheStore.setState({ adapter: old, stats: adapter.stats() });
+  const { rerender } = render(<CacheSize />);
+  expect(screen.queryByRole('slider')).toBeNull();
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['1 GB', '2 GB', '5 GB']);
+  useAutoCacheStore.setState({ stats: { ...adapter.stats(), disk: { total: 1e11, free: 5e10 } } });
+  rerender(<CacheSize />);
+  expect(screen.getByRole('slider', { name: 'Cache size' })).toBeInTheDocument();
 });

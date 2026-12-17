@@ -83,10 +83,10 @@ describe('native auto cache: settings and stats', () => {
   it('reads stats, and the stats after a clear', async () => {
     install({
       setAutoCache: vi.fn(),
-      cacheStats: vi.fn().mockResolvedValue({ bytes: 34_000_000, count: 9, cap: 314_572_800 }),
+      cacheStats: vi.fn().mockResolvedValue({ bytes: 34_000_000, count: 9, cap: 314_572_800, diskTotal: 1e10, diskFree: 0 }),
       clearCache: vi.fn().mockResolvedValue({ bytes: 0, count: 0, cap: 314_572_800 }),
     });
-    await expect(nativeCacheStats()).resolves.toEqual({ bytes: 34_000_000, count: 9, cap: 314_572_800 });
+    await expect(nativeCacheStats()).resolves.toEqual({ bytes: 34_000_000, count: 9, cap: 314_572_800, diskTotal: 1e10, diskFree: 0 });
     await expect(clearNativeCache()).resolves.toEqual({ bytes: 0, count: 0, cap: 314_572_800 });
   });
 

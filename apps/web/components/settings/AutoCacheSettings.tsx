@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { useSettingsStore } from '@/stores/useSettingsStore';
+import { Slider } from '@/components/ui/slider';
+import { MAX_CACHE_GB, useSettingsStore } from '@/stores/useSettingsStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { formatBytes, formatCount } from '@/lib/format';
 import { ToggleRow } from '@/components/ui/switch';
@@ -81,13 +82,74 @@ export function useAutoCacheControls() {
 export function CacheSize() {
   const gb = useSettingsStore(s => s.autoCacheGb);
   const setGb = useSettingsStore(s => s.setAutoCacheGb);
+  const { disk, bytes } = useAutoCacheStore(s => s.stats);
+  const kind = useAutoCacheStore(s => s.adapter.kind);
+  const max = disk
+    ? Math.max(1, gb, Math.min(MAX_CACHE_GB, Math.floor((disk.free + bytes) / 1024 ** 3)))
+    : MAX_CACHE_GB;
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? String(gb);
+  const clamp = (n: number) => Math.min(max, Math.max(1, Math.round(n)));
+  const sliderGb = (v: number | readonly number[]) => typeof v === 'number' ? v : v[0];
+  const commit = (n: number) => {
+    if (Number.isFinite(n) && clamp(n) !== gb) setGb(clamp(n));
+    setDraft(null);
+  };
+
+  // Android app builds before 0.7.58 take only 1, 2 or 5 GB and report no
+  // disk space; the newer ones report it. Keep the old choice for those.
+  if (kind === 'android-native' && !disk) {
+    return (
+      <label className="flex items-center justify-between px-block py-row font-semibold">
+        Cache size
+        <select className="rounded-lg bg-card p-inset" value={gb} onChange={e => setGb(Number(e.target.value))}>
+          {[1, 2, 5].map(size => <option key={size} value={size}>{size} GB</option>)}
+        </select>
+      </label>
+    );
+  }
+
   return (
-    <label className="flex items-center justify-between px-block py-row font-semibold">
-      Cache size
-      <select className="rounded-lg bg-card p-inset" value={gb} onChange={e => setGb(Number(e.target.value))}>
-        {[1, 2, 5].map(size => <option key={size} value={size}>{size} GB</option>)}
-      </select>
-    </label>
+    <div className="flex items-center gap-row px-block py-row font-semibold">
+      <span className="shrink-0">Cache size</span>
+      <Slider
+        className="min-w-0 flex-1 rounded-full focus-within:ring-2 focus-within:ring-ring"
+        thumbLabel="Cache size"
+        min={1}
+        max={max}
+        step={1}
+        disabled={max === 1}
+        value={[value ? clamp(Number(value)) : gb]}
+        onValueChange={v => setDraft(String(sliderGb(v)))}
+        onValueCommitted={(v, details) => {
+          // Base UI commits on each repeated keydown. Wait for keyup instead.
+          if (details.event.type !== 'keydown') commit(sliderGb(v));
+        }}
+        onKeyUp={() => { if (draft !== null) commit(Number(draft)); }}
+        onPointerCancel={() => setDraft(null)}
+      />
+      <label className="flex items-center gap-inset">
+        <input
+          type="number"
+          inputMode="numeric"
+          aria-label="Cache size in GB"
+          className="w-16 rounded-lg bg-card p-inset text-right tabular-nums focus-visible:ring-2 focus-visible:ring-ring"
+          min={1}
+          max={max}
+          step={1}
+          value={value}
+          onChange={e => setDraft(e.target.value)}
+          onBlur={e => commit(e.currentTarget.valueAsNumber)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit(e.currentTarget.valueAsNumber);
+            }
+          }}
+        />
+        GB
+      </label>
+    </div>
   );
 }
 

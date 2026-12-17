@@ -260,7 +260,14 @@ it('sends the selected limit to the desktop cache and refreshes the index', asyn
   const a = createTauriCacheAdapter({ invoke: s.invoke, isTauri: () => true });
   await a.ready();
   s.setKeys([]);
-  await a.setCap!(1024 ** 3);
-  expect(s.calls).toContainEqual({ cmd: 'cache_set_cap', args: { bytes: 1024 ** 3 } });
+  await a.setCap!(37 * 1024 ** 3);
+  expect(s.calls).toContainEqual({ cmd: 'cache_set_cap', args: { bytes: 37 * 1024 ** 3 } });
   expect(a.entries().size).toBe(0);
+});
+
+it('reads the cache volume when the desktop shell reports it', async () => {
+  const s = shell({ cache_stats: () => ({ bytes: 42, count: 1, cap: 100, diskTotal: 500, diskFree: 200 }) });
+  const a = createTauriCacheAdapter({ invoke: s.invoke, isTauri: () => true });
+  await a.ready();
+  expect(a.stats().disk).toEqual({ total: 500, free: 200 });
 });

@@ -355,7 +355,8 @@ fn relock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn valid_cap(bytes: u64) -> bool {
-    [1_u64, 2, 5].iter().any(|gb| bytes == gb * 1024 * 1024 * 1024)
+    const GIB: u64 = 1 << 30;
+    bytes % GIB == 0 && (1..=100).contains(&(bytes / GIB))
 }
 
 impl AudioCache {
@@ -767,10 +768,42 @@ pub async fn cache_set_cap(cache: State<'_, AudioCache>, bytes: u64) -> Result<(
     write_index(root, &idx)
 }
 
+#[cfg(target_os = "macos")]
+fn disk_space(root: &Path) -> Option<(u64, u64)> {
+    use objc2_foundation::{NSFileManager, NSFileSystemFreeSize, NSFileSystemSize, NSNumber, NSString};
+
+    let path = NSString::from_str(root.to_str()?);
+    let attrs = NSFileManager::defaultManager().attributesOfFileSystemForPath_error(&path).ok()?;
+    // Foundation exports these immutable keys as extern statics.
+    let (size, free) = unsafe { (NSFileSystemSize, NSFileSystemFreeSize) };
+    let bytes = |key: &NSString| {
+        Some(attrs.objectForKey(key)?.downcast_ref::<NSNumber>()?.unsignedLongLongValue())
+    };
+    Some((bytes(size)?, bytes(free)?))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn disk_space(_root: &Path) -> Option<(u64, u64)> {
+    None
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheReport {
+    #[serde(flatten)]
+    stats: CacheStats,
+    disk_total: Option<u64>,
+    disk_free: Option<u64>,
+}
+
 #[tauri::command]
-pub async fn cache_stats(cache: State<'_, AudioCache>) -> Result<CacheStats, String> {
-    cache.root()?;
-    Ok(cache.stats())
+pub async fn cache_stats(cache: State<'_, AudioCache>) -> Result<CacheReport, String> {
+    let disk = disk_space(cache.root()?);
+    Ok(CacheReport {
+        stats: cache.stats(),
+        disk_total: disk.map(|(total, _)| total),
+        disk_free: disk.map(|(_, free)| free),
+    })
 }
 
 #[tauri::command]

@@ -605,7 +605,7 @@ class EmberPlayerPlugin : Plugin() {
         }
     }
 
-    /** `{ bytes, count, cap }`: bytes on disk, whole songs, and the cap. */
+    /** Cache totals and space on the volume holding the cache. */
     @PluginMethod fun cacheStats(call: PluginCall) =
         sendForExtras(call, EmberPlaybackService.COMMAND_CACHE_STATS, Bundle.EMPTY, ::statsJs)
 
@@ -620,6 +620,12 @@ class EmberPlayerPlugin : Plugin() {
         val ids = MediaCache.fullyCached(cache)
         return JSObject().put("bytes", e.getLong("bytes")).put("count", e.getInt("count")).put("cap", e.getLong("cap"))
             .put("cachedIds", JSONArray(ids))
+            .apply {
+                if (e.containsKey("diskTotal")) {
+                    put("diskTotal", e.getLong("diskTotal"))
+                    put("diskFree", e.getLong("diskFree"))
+                }
+            }
     }
 
     @PluginMethod fun cachedTracks(call: PluginCall) {

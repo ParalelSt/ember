@@ -23,6 +23,7 @@ describe('StorageBar', () => {
     setEstimate(vi.fn(async () => ({ quota: 10 * GB, usage: 2 * GB })));
     render(<StorageBar downloadsBytes={GB / 2} cacheBytes={GB / 2} canEstimate />);
     await waitFor(() => expect(screen.getByTestId('storage-free')).toHaveTextContent('8.00 GB free'));
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Other site data 1.00 GB, Available to Ember 8.00 GB/);
     expect(parseFloat(screen.getByTestId('storage-seg-downloads').style.width)).toBeCloseTo(5);
   });
 
@@ -33,4 +34,12 @@ describe('StorageBar', () => {
     expect(est).not.toHaveBeenCalled();
     expect(screen.queryByTestId('storage-free')).toBeNull();
   });
+});
+
+it('names all device segments and reports Ember usage separately', () => {
+  const GB = 1024 ** 3;
+  render(<StorageBar downloadsBytes={GB} cacheBytes={GB} disk={{ total: 10 * GB, free: 3 * GB }} canEstimate={false} />);
+  expect(screen.getByTestId('storage-total')).toHaveTextContent('Ember uses 2.00 GB');
+  expect(screen.getByTestId('storage-free')).toHaveTextContent('3.00 GB free of 10.00 GB');
+  expect(screen.getByRole('img')).toHaveAccessibleName(/Downloads .*Automatic cache .*Other apps and system 5.00 GB, Free 3.00 GB/);
 });

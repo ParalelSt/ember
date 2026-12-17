@@ -389,3 +389,10 @@ describe('useSettingsStore equalizer', () => {
     expect(useSettingsStore.getState().equalizer).toEqual({ enabled: false, bands: [0, 0, 0, 0, 0] });
   });
 });
+
+it.each([[0, 1], [1, 1], [2, 2], [5, 5], [17.2, 17], [101, 100], [NaN, 2]])(
+  'stores a whole cache size for %s GB', (gb, expected) => {
+    useSettingsStore.getState().setAutoCacheGb(gb);
+    expect(useSettingsStore.getState().autoCacheGb).toBe(expected);
+  },
+);

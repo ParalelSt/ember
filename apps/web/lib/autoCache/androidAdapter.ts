@@ -1,6 +1,6 @@
 'use client';
 
-import type { CacheAdapter, CacheEntry, CacheStats } from './adapter';
+import { diskSpace, type CacheAdapter, type CacheEntry, type CacheStats } from './adapter';
 import {
   clearNativeCache,
   nativeAutoCacheAvailable,
@@ -80,7 +80,10 @@ export function createAndroidCacheAdapter(deps: AndroidCacheDeps = {}): AndroidC
       fullIndex = true;
       entries = new Map(s.cachedIds.map(id => [id, { bytes: 0, lastUsedAt: 0 }]));
     }
-    snapshot = { bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES };
+    snapshot = {
+      bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES,
+      disk: diskSpace(s.diskTotal, s.diskFree),
+    };
   };
 
   const reload = async () => {

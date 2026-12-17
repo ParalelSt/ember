@@ -62,11 +62,11 @@ function AutoCacheRows() {
 /** Desktop Settings > Downloads as rows: the same stores, retry and clear
  *  as the phone page (app/(app)/settings/downloads). */
 export function DownloadsSection() {
-  const { pins, totalBytes, cacheBytes, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
+  const { pins, totalBytes, cacheBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
   return (
     <div className="flex flex-col gap-section">
       <SettingsGroup title="Storage" footer={native ? DOWNLOADS_NATIVE_TEXT : DOWNLOADS_BROWSER_TEXT}>
-        <StorageBar bare downloadsBytes={totalBytes} cacheBytes={cacheBytes} canEstimate={!native} />
+        <StorageBar bare downloadsBytes={totalBytes} cacheBytes={cacheBytes} disk={disk} canEstimate={!native} />
       </SettingsGroup>
 
       <SettingsGroup title="Downloads" testId="offline-pins">

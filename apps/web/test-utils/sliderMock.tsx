@@ -10,11 +10,12 @@ import type { ComponentProps } from 'react';
 type Props = Omit<ComponentProps<'input'>, 'value' | 'onChange'> & {
   value: number[];
   onValueChange?: (v: number[]) => void;
+  onValueCommitted?: (v: number[], details: { event: Event }) => void;
   thumbLabel?: string;
   getAriaValueText?: (formattedValue: string, value: number, index: number) => string;
 };
 
-export function Slider({ value, onValueChange, thumbLabel, getAriaValueText, ...rest }: Props) {
+export function Slider({ value, onValueChange, onValueCommitted, thumbLabel, getAriaValueText, ...rest }: Props) {
   return (
     <input
       {...rest}
@@ -23,6 +24,10 @@ export function Slider({ value, onValueChange, thumbLabel, getAriaValueText, ...
       aria-label={thumbLabel}
       aria-valuetext={getAriaValueText?.(String(value[0]), value[0], 0)}
       value={value[0]}
+      onPointerUp={e => {
+        rest.onPointerUp?.(e);
+        onValueCommitted?.([Number(e.currentTarget.value)], { event: e.nativeEvent });
+      }}
       onChange={(e) => onValueChange?.([Number(e.target.value)])}
     />
   );

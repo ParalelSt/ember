@@ -9,6 +9,7 @@ import { DEFAULT_EQ, parseEq, sameEq, type EqSettings } from '@/lib/playback/eq'
 /** The stored settings' version (zustand persist). 2: no mobile data
  *  setting for the auto cache. */
 export const SETTINGS_VERSION = 2;
+export const MAX_CACHE_GB = 100;
 
 /** Settings stored by an older build, brought up to date once.
  *
@@ -169,7 +170,9 @@ export const useSettingsStore = create<SettingsState>()(
         eqChosenHere: false,
         eqUnsavedFor: null,
         autoCacheGb: 2,
-        setAutoCacheGb: (autoCacheGb) => set({ autoCacheGb }),
+        setAutoCacheGb: (gb) => set({
+          autoCacheGb: Number.isFinite(gb) ? Math.min(MAX_CACHE_GB, Math.max(1, Math.round(gb))) : 2,
+        }),
         autoCacheEnabled: true,
         setAutoCacheEnabled: (autoCacheEnabled) => set({ autoCacheEnabled }),
         headUnitControls: true,

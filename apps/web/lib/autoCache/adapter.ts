@@ -16,7 +16,14 @@ export interface CacheEntry {
   lastUsedAt: number;
 }
 
+export function diskSpace(total: unknown, free: unknown) {
+  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0 ||
+      typeof free !== 'number' || !Number.isFinite(free) || free < 0 || free > total) return undefined;
+  return { total, free };
+}
+
 export interface CacheStats {
+  disk?: { total: number; free: number };
   bytes: number;
   count: number;
   cap: number;

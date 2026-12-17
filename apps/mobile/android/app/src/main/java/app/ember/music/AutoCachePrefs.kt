@@ -23,10 +23,7 @@ object AutoCachePrefs {
         return prefs.getBoolean(ENABLED_KEY, true)
     }
 
-    private fun validGb(gb: Int) = when (gb) {
-        1, 5 -> gb
-        else -> 2
-    }
+    private fun validGb(gb: Int) = gb.coerceIn(1, 100)
 
     fun capGb(prefs: SharedPreferences) = validGb(prefs.getInt("capGb", 2))
 

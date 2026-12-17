@@ -28,7 +28,7 @@ describe('storageBarModel', () => {
 
   it('is empty with nothing stored and no quota', () => {
     const m = storageBarModel({ downloadsBytes: 0, cacheBytes: 0 });
-    expect(m).toEqual({ totalBytes: 0, downloadsPct: 0, cachePct: 0, freeBytes: null });
+    expect(m).toMatchObject({ totalBytes: 0, downloadsPct: 0, cachePct: 0, freeBytes: null });
   });
 
   it('keeps a tiny part visible without overflowing the bar', () => {
@@ -38,4 +38,12 @@ describe('storageBarModel', () => {
     const full = storageBarModel({ downloadsBytes: 1, cacheBytes: 1e9 });
     expect(full.downloadsPct + full.cachePct).toBeCloseTo(100);
   });
+});
+
+it('keeps tiny device segments visible and the bar full', () => {
+  const m = storageBarModel({ downloadsBytes: 1, cacheBytes: 2, disk: { total: 10000, free: 1 } });
+  expect(m.otherBytes).toBe(9996);
+  const widths = [m.downloadsPct, m.cachePct, m.otherPct, m.freePct];
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(1);
+  expect(widths.reduce((sum, width) => sum + width)).toBeCloseTo(100);
 });

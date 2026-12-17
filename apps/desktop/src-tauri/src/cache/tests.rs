@@ -630,3 +630,22 @@ async fn only_http_urls_and_sane_keys_are_accepted() {
     let out = cache.prefetch(client(), "http://127.0.0.1:9/s", "").await;
     assert!(matches!(out, PrefetchOutcome::Failed { .. }));
 }
+
+#[test]
+fn cap_accepts_only_whole_gib_in_range() {
+    let gib = 1_u64 << 30;
+    for gb in 1..=100 {
+        assert!(valid_cap(gb * gib));
+    }
+    assert!(!valid_cap(0));
+    assert!(!valid_cap(gib + 1));
+    assert!(!valid_cap(101 * gib));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn disk_space_is_for_the_cache_volume() {
+    let dir = TempDir::new("disk");
+    let (total, free) = disk_space(&dir.0).expect("volume stats");
+    assert!(total > 0 && free <= total);
+}

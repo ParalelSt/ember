@@ -1,5 +1,6 @@
 'use client';
 
+import { diskSpace } from './adapter';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { PlaybackContext, Track } from '@/types/track';
 
@@ -25,6 +26,8 @@ import type { PlaybackContext, Track } from '@/types/track';
  *  - `setQueue` also takes `context: { type } | null` and `baseCount`. */
 
 export interface NativeCacheStats {
+  diskTotal?: number;
+  diskFree?: number;
   cachedIds?: string[];
   bytes: number;
   /** Whole songs in the cache. */
@@ -84,6 +87,11 @@ function toStats(v: unknown): NativeCacheStats | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const stats: NativeCacheStats = { bytes: num(o.bytes), count: num(o.count), cap: num(o.cap) };
+  const disk = diskSpace(o.diskTotal, o.diskFree);
+  if (disk) {
+    stats.diskTotal = disk.total;
+    stats.diskFree = disk.free;
+  }
   if (Array.isArray(o.cachedIds)) stats.cachedIds = o.cachedIds.filter(id => typeof id === 'string');
   return stats;
 }

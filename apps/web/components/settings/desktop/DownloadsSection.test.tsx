@@ -16,6 +16,7 @@ const offline = vi.hoisted(() => ({
   clearAllDownloads: vi.fn(async () => {}),
   nativeRetry: vi.fn(async () => ({ pins: [], trackFiles: {}, totalBytes: 0 })),
 }));
+vi.mock('@/components/ui/slider', () => import('@/test-utils/sliderMock'));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: ComponentProps<'a'>) => <a href={String(href)} {...rest}>{children}</a>,
 }));

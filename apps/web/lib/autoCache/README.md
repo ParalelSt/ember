@@ -179,7 +179,7 @@ What each member must do:
 | `touch(id)` | lastUsedAt = now; no-op for an unknown id |
 | `evict(ids)` | delete these (unknown ids ignored). The driver only asks for what `evictToFit` returned, so never the current track or the window |
 | `entries()` | sync snapshot id -> `{ bytes, lastUsedAt }`; feeds `cached`, `sizes` and the eviction order |
-| `stats()` | totals and the cap (1, 2 or 5 GB per device, default 2 GB; web also respects half the storage quota) |
+| `stats()` | totals and the cap (1 to 100 GB per device, default 2 GB; web also respects half the storage quota) |
 | `clear()` | delete everything auto-cached; never pinned downloads |
 | `subscribe` | optional: for adapters whose contents change outside the driver (the native Android cache); the hook refreshes the UI on each call |
 

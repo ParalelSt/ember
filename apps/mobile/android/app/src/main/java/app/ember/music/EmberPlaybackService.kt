@@ -1031,6 +1031,11 @@ class EmberPlaybackService : MediaLibraryService() {
             putLong("bytes", sizes.values.sum())
             putInt("count", MediaCache.fullyCached(cache).size)
             putLong("cap", MediaCache.cap)
+            val disk = runCatching { android.os.StatFs(filesDir.absolutePath) }.getOrNull()
+            if (disk != null) {
+                putLong("diskTotal", disk.totalBytes)
+                putLong("diskFree", disk.availableBytes)
+            }
         }
     }
 

@@ -24,9 +24,9 @@ class AutoCachePrefsTest {
 
     @Test fun `cap defaults to two and persists only valid choices`() {
         assertTrue(AutoCachePrefs.capGb(prefs) == 2)
-        for (gb in listOf(1, 5, 2, 9)) {
+        for (gb in listOf(0, 1, 5, 2, 9, 100, 101)) {
             AutoCachePrefs.save(prefs, true, gb)
-            assertTrue(AutoCachePrefs.capGb(prefs) == if (gb == 9) 2 else gb)
+            assertTrue(AutoCachePrefs.capGb(prefs) == gb.coerceIn(1, 100))
         }
     }
 
