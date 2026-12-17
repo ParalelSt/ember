@@ -82,7 +82,7 @@ export function StorageBar({
       <div className="mt-row flex flex-wrap gap-x-block gap-y-inset text-xs text-muted-foreground tabular-nums">
         {parts.map(p => (
           <span key={p.id} className="inline-flex items-center gap-inset">
-            <span className={`h-2 w-2 rounded-full ${p.color}`} aria-hidden="true" />
+            <span className={`h-2 w-2 rounded-full ${p.color} ${p.id === 'free' ? 'ring-1 ring-inset ring-muted-foreground/50' : ''}`} aria-hidden="true" />
             {p.label} {formatBytes(p.bytes)}
           </span>
         ))}
