@@ -82,9 +82,9 @@ describe('CollectionPage', () => {
     const stack = header.parentElement!;
     expect(stack.className).toContain('gap-stack');
     expect(stack.className).toContain('flex-col');
-    expect(stack.children).toHaveLength(3);
+    expect(stack.children).toHaveLength(4);
     expect(stack.children[0]).toBe(header);
-    expect(stack.children[2].contains(screen.getAllByText('Slow Static')[0])).toBe(true);
+    expect(stack.children[3].contains(screen.getAllByText('Slow Static')[0])).toBe(true);
     expect(screen.getByTestId('action-bar').className).toContain('gap-cluster');
     expect(screen.getByTestId('action-bar').className).not.toMatch(/(^|\s)m[tbxy]?-/);
   });
@@ -309,19 +309,25 @@ describe('CollectionPage select mode and sort', () => {
     }
   });
 
-  it('no "N songs" line under the action bar: Sort sits at its right end, after the ⋯', () => {
-    render(<SelectablePage tracks={list} over={{ actions: <a href="/transfer">Transfer</a> }} />);
-    expect(screen.queryByTestId('list-toolbar')).toBeNull();
-    expect(screen.queryByText('3 songs')).toBeNull();
-    const bar = screen.getByTestId('action-bar');
-    const sortButton = within(bar).getByTestId('sort-button');
-    expect(within(bar).getByTestId('list-search')).toHaveClass('ml-auto');
-    expect(bar.lastElementChild).toBe(sortButton.parentElement);
-    // Transfer, then the ⋯, then Sort.
-    const transfer = within(bar).getByRole('link', { name: 'Transfer' });
-    const more = within(bar).getByTestId('more-menu');
-    expect(follows(transfer, more)).toBe(true);
-    expect(follows(more, sortButton)).toBe(true);
+  it('keeps Transfer in More and phone search beside Sort', () => {
+    screenSize.desktop = false;
+    try {
+      render(<SelectablePage tracks={list} over={{
+        download: { state: 'idle', onDownload: noop, onRemove: noop, onCancel: noop, onUpdate: noop },
+        moreActions: [{ key: 'transfer', href: '/transfer', label: 'Transfer', icon: () => null, onSelect: noop }],
+      }} />);
+      const bar = within(screen.getByTestId('action-bar'));
+      expect(bar.getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual([
+        'Play', 'Shuffle', 'Download for offline', 'More options',
+      ]);
+      const line = screen.getByTestId('sort-line');
+      expect(line.firstElementChild).toBe(screen.getByTestId('list-search-toggle'));
+      expect(line).toContainElement(screen.getByTestId('sort-button'));
+      fireEvent.click(bar.getByTestId('more-menu'));
+      expect(screen.getByRole('link', { name: 'Transfer' })).toHaveAttribute('href', '/transfer');
+    } finally {
+      screenSize.desktop = true;
+    }
   });
 
   it('no Copy songs and no Sort over an import list or an empty collection', () => {
@@ -473,12 +479,12 @@ describe('CollectionPage search in list', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Search in this list', { selector: 'input' }));
   });
 
-  it('desktop: soft box in the action row, visible without tapping', () => {
+  it('desktop: soft box below the action row, visible without tapping', () => {
     setup();
     render(<CollectionPage {...props({ tracks: four })} />);
     const box = screen.getByTestId('list-search');
     expect(box.getAttribute('data-variant')).toBe('soft');
-    expect(box.parentElement).toBe(screen.getByLabelText('Shuffle').parentElement);
+    expect(box.parentElement).toBe(screen.getByTestId('sort-line'));
     expect(screen.queryByTestId('list-search-toggle')).toBeNull();
   });
 

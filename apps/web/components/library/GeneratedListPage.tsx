@@ -3,7 +3,6 @@ import { CollectionPage, type CollectionPlaybackHandle } from '@/components/libr
 import type { TrackActions } from '@/components/track/TrackList';
 import type { CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { CheckIcon, ListPlusIcon } from '@/components/icons';
-import { cn } from '@/lib/utils';
 import type { PlaybackContext, Track } from '@/types/track';
 
 export interface GeneratedListPageProps {
@@ -35,21 +34,14 @@ export function GeneratedListPage({ onSave, saving, saved, ...page }: GeneratedL
     <CollectionPage
       {...page}
       download={null}
-      actions={
-        <button
-          type="button"
-          data-testid="save-as-playlist"
-          onClick={onSave}
-          disabled={saving || saved || page.tracks.length === 0}
-          className={cn(
-            'inline-flex h-10 items-center gap-cluster rounded-full border border-border px-block text-sm font-medium transition-colors',
-            'hover:bg-card disabled:opacity-60',
-          )}
-        >
-          {saved ? <CheckIcon className="size-4" /> : <ListPlusIcon className="size-4" />}
-          {saved ? 'Saved' : saving ? 'Saving…' : 'Save as playlist'}
-        </button>
-      }
+      moreActions={[{
+        key: 'save-as-playlist',
+        testId: 'save-as-playlist',
+        label: saved ? 'Saved' : saving ? 'Saving…' : 'Save as playlist',
+        icon: saved ? CheckIcon : ListPlusIcon,
+        disabled: saving || saved || page.tracks.length === 0,
+        onSelect: onSave,
+      }]}
     />
   );
 }

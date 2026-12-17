@@ -145,6 +145,20 @@ describe('useExecuteRecordPlay: Recently played pin re-sync', () => {
 });
 
 describe('useExecuteToggleLike: Liked songs pin re-sync', () => {
+  it('a newest-N download stays frozen after a like', async () => {
+    useOfflineStore.setState({
+      pins: [{ id: LIKED_PIN, name: 'Liked songs', total: 1, done: 1, failed: 0, downloading: false, trackIds: ['t1'] }],
+      pinLimits: { [LIKED_PIN]: 1 },
+    });
+    api.like.mockResolvedValue({});
+    api.getLikes.mockResolvedValue({ tracks: [makeTrack('t2'), makeTrack('t1')] });
+    const { result } = renderHook(() => useExecuteToggleLike(), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ track: makeTrack('t2'), wasLiked: false }); });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pinListSpy).not.toHaveBeenCalled();
+    useOfflineStore.setState({ pinLimits: {} });
+  });
+
   it('a re-pin the app refuses after a like is not left as an unhandled error', async () => {
     useOfflineStore.setState({
       pins: [{ id: LIKED_PIN, name: 'Liked songs', total: 1, done: 1, failed: 0, downloading: false, trackIds: ['t1'] }],

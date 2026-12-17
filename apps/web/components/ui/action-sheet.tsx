@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
  *  desktop and an ActionSheet on a phone. */
 export interface MenuAction {
   key: string;
+  testId?: string;
+  disabled?: boolean;
   label: string;
   icon: ComponentType<{ className?: string }>;
   onSelect: () => void;

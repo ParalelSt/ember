@@ -14,6 +14,9 @@ interface OfflineState {
   /** Playlist IDs (or LIKED_PIN) with a complete download: OPFS on the web,
    *  or a native pin whose done count equals its total. */
   downloaded: string[];
+  /** A missing limit means the whole collection, including pre-picker pins. */
+  pinLimits: Record<string, number>;
+  setPinLimit: (id: string, limit?: number) => void;
   /** In-flight downloads keyed by playlist id, ephemeral. */
   inFlight: Record<string, InFlight>;
   /** Sum of bytes across all downloaded playlists. */
@@ -48,13 +51,20 @@ interface OfflineState {
   setWebFiles: (files: Record<string, string>) => void;
 }
 
-/** Persisted slice: downloaded ids + totalBytes only. Keeps the UI from
+/** Persisted slice: downloaded ids, limits, bytes and native file data. Keeps the UI from
  *  blinking "not downloaded" while OPFS is being inspected at cold start.
  *  inFlight is ephemeral on purpose. */
 export const useOfflineStore = create<OfflineState>()(
   persist(
     (set) => ({
       downloaded: [],
+      pinLimits: {},
+      setPinLimit: (id, limit) => set((s) => {
+        const pinLimits = { ...s.pinLimits };
+        if (limit === undefined) delete pinLimits[id];
+        else pinLimits[id] = limit;
+        return { pinLimits };
+      }),
       inFlight: {},
       totalBytes: 0,
       hydrated: false,
@@ -140,6 +150,7 @@ export const useOfflineStore = create<OfflineState>()(
       name: 'ember.offline.v1',
       partialize: (s) => ({
         downloaded: s.downloaded,
+        pinLimits: s.pinLimits,
         totalBytes: s.totalBytes,
         pins: s.pins,
         trackFiles: s.trackFiles,

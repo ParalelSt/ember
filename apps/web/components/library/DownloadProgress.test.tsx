@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { DownloadProgress } from './DownloadProgress';
-import { LikedOfflineCard } from './LikedOfflineCard';
 
 const actions = { onDownload: vi.fn(), onUpdate: vi.fn(), onCancel: vi.fn(), onRemove: vi.fn() };
 
@@ -20,17 +19,4 @@ it('shows only a session result and allows dismissal', () => {
   expect(screen.getByTestId('download-summary')).toHaveTextContent('Download finished4 saved1 failed');
   fireEvent.click(screen.getByLabelText('Dismiss'));
   expect(screen.queryByTestId('download-summary')).toBeNull();
-});
-
-it('offers the shared download action only for nonempty idle likes', () => {
-  const card = (state: 'idle' | 'downloading' | 'downloaded' | 'stale', count = 3) =>
-    <LikedOfflineCard download={{ ...actions, state }} count={count} />;
-  const { rerender } = render(card('idle'));
-  expect(screen.getByTestId('liked-offline-card')).toHaveTextContent('Take your liked songs offline3 songs');
-  fireEvent.click(screen.getByText('Download'));
-  expect(actions.onDownload).toHaveBeenCalledOnce();
-  for (const hidden of [card('idle', 0), card('downloading'), card('downloaded'), card('stale')]) {
-    rerender(hidden);
-    expect(screen.queryByTestId('liked-offline-card')).toBeNull();
-  }
 });

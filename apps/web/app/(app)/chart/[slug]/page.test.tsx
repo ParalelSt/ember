@@ -74,6 +74,7 @@ describe('/chart/[slug]', () => {
 
   it('saves today\'s songs as a playlist named after the chart', async () => {
     await open('rock');
+    fireEvent.click(screen.getByTestId('more-menu'));
     fireEvent.click(screen.getByTestId('save-as-playlist'));
     expect(state.mutate).toHaveBeenCalledTimes(1);
     const [{ name, tracks }] = state.mutate.mock.calls[0];
@@ -88,3 +89,6 @@ describe('/chart/[slug]', () => {
     expect(screen.getByText('Chart not found.')).toBeInTheDocument();
   });
 });
+
+vi.mock('@/components/ui/sheet', () => import('@/test-utils/dialogMock'));
+vi.mock('@/components/ui/dropdown-menu', () => import('@/test-utils/dropdownMenuMock'));

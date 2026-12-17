@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LikedOfflineCard } from '@/components/library/LikedOfflineCard';
 import { CollectionPage } from '@/components/library/CollectionPage';
 import { ReplaceTrackDialog } from '@/components/track/menus/ReplaceTrackDialog';
 import { renderTrackMenu, TrackMenu } from '@/components/track/menus/TrackMenu';
@@ -48,7 +46,7 @@ function NewLikedPage() {
   const tracks = useMemo(() => sortCollection(rawTracks, sort, DEFAULT_LIKED_SORT), [rawTracks, sort]);
   const selection = useTrackSelection(tracks);
   const playback = useCollectionPlayback(tracks, context);
-  const download = useOfflinePin(REF, titleFor(REF), tracks);
+  const download = useOfflinePin(REF, titleFor(REF), rawTracks);
   const trackActions = useTrackActions();
   const replaceLike = useExecuteReplaceLike();
   const [pendingReplace, setPendingReplace] = useState<Track | null>(null);
@@ -106,22 +104,17 @@ function NewLikedPage() {
       trailing={trailing}
       playback={playback}
       download={download}
-      banner={<LikedOfflineCard download={download} count={tracks.length} />}
       hideActions={offlineEmpty}
       onReplaceTrack={setPendingReplace}
       sort={{ value: sort, onChange: setSort }}
-      actions={
-        isOnline ? (
-          <Link
-            href={LIKED_TRANSFER_HREF}
-            data-testid="liked-transfer-button"
-            className="inline-flex h-10 items-center gap-cluster rounded-full border border-border px-block text-sm font-medium transition-colors hover:bg-card"
-          >
-            <UploadIcon className="size-4" />
-            Transfer
-          </Link>
-        ) : undefined
-      }
+      moreActions={isOnline ? [{
+        key: 'transfer',
+        testId: 'liked-transfer-button',
+        label: 'Transfer',
+        icon: UploadIcon,
+        href: LIKED_TRANSFER_HREF,
+        onSelect: () => {},
+      }] : undefined}
       selection={selection}
       addedLabel={addedLabel}
       selectionBar={

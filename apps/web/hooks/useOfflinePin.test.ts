@@ -77,3 +77,46 @@ it('summarizes native completion on this page and ignores an earlier pin', () =>
   unmount();
   useOfflineStore.setState(useOfflineStore.getInitialState());
 });
+
+it('pins the newest songs by date and keeps the limit across a remount and Update', async () => {
+  const songs = Array.from({ length: 201 }, (_, i) => ({
+    ...makeTrack({ id: String(i) }), addedAt: new Date(2026, 0, i + 1).toISOString(),
+  }));
+  const ref = { kind: 'playlist', id: 'limited' } as const;
+  downloadPlaylist.mockResolvedValue({ saved: 100, failed: 0 });
+  const first = renderHook(() => useOfflinePin(ref, 'Mix', songs));
+  await act(() => first.result.current!.onDownload(100));
+  expect(downloadPlaylist).toHaveBeenCalledWith(expect.anything(), songs.slice(-100).reverse());
+  first.unmount();
+  useOfflineStore.setState({ downloaded: [ref.id] });
+  const changed = [...songs, { ...songs[0], id: 'new', addedAt: '2027-01-01' }];
+  const { isStale } = await import('@/lib/offline');
+  vi.mocked(isStale).mockResolvedValueOnce(true);
+  const next = renderHook(() => useOfflinePin(ref, 'Mix', changed));
+  await act(async () => {});
+  expect(next.result.current!.state).toBe('stale');
+  expect(downloadPlaylist).toHaveBeenCalledTimes(1);
+  await act(() => next.result.current!.onUpdate());
+  expect(downloadPlaylist).toHaveBeenLastCalledWith(expect.anything(), changed.slice(-100).reverse());
+  next.unmount();
+  useOfflineStore.setState(useOfflineStore.getInitialState());
+});
+
+it('updates a native liked pin with the newest likes only', async () => {
+  vi.stubGlobal('Capacitor', { Plugins: { EmberOffline: {} } });
+  const { pinList } = await import('@/lib/offline');
+  vi.mocked(pinList).mockResolvedValue(undefined);
+  const likes = Array.from({ length: 205 }, (_, i) => makeTrack({ id: String(i) }));
+  const { result, rerender, unmount } = renderHook(
+    (songs) => useOfflinePin({ kind: 'liked' }, 'Likes', songs), { initialProps: likes },
+  );
+  await act(() => result.current!.onDownload(100));
+  expect(pinList).toHaveBeenCalledWith('liked', 'Likes', likes.slice(0, 100));
+  const changed = [makeTrack({ id: 'new' }), ...likes];
+  rerender(changed);
+  expect(pinList).toHaveBeenCalledTimes(1);
+  await act(() => result.current!.onUpdate());
+  expect(pinList).toHaveBeenLastCalledWith('liked', 'Likes', changed.slice(0, 100));
+  unmount();
+  useOfflineStore.setState(useOfflineStore.getInitialState());
+});

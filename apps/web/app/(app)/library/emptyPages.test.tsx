@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/page/EmptyState';
 
 // What Liked songs and Recently played hand to the empty collection. The page
 // shell and CollectionPage's own wiring have their own tests.
+const collection = vi.hoisted(() => vi.fn());
 const online = vi.hoisted(() => ({ value: true }));
 
 vi.mock('next/link', () => ({
@@ -13,9 +14,10 @@ vi.mock('next/link', () => ({
 vi.mock('@/lib/useOnline', () => ({ useOnline: () => online.value }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('@/components/library/CollectionPage', () => ({
-  CollectionPage: ({ emptyMessage, empty }: { emptyMessage: string; empty?: object }) => (
-    <EmptyState {...empty}>{emptyMessage}</EmptyState>
-  ),
+  CollectionPage: (props: { emptyMessage: string; empty?: object }) => {
+    collection(props);
+    return <EmptyState {...props.empty}>{props.emptyMessage}</EmptyState>;
+  },
 }));
 vi.mock('@/components/track/menus/ReplaceTrackDialog', () => ({ ReplaceTrackDialog: () => null }));
 vi.mock('@/components/track/menus/TrackMenu', () => ({ renderTrackMenu: () => null, TrackMenu: () => null }));
@@ -66,4 +68,11 @@ describe.each([
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByTestId('empty-icon')).toBeNull();
   });
+});
+
+it('puts Transfer in the liked menu and supplies no offline banner', () => {
+  render(<LikedPage />);
+  const props = collection.mock.lastCall![0];
+  expect(props.banner).toBeUndefined();
+  expect(props.moreActions).toMatchObject([{ label: 'Transfer', href: '/transfer?from=%2Flibrary%2Fliked' }]);
 });

@@ -59,9 +59,6 @@ export interface CollectionPageProps {
   context: PlaybackContext;
   playback: CollectionPlaybackHandle;
   download: CollectionDownload | null;
-  /** Loose buttons after Play, Shuffle and Download (Transfer, Save as
-   *  playlist). */
-  actions?: ReactNode;
   /** The page's own rows in the ⋯ menu, after Copy songs to… and Edit
    *  order (a playlist's Collaborate, Rename, Delete). */
   moreActions?: MenuAction[];
@@ -90,7 +87,7 @@ export interface CollectionPageProps {
   hideActions?: boolean;
   /** Number the rows 1, 2, 3 (a ranked list, like a chart). */
   showRank?: boolean;
-  /** The Sort button, at the right end of the action bar. The page sorts
+  /** The Sort button sits beside search. The page sorts
    *  `tracks` itself (hooks/useCollectionSort) and hands the sorted list
    *  in. */
   sort?: { value: SortState; onChange: (sort: SortState) => void };
@@ -150,7 +147,6 @@ export function CollectionPage({
   context,
   playback,
   download,
-  actions,
   moreActions,
   moreLabel,
   moreName,
@@ -190,7 +186,7 @@ export function CollectionPage({
   const shown = useMemo(() => filterTracks(tracks, q), [tracks, q]);
   // Desktop: the box is always there. Phone: the icon reveals it.
   const boxVisible = canSearch && (isDesktop || searchOpen || filtering);
-  // Desktop: soft box in the action row. Phone: underline box above the songs.
+  // Desktop: soft box next to Sort. Phone: underline box above the songs.
   // Pages of 50 on the plain list only; edit order works on the whole list.
   const paginated = !list && !editingOrder && shown.length > PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
@@ -244,7 +240,22 @@ export function CollectionPage({
           : []),
         ...(moreActions ?? []),
       ];
-  const hasActions = !hideActions || canSearch || !!download || !!actions || menu.length > 0 || selecting || showSort;
+  const phoneSearch = canSearch && !isDesktop && (
+    <button
+      type="button"
+      data-testid="list-search-toggle"
+      aria-label="Search in this list"
+      aria-pressed={searchOpen}
+      onClick={() => {
+        if (searchOpen) setQuery('');
+        setSearchOpen(!searchOpen);
+      }}
+      className={cn(ACTION_CIRCLE, searchOpen && ACTION_CIRCLE_ON)}
+    >
+      <SearchIcon className="h-5 w-5" />
+    </button>
+  );
+  const hasActions = !hideActions || canSearch || !!download || menu.length > 0 || selecting || showSort;
   return (
     <div>
       <div className="flex flex-col gap-stack">
@@ -258,7 +269,8 @@ export function CollectionPage({
           coverLabel={coverLabel}
           coverBusy={coverBusy}
         />
-          {hasActions && <ActionBar>
+        {hasActions && (
+          <ActionBar>
             {!hideActions && (
               <>
                 <PlayButton onClick={playback.play} disabled={!tracks.length} />
@@ -275,8 +287,7 @@ export function CollectionPage({
                 </button>
               </>
             )}
-            {download && <DownloadButton {...download} />}
-            {actions}
+            {download && <DownloadButton {...download} collection={{ name: title, count: tracks.length }} />}
             {selecting && (
               <button
                 type="button"
@@ -289,21 +300,13 @@ export function CollectionPage({
                 Done
               </button>
             )}
-            {canSearch && !isDesktop && (
-              <button
-                type="button"
-                data-testid="list-search-toggle"
-                aria-label="Search in this list"
-                aria-pressed={searchOpen}
-                onClick={() => {
-                  if (searchOpen) setQuery('');
-                  setSearchOpen(!searchOpen);
-                }}
-                className={cn(ACTION_CIRCLE, searchOpen && ACTION_CIRCLE_ON)}
-              >
-                <SearchIcon className="h-5 w-5" />
-              </button>
-            )}
+            <MoreMenu actions={menu} label={moreLabel} name={moreName} />
+            {!showSort && phoneSearch && <div className="ml-auto">{phoneSearch}</div>}
+          </ActionBar>
+        )}
+        {(showSort || (canSearch && isDesktop)) && (
+          <div data-testid="sort-line" className="flex items-center gap-cluster">
+            {phoneSearch}
             {canSearch && isDesktop && (
               <ListSearchBox
                 value={query}
@@ -312,13 +315,13 @@ export function CollectionPage({
                 className="ml-auto w-[260px]"
               />
             )}
-            <MoreMenu actions={menu} label={moreLabel} name={moreName} />
             {showSort && (
               <div className={cn(!(canSearch && isDesktop) && 'ml-auto')}>
                 <SortMenu sort={sort.value} onChange={sort.onChange} />
               </div>
             )}
-          </ActionBar>}
+          </div>
+        )}
         {banner}
         {download && <DownloadProgress {...download} />}
         {list ?? (tracks.length === 0 ? (

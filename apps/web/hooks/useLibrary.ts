@@ -395,6 +395,9 @@ function syncLikedPin(qc: QueryClient) {
   if (!nativeOfflinePresent()) return;
   const pin = useOfflineStore.getState().pins.find((p) => p.id === LIKED_PIN);
   if (!pin) return;
+  // A chosen "newest N" download is frozen until the person taps Update;
+  // only a whole-list download follows every like.
+  if (useOfflineStore.getState().pinLimits[LIKED_PIN] !== undefined) return;
   const likes = qc.getQueryData<Track[]>(QK.likes) ?? [];
   // A re-pin restarts the download service, which flashes its "Preparing
   // downloads" notification even when there is nothing to do. onSettled

@@ -108,7 +108,7 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
   const tracks = useMemo(() => sortCollection(rawTracks, sort, DEFAULT_PLAYLIST_SORT), [rawTracks, sort]);
   const selection = useTrackSelection(tracks);
   const playback = useCollectionPlayback(tracks, context);
-  const download = useOfflinePin(ref, name, tracks);
+  const download = useOfflinePin(ref, name, rawTracks);
   const trackActions = useTrackActions();
 
   // An imported playlist: follow its job, and refetch the tracks whenever

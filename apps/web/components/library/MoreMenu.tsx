@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Fragment, useState, type ReactNode } from 'react';
 import {
   DropdownMenu,
@@ -50,9 +51,11 @@ export function MoreMenu({ actions, label = 'More options', name, testId = 'more
           {actions.map((a) => (
             <ActionSheetItem
               key={a.key}
+              href={a.href}
+              disabled={a.disabled}
               icon={a.icon}
               tone={a.destructive ? 'destructive' : undefined}
-              testId={`menu-${a.key}`}
+              testId={a.testId ?? `menu-${a.key}`}
               onSelect={() => {
                 setOpen(false);
                 a.onSelect();
@@ -76,7 +79,9 @@ export function MoreMenu({ actions, label = 'More options', name, testId = 'more
           <Fragment key={a.key}>
             {a.destructive && i > 0 && <DropdownMenuSeparator />}
             <DropdownMenuItem
-              data-testid={`menu-${a.key}`}
+              data-testid={a.testId ?? `menu-${a.key}`}
+              render={a.href ? <Link href={a.href} /> : undefined}
+              disabled={a.disabled}
               variant={a.destructive ? 'destructive' : undefined}
               onClick={a.onSelect}
             >

@@ -58,6 +58,7 @@ describe('/mix/[key]', () => {
 
   it('saves the mix as a playlist', async () => {
     await open('rock-metal');
+    fireEvent.click(screen.getByTestId('more-menu'));
     fireEvent.click(screen.getByTestId('save-as-playlist'));
     const [{ name, tracks }] = state.mutate.mock.calls[0];
     expect(name).toMatch(/^Rock & Metal mix, \d{1,2} \w{3}$/);
@@ -86,6 +87,7 @@ describe('/mix/[key]', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New to you');
     expect(screen.getByText('Discover')).toBeInTheDocument();
     expect(screen.getByTestId('collection-meta').textContent).toBe('3 songs · New every Monday');
+    fireEvent.click(screen.getByTestId('more-menu'));
     fireEvent.click(screen.getByTestId('save-as-playlist'));
     expect(state.mutate.mock.calls[0][0].name).toMatch(/^New to you mix, \d{1,2} \w{3}$/);
   });
@@ -97,3 +99,6 @@ describe('/mix/[key]', () => {
     expect(screen.getByText('Throwback')).toBeInTheDocument();
   });
 });
+
+vi.mock('@/components/ui/sheet', () => import('@/test-utils/dialogMock'));
+vi.mock('@/components/ui/dropdown-menu', () => import('@/test-utils/dropdownMenuMock'));

@@ -514,12 +514,13 @@ export async function isStale(playlistId: string, liveTrackIds: string[]): Promi
 export async function clearAllDownloads(): Promise<void> {
   if (nativeOfflinePresent()) {
     useOfflineStore.getState().setNativeStatus(await nativeClearAll());
+    useOfflineStore.setState({ pinLimits: {} });
     return;
   }
   const root = await getOpfsRoot();
   await deleteEntry(root, PLAYLISTS_DIR, { recursive: true });
   await deleteEntry(root, META_FILE);
   await notifySwIndex({ type: 'index-remove', videoIds: '*' });
-  useOfflineStore.setState({ downloaded: [], totalBytes: 0, inFlight: {} });
+  useOfflineStore.setState({ downloaded: [], totalBytes: 0, inFlight: {}, pinLimits: {} });
   await indexWebFiles();
 }
