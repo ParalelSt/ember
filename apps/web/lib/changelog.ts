@@ -26,6 +26,19 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '0-7-57',
+    version: '0.7.57',
+    date: '2026-12-17',
+    title: 'Ember works offline',
+    summary: "Your music keeps playing with no connection, and the app opens even when you're offline.",
+    bullets: [
+      'Download a playlist or Liked songs: pick songs, choose how many, or get them all. You confirm before anything downloads.',
+      'Songs you played recently and songs Ember saved ahead of time also play offline, under Recently played and Cached songs.',
+      "When the connection comes back, Ember switches back to the full app without stopping your song.",
+      'Pick how much space saved songs can use in Settings > Downloads: 1, 2 or 5 GB.',
+    ],
+  },
+  {
     id: '0-7-56',
     version: '0.7.56',
     date: '2026-12-11',
