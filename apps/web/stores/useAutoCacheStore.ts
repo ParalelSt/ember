@@ -62,8 +62,12 @@ export const useAutoCacheStore = create<AutoCacheState>()((set, get) => ({
     get().refresh();
   },
   refresh: () => {
-    const { adapter } = get();
-    set({ cachedIds: new Set(adapter.entries().keys()), stats: adapter.stats() });
+    const { adapter, cachedIds } = get();
+    const next = new Set(adapter.entries().keys());
+    const same = next.size === cachedIds.size && [...next].every((id) => cachedIds.has(id));
+    // Keep the old Set when nothing changed: every song list reads it, and a
+    // new object would redraw them all on each refresh.
+    set(same ? { stats: adapter.stats() } : { cachedIds: next, stats: adapter.stats() });
   },
   setInFlight: (inFlight) => set({ inFlight }),
   setOnline: (online) => set({ online }),
