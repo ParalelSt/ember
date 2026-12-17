@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { LikedOfflineCard } from '@/components/library/LikedOfflineCard';
 import { CollectionPage } from '@/components/library/CollectionPage';
 import { ReplaceTrackDialog } from '@/components/track/menus/ReplaceTrackDialog';
 import { renderTrackMenu, TrackMenu } from '@/components/track/menus/TrackMenu';
@@ -105,6 +106,7 @@ function NewLikedPage() {
       trailing={trailing}
       playback={playback}
       download={download}
+      banner={<LikedOfflineCard download={download} count={tracks.length} />}
       hideActions={offlineEmpty}
       onReplaceTrack={setPendingReplace}
       sort={{ value: sort, onChange: setSort }}

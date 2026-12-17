@@ -1,5 +1,11 @@
-import { Button } from '@/components/ui/button';
-import { CheckIcon, CloudDownloadIcon, XCircleIcon } from '@/components/icons';
+'use client';
+
+import { useState } from 'react';
+import { CheckIcon, DownloadIcon } from '@/components/icons';
+import { ACTION_CIRCLE, ACTION_CIRCLE_ON } from '@/components/page/ActionBar';
+import { ProgressRing } from '@/components/primitives/ProgressRing';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { cn } from '@/lib/utils';
 
 export interface DownloadButtonProps {
   state: 'idle' | 'downloading' | 'downloaded' | 'stale';
@@ -17,45 +23,47 @@ export interface DownloadButtonProps {
   onUpdate: () => void;
 }
 
-/** Presentational only: the three-way (four counting stale) offline download
- *  button. Which callback fires and what it looks like is entirely driven by
- *  `state`; the caller (useOfflinePin) owns what each state means. */
 export function DownloadButton({ state, progress, disabled, native, onDownload, onCancel, onRemove, onUpdate }: DownloadButtonProps) {
-  if (state === 'downloading') {
-    return (
-      <Button variant="outline" size="sm" onClick={onCancel} title="Cancel download">
-        <XCircleIcon className="h-4 w-4" />
-        Downloading…
-        {progress && <span className="tabular-nums">{progress.current}/{progress.total}</span>}
-      </Button>
-    );
-  }
-  if (state === 'downloaded') {
-    return (
-      <Button variant="outline" size="sm" onClick={onRemove} title="Remove offline copy" className="text-ember border-ember/40">
-        <CheckIcon className="h-4 w-4" />
-        Downloaded
-      </Button>
-    );
-  }
-  if (state === 'stale') {
-    return (
-      <Button variant="outline" size="sm" onClick={onUpdate} title="Update offline copy">
-        <CloudDownloadIcon className="h-4 w-4" />
-        Update download
-      </Button>
-    );
-  }
+  const [confirming, setConfirming] = useState(false);
+  const actions = {
+    idle: ['Download for offline', onDownload],
+    downloading: ['Cancel download', onCancel],
+    downloaded: ['Downloaded, remove offline copy', () => setConfirming(true)],
+    stale: ['Update offline copy', onUpdate],
+  } as const;
+  const [label, action] = actions[state];
+  const idleTitle = native ? 'Save this collection for offline playback' : 'Plays offline while Ember stays open in this tab';
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={onDownload}
-      disabled={disabled}
-      title={native ? 'Save this collection for offline playback' : 'Plays offline while Ember stays open in this tab'}
-    >
-      <CloudDownloadIcon className="h-4 w-4" />
-      Download for offline
-    </Button>
+    <>
+      <button
+        type="button"
+        className={cn(ACTION_CIRCLE, state === 'downloaded' && ACTION_CIRCLE_ON)}
+        aria-label={label}
+        title={state === 'idle' ? idleTitle : label}
+        disabled={state === 'idle' && disabled}
+        onClick={action}
+      >
+        {state === 'downloading' ? (
+          <ProgressRing done={progress?.current ?? 0} total={progress?.total ?? 0} size={22} label="Download progress" />
+        ) : state === 'downloaded' ? (
+          <CheckIcon size={22} />
+        ) : (
+          <span className="relative">
+            <DownloadIcon size={22} />
+            {state === 'stale' && <span className="absolute -right-1 -top-1 size-2 rounded-full bg-ember" />}
+          </span>
+        )}
+      </button>
+      {state === 'downloaded' && (
+        <ConfirmDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          title="Remove the offline copy?"
+          confirmLabel="Remove"
+          variant="destructive"
+          onConfirm={onRemove}
+        />
+      )}
+    </>
   );
 }

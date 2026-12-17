@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import type { DownloadButtonProps } from '@/components/library/DownloadButton';
+import type { CollectionDownload } from '@/components/library/DownloadProgress';
 import { pinIdFor, type CollectionRef } from '@/lib/collections';
 import { cancelDownload, downloadPlaylist, isStale, pinList, playableFor, removeDownload, type DownloadResult } from '@/lib/offline';
 import { nativeOfflinePresent, useNativeOfflinePresent, useOfflineDownloadAllowed } from '@/lib/offlineNative';
@@ -11,10 +11,10 @@ import { useOnline } from '@/lib/useOnline';
 import type { Track } from '@/types/track';
 
 /** Offline pin state and actions for one collection, shaped as
- *  DownloadButtonProps (or null when offline downloads aren't available
+ *  CollectionDownload (or null when offline downloads aren't available
  *  here). System lists (Liked, Recent, Uploads) can only be pinned through
  *  the native plugin; a playlist can also fall back to browser storage. */
-export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[]): DownloadButtonProps | null {
+export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[]): CollectionDownload | null {
   const isOnline = useOnline();
   // Read through useSyncExternalStore so the server render and the first
   // client paint agree (the button would otherwise flicker in on hydration).
@@ -38,10 +38,37 @@ export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[])
     return () => { cancelled = true; };
   }, [downloaded, isOnline, id, tracks]);
 
-  const save = () =>
-    ref.kind === 'playlist'
-      ? downloadPlaylist({ id: ref.id, name, created_at: '', artwork_url: null }, tracks)
-      : pinList(id, name, tracks).then(() => null);
+  const [summary, setSummary] = useState<DownloadResult & { id: string }>();
+
+  // Only a transition observed on this page counts. Hydrating an old pin
+  // has no preceding in-flight state.
+  useEffect(() => {
+    if (!nativePresent) return;
+    return useOfflineStore.subscribe((next, prev) => {
+      if (!prev.inFlight[id] || next.inFlight[id]) return;
+      const pin = next.pins.find((p) => p.id === id);
+      if (pin && pin.total && pin.done + pin.failed === pin.total) {
+        setSummary({ id, saved: pin.done, failed: pin.failed });
+      }
+    });
+  }, [id, nativePresent]);
+
+  const save = async () => {
+    setSummary(undefined);
+    const result = ref.kind === 'playlist'
+      ? await downloadPlaylist({ id: ref.id, name, created_at: '', artwork_url: null }, tracks)
+      : await pinList(id, name, tracks).then(() => null);
+    if (result) {
+      setSummary({ id, ...result });
+    } else {
+      // A native pin can already be complete when all files are cached.
+      const pin = useOfflineStore.getState().pins.find((p) => p.id === id);
+      if (pin && pin.total && pin.done === pin.total) {
+        setSummary({ id, saved: pin.done, failed: 0 });
+      }
+    }
+    return result;
+  };
 
   /** ", 3 of 40 couldn't be saved": the tracks a browser-storage download
    *  skipped because they failed. Empty when nothing did. */
@@ -79,6 +106,7 @@ export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[])
   const onRemove = async () => {
     try {
       await removeDownload(id);
+      setSummary(undefined);
       toast.success(`Removed offline copy of "${name}"`);
     } catch {
       toast.error(`Couldn't remove that, please try again.`);
@@ -90,6 +118,7 @@ export function useOfflinePin(ref: CollectionRef, name: string, tracks: Track[])
   return {
     state: inFlight ? 'downloading' : downloaded ? (stale ? 'stale' : 'downloaded') : 'idle',
     progress: inFlight ? { current: inFlight.current, total: inFlight.total } : undefined,
+    summary: summary?.id === id ? summary : undefined,
     disabled: tracks.length === 0,
     native: nativePresent,
     onDownload,

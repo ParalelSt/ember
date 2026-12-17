@@ -479,14 +479,16 @@ describe('safe-area insets', () => {
 
   // The bundled offline page (apps/mobile/public/offline.html) is its own
   // document on its own origin: it cannot use globals.css, so it carries the
-  // same rule and spends it on its header and its fixed player bar.
+  // same rule and spends it on its header, its bottom navigation, and the
+  // player bar that sits on top of that navigation.
   it('is what the Android offline page spends too', () => {
     const offline = readFileSync(join(ROOT, '../mobile/public/offline.html'), 'utf8');
     expect(offline).toContain('--safe-top: max(env(safe-area-inset-top, 0px), var(--ember-inset-top, 0px));');
     expect(offline).toContain('--safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--ember-inset-bottom, 0px));');
-    expect(offline).toContain('padding: calc(var(--safe-top) + 20px) 20px 8px;');
-    expect(offline).toContain('padding: 12px 16px calc(var(--safe-bottom) + 12px);');
-    expect(offline).toContain('body { padding: 0 0 calc(96px + var(--safe-bottom)); }');
+    expect(offline).toContain('.shell-header { height:calc(56px + var(--safe-top)); padding:var(--safe-top) 12px 0; }');
+    expect(offline).toContain('.nav { padding:0 0 var(--safe-bottom);height:calc(53px + var(--safe-bottom)); }');
+    expect(offline).toContain('.bar { bottom:calc(53px + var(--safe-bottom));');
+    expect(offline).toContain('body { padding-bottom:calc(160px + var(--safe-bottom)); }');
     // No env()-only inset left behind for the page to fall back on.
     expect(offline.split('env(safe-area-inset-').length - 1).toBe(2);
   });

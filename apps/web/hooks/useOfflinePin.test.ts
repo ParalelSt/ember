@@ -3,6 +3,7 @@
  *  failing the whole playlist. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { useOfflineStore } from '@/stores/useOfflineStore';
 import { makeTrack } from '@/test-utils/fakeBackend';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -43,6 +44,7 @@ describe('useOfflinePin (browser storage)', () => {
 
     await act(() => result.current!.onDownload());
 
+    expect(result.current?.summary).toMatchObject({ saved: 37, failed: 3 });
     expect(toast.success).toHaveBeenCalledWith('Downloaded "Mix", 3 of 40 couldn\'t be saved');
   });
 
@@ -54,4 +56,24 @@ describe('useOfflinePin (browser storage)', () => {
 
     expect(toast.success).toHaveBeenCalledWith('Downloaded "Mix"');
   });
+});
+
+it('summarizes native completion on this page and ignores an earlier pin', () => {
+  vi.stubGlobal('Capacitor', { Plugins: { EmberOffline: {} } });
+  const status = (done: number, failed: number, downloading: boolean) => {
+    useOfflineStore.getState().setNativeStatus({
+      pins: [{ id: 'liked', name: 'Likes', trackIds: [], total: 40, done, failed, downloading }],
+      trackFiles: {},
+      totalBytes: 0,
+    });
+  };
+  status(40, 0, false);
+  const { result, unmount } = renderHook(() => useOfflinePin({ kind: 'liked' }, 'Likes', tracks));
+  expect(result.current?.summary).toBeUndefined();
+  act(() => status(23, 0, true));
+  expect(result.current?.state).toBe('downloading');
+  act(() => status(38, 2, false));
+  expect(result.current?.summary).toMatchObject({ saved: 38, failed: 2 });
+  unmount();
+  useOfflineStore.setState(useOfflineStore.getInitialState());
 });

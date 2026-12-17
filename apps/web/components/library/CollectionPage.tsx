@@ -12,7 +12,8 @@ import type { SortState } from '@/lib/playlistCopy';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionHeader } from '@/components/page/CollectionHeader';
 import { ACTION_CIRCLE, ACTION_CIRCLE_ON, ActionBar } from '@/components/page/ActionBar';
-import { DownloadButton, type DownloadButtonProps } from '@/components/library/DownloadButton';
+import { DownloadProgress, type CollectionDownload } from './DownloadProgress';
+import { DownloadButton } from '@/components/library/DownloadButton';
 import type { CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { cn } from '@/lib/utils';
 import { filterTracks } from '@/lib/listSearch';
@@ -57,7 +58,7 @@ export interface CollectionPageProps {
   tracks: Track[];
   context: PlaybackContext;
   playback: CollectionPlaybackHandle;
-  download: DownloadButtonProps | null;
+  download: CollectionDownload | null;
   /** Loose buttons after Play, Shuffle and Download (Transfer, Save as
    *  playlist). */
   actions?: ReactNode;
@@ -319,6 +320,7 @@ export function CollectionPage({
             )}
           </ActionBar>}
         {banner}
+        {download && <DownloadProgress {...download} />}
         {list ?? (tracks.length === 0 ? (
           <EmptyState {...empty}>{emptyMessage}</EmptyState>
         ) : (
