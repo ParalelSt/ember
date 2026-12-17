@@ -46,11 +46,11 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ['--
 
 /** One page with the fake plugin injected. `pins`/`files` shape the status;
  *  `art` is trackId -> absolute local art path (status().artFiles). */
-async function open({ plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
+async function open({ native = false, plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
   const ctx = await browser.newContext();
   // What MainActivity registers as a document-start script for this page.
   if (themeScript) await ctx.addInitScript({ content: themeScript });
-  await ctx.addInitScript(({ plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
+  await ctx.addInitScript(({ native, plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
     window.__calls = [];
     window.__probes = 0;
     // reachOn: 0 = the retry probe always passes; N = passes from the Nth
@@ -69,7 +69,7 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
     const tracksById = {
       p1: [
         { id: 't1', title: 'First Song', artist: 'Artist One', genres: [' Rock ', 'ROCK'], genreTags: 'Jazz, Blues' },
-        { id: 't2', title: 'Second Song', artist: 'Artist Two', genre: 'Pop, rock' },
+        { id: 't2', streamUrl: '/stream/t2', title: 'Second Song', artist: 'Artist Two', genre: 'Pop, rock' },
         { id: 't3', title: 'Undownloaded', artist: 'Artist Three', genreTags: ['Jazz'] },
       ],
       p2: [{ id: 't4', title: 'Liked Song', artist: 'Artist Four' }],
@@ -90,7 +90,15 @@ async function open({ plugin = true, pins, files, art = {}, artBytes = null, the
         },
       },
     };
-  }, { plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
+    if (native) {
+      const player = window.Capacitor.Plugins.EmberPlayer = {
+        addListener(event, cb) { if (event === 'state') window.__state = cb; },
+      };
+      for (const method of ['setQueue', 'play', 'pause', 'next', 'prev', 'seek']) {
+        player[method] = async (args) => { window.__calls.push([method, args]); };
+      }
+    }
+  }, { native, plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
   // Nothing here needs real decoding, and a fake path would stall on load.
@@ -117,6 +125,43 @@ async function openRoadtrip(page) {
   await page.locator('.collection').filter({ hasText: 'Roadtrip' }).click();
   // Ignore metadata and paused state from priming the mini player on Home.
   await page.evaluate(() => { window.__calls.length = 0; });
+}
+
+// Native playback survives the return to the server.
+{
+  const { ctx, page } = await open({ ...twoPins, native: true, clock: true });
+  check('native owns the media session', await page.evaluate(() => !window.__handlers && !window.__calls.length));
+  await openRoadtrip(page);
+  await page.locator('.row').nth(1).click();
+  const request = await page.evaluate(() => window.__calls.find(([k]) => k === 'setQueue')?.[1]);
+  check('native gets the downloaded queue and tapped index', request?.play === true && request.index === 1 &&
+    request.tracks.map(t => t.id).join() === 't1,t2' && request.tracks[1].streamUrl === '/stream/t2' &&
+    !('file' in request.tracks[1]));
+  check('native leaves audio untouched', await page.locator('audio').getAttribute('src') === null);
+  if (request) {
+    const emit = playing => page.evaluate(playing => window.__state({
+      playing, index: 1, trackId: 't2', position: 30, duration: 120,
+    }), playing);
+    const icon = () => page.locator('#toggle').innerHTML();
+    const paused = await icon();
+    await emit(true);
+    check('native state drives title, pause icon and progress', await page.locator('#nowTitle').innerText() === 'Second Song' &&
+      await icon() !== paused && await page.locator('#progress').inputValue() === '250');
+    await page.locator('#toggle').click();
+    await emit(false);
+    check('native pause restores the play icon', await icon() === paused);
+    await page.locator('#toggle').click();
+    await page.locator('#next').click();
+    await page.locator('#progress').evaluate(el => { el.value = '500'; el.dispatchEvent(new Event('input')); });
+    check('controls use native and seek in seconds', await page.evaluate(() =>
+      window.__calls.map(([k]) => k).join() === 'setQueue,pause,play,next,seek' && window.__calls.at(-1)[1].sec === 60));
+    await emit(true);
+    await page.evaluate(() => { window.__reachOn = 0; });
+    await page.clock.runFor(60000);
+    await page.waitForURL(`file://${serverStub}`);
+    check('returns during native playback', await page.title() === 'Server');
+  }
+  await ctx.close();
 }
 
 // 1. Home shows downloads immediately. Library lists all pins, including empty ones.

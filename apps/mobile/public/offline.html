@@ -204,10 +204,11 @@
       function glyph(name, cls) { var n = el("span", cls || "glyph"); n.innerHTML = icons[name]; return n; }
       var C = window.Capacitor;
       var plugin = C && C.Plugins && C.Plugins.EmberOffline;
-      // The native session gives real lock-screen controls; the WebView does
-      // not publish one for navigator.mediaSession by itself, so that is only
-      // the fallback (and what a plain browser gets).
-      var session = C && C.Plugins && C.Plugins.MediaSession;
+      var player = C?.Plugins?.EmberPlayer;
+      var session = !player && C?.Plugins?.MediaSession;
+      var current, shown;
+      var progress = document.getElementById('progress');
+      var button = document.getElementById('toggle');
       var app = document.getElementById('app');
       var bar = document.getElementById('bar');
       var audio = document.getElementById('audio');
@@ -234,12 +235,7 @@
         app.appendChild(wrap);
       }
 
-      // Retrying. A failed load lands here, often only for a moment (a radio
-      // waking up), so the Offline screen waits for DELAYS.length checks of the
-      // server, 1s, 2s, 3s... apart. A check is a no-cors fetch: this page is a
-      // local origin, so the answer is opaque, and an opaque response is still
-      // proof the server answered. Only a passed check navigates, so a failed
-      // navigation cannot reload this page and restart the count forever.
+      // A no-cors probe returns an opaque response when the server answers.
       var DELAYS = [1000, 2000, 3000, 4000, 5000];
       var PROBE_MS = 4000;
       var GUARD_MAX = 3, GUARD_WINDOW = 60000;   // auto-returns allowed per minute
@@ -288,10 +284,9 @@
         return true;
       }
 
-      // Library mode only: never pull someone away from a song that is
-      // playing. Paused (or never started) is fine: the full app is better.
+      // Only WebView audio stops on navigation.
       function go(url) {
-        if ((index >= 0 && !audio.paused) || !mayReturn()) return false;
+        if ((!player && index >= 0 && !audio.paused) || !mayReturn()) return false;
         location.href = url;
         return true;
       }
@@ -307,8 +302,6 @@
         renderHome();
       }
 
-      // Downloads exist: the library is already up; keep trying quietly and
-      // return to the server once it answers and nothing is playing.
       async function watch() {
         for (;;) {
           var url = await round();
@@ -500,21 +493,7 @@
           content.appendChild(shelf);
         }
         app.insertBefore(content, app.querySelector('.nav'));
-        if (!queue.length && all.length) primePlayer(all, 0);
-      }
-
-      function primePlayer(tracks, i) {
-        queue = tracks; index = i;
-        var t = queue[index]; if (!t) return;
-        audio.src = C.convertFileSrc(t.file);
-        document.getElementById('nowTitle').textContent = t.title || '';
-        document.getElementById('nowArtist').textContent = t.artist || '';
-        var cover = document.getElementById('nowArt'); cover.src = t.art || ''; cover.style.visibility = t.art ? 'visible' : 'hidden';
-        bar.classList.add('on');
-        var meta = { title: t.title || 'Unknown', artist: t.artist || '', album: t.pinName || 'Offline' };
-        if (t.art) meta.artwork = [{ src: t.art, sizes: '512x512' }];
-        if (session) { session.setMetadata(meta); state('paused'); }
-        else if ('mediaSession' in navigator) { navigator.mediaSession.metadata = new MediaMetadata(meta); state('paused'); }
+        if (!queue.length && all.length) play(all, 0, true);
       }
 
       function addTrackShelf(title, tracks, parent) {
@@ -585,41 +564,49 @@
         }).catch(function () {});
       }
 
-      function play(tracks, i) {
-        queue = tracks;
-        index = i;
-        var t = queue[index];
-        if (!t) return;
-        audio.src = C.convertFileSrc(t.file);
-        // A rejected play() (no gesture yet, or a file that will not decode)
-        // must not surface as an unhandled rejection: the pause event puts the
-        // button back and the error handler below explains a broken file.
-        var started = audio.play();
-        if (started && started.catch) started.catch(function () {});
+      function show(t) {
+        shown = t;
         document.getElementById('nowTitle').textContent = t.title || '';
         document.getElementById('nowArtist').textContent = t.artist || '';
         var cover = document.getElementById('nowArt');
         cover.src = t.art || '';
         cover.style.visibility = t.art ? 'visible' : 'hidden';
-        document.getElementById('progress').value = 0;
+        progress.value = 0;
         bar.classList.add('on');
         var rows = document.querySelectorAll('.row');
         for (var j = 0; j < rows.length; j++) rows[j].classList.toggle('on', rows[j].dataset.id === t.id);
+      }
+
+      function failed() {
+        document.getElementById('nowArtist').textContent = 'This download could not be played.';
+      }
+
+      function play(tracks, i, prime) {
+        queue = tracks;
+        index = i;
+        var t = queue[i];
+        if (!t) return;
+        if (player && !prime) {
+          current = null;
+          return player.setQueue({ tracks: tracks.map(x => x.track), index, play: true }).catch(failed);
+        }
+        show(t);
+        if (player) return;
+        audio.src = C.convertFileSrc(t.file);
+        if (!prime) audio.play()?.catch(function () {});
         var meta = { title: t.title || 'Unknown', artist: t.artist || '', album: t.pinName || 'Offline' };
-        // Graceful when a track has no local art: no artwork entry at all
-        // rather than a broken image reference.
         if (t.art) meta.artwork = [{ src: t.art, sizes: '512x512' }];
         if (session) {
           session.setMetadata(meta);
           // The native plugin fetches artwork over HTTP, so the _capacitor_file_
           // URL that works in this page leaves the lock screen with no cover.
           var at = index;
-          if (t.art) artAsDataUrl(t.art, function (url) {
+          if (!prime && t.art) artAsDataUrl(t.art, function (url) {
             meta.artwork = [{ src: url, sizes: '512x512' }];
             if (at === index) session.setMetadata(meta);   // else: skipped on
           });
         } else if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata(meta);
-        state('playing');
+        state(prime ? 'paused' : 'playing');
       }
 
       function state(s) {
@@ -629,12 +616,17 @@
 
       function step(delta) {
         if (!queue.length) return;
+        if (player && current) return (delta > 0 ? player.next() : player.prev()).catch(failed);
         var i = index + delta;
         if (i < 0 || i >= queue.length) return;
         play(queue, i);
       }
 
       function toggle() {
+        if (player) {
+          if (!current) return play(queue, index);
+          return (current.playing ? player.pause() : player.play()).catch(failed);
+        }
         if (audio.paused) audio.play(); else audio.pause();
       }
 
@@ -645,37 +637,49 @@
         play(queue, next);
       };
       document.getElementById('next').onclick = function () { step(1); };
-      document.getElementById('toggle').onclick = toggle;
-      document.getElementById('progress').oninput = function () {
-        if (audio.duration) audio.currentTime = (Number(this.value) / 1000) * audio.duration;
+      button.onclick = toggle;
+      progress.oninput = function () {
+        var fraction = this.value / 1000;
+        if (player) {
+          if (current?.duration) player.seek({ sec: fraction * current.duration }).catch(failed);
+        } else if (audio.duration) audio.currentTime = fraction * audio.duration;
       };
-      audio.addEventListener('timeupdate', function () {
-        if (audio.duration) document.getElementById('progress').value = Math.round((audio.currentTime / audio.duration) * 1000);
+      if (player) player.addListener('state', function (s) {
+        var t = queue[s.index];
+        if (!t || t.id !== s.trackId) return;
+        current = s;
+        index = s.index;
+        if (shown !== t) show(t);
+        button.innerHTML = s.playing ? icons.PauseIcon : icons.PlayIcon;
+        progress.value = s.duration ? Math.round(1000 * s.position / s.duration) : 0;
       });
-      audio.addEventListener('ended', function () { step(1); });
-      // There is no stream to fall back to here, so say it plainly: the file is
-      // gone or unreadable (deleted outside the app, or a half-written copy).
-      audio.addEventListener('error', function () {
-        document.getElementById('nowArtist').textContent = 'This download could not be played.';
-      });
-      audio.addEventListener('play', function () {
-        document.getElementById('toggle').innerHTML = icons.PauseIcon;
-        state('playing');
-      });
-      audio.addEventListener('pause', function () {
-        document.getElementById('toggle').innerHTML = icons.PlayIcon;
-        state('paused');
-      });
-      var actions = {
-        play: function () { audio.play(); },
-        pause: function () { audio.pause(); },
-        previoustrack: function () { step(-1); },
-        nexttrack: function () { step(1); },
-      };
-      Object.keys(actions).forEach(function (name) {
-        if (session) session.setActionHandler({ action: name }, actions[name]);
-        else if ('mediaSession' in navigator) navigator.mediaSession.setActionHandler(name, actions[name]);
-      });
+      else setupAudio();
+
+      function setupAudio() {
+        audio.addEventListener('timeupdate', function () {
+          if (audio.duration) progress.value = Math.round((audio.currentTime / audio.duration) * 1000);
+        });
+        audio.addEventListener('ended', function () { step(1); });
+        audio.addEventListener('error', failed);
+        audio.addEventListener('play', function () {
+          button.innerHTML = icons.PauseIcon;
+          state('playing');
+        });
+        audio.addEventListener('pause', function () {
+          button.innerHTML = icons.PlayIcon;
+          state('paused');
+        });
+        var actions = {
+          play: function () { audio.play(); },
+          pause: function () { audio.pause(); },
+          previoustrack: function () { step(-1); },
+          nexttrack: function () { step(1); },
+        };
+        Object.keys(actions).forEach(function (name) {
+          if (session) session.setActionHandler({ action: name }, actions[name]);
+          else if ('mediaSession' in navigator) navigator.mediaSession.setActionHandler(name, actions[name]);
+        });
+      }
 
       function storageText(bytes) {
         var units = ['B', 'KB', 'MB', 'GB'];
@@ -765,7 +769,7 @@
           // Only tracks whose file is actually on disk: a pin can be part done.
           var all = list.map(function (t) {
             return {
-              id: t.id, title: t.title, artist: t.artist, genres: t.genres, genreTags: t.genreTags, genre: t.genre, file: files[t.id],
+              ...t, track: t, file: files[t.id],
               art: artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null,
               pinName: pin.name,
             };
@@ -780,7 +784,7 @@
         watch();
       }
 
-      document.getElementById('toggle').innerHTML = icons.PlayIcon;
+      button.innerHTML = icons.PlayIcon;
       document.getElementById('shuffle').innerHTML = icons.ShuffleIcon;
       document.getElementById('next').innerHTML = icons.NextIcon;
       boot();
