@@ -38,13 +38,21 @@ describe('DownloadButton (idle)', () => {
   });
 });
 
-it('cancels running downloads and reports progress', () => {
+it('keeps saying Download while running; progress is only in the bottom pill; Stop is in the menu', () => {
   const actions = { ...data, onDownload: vi.fn(), onCancel: vi.fn(), onRemove: vi.fn() };
   render(<DownloadButton {...actions} state="downloading" progress={{ current: 3, total: 10 }} />);
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
-  expect(screen.getByLabelText('Cancel download')).toHaveTextContent('3 of 10');
-  fireEvent.click(screen.getByLabelText('Cancel download'));
+  const button = screen.getByLabelText('Download for offline');
+  expect(button).toHaveTextContent(/^Download$/);
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('Stop download'));
   expect(actions.onCancel).toHaveBeenCalledOnce();
+});
+
+it('shows no check mark, even when everything is downloaded', () => {
+  const { container } = render(<DownloadButton state="downloaded" onDownload={vi.fn()} {...data} onCancel={vi.fn()} onRemove={vi.fn()} />);
+  expect(container.querySelectorAll('svg')).toHaveLength(1);
+  expect(container.querySelector('svg')?.outerHTML).not.toMatch(/check/i);
 });
 
 it('only removes a downloaded copy after confirmation', async () => {

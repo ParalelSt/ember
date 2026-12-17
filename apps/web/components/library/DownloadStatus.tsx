@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { CloseIcon } from '@/components/icons';
+import { CloseIcon, DownloadIcon } from '@/components/icons';
 import { ProgressRing } from '@/components/primitives/ProgressRing';
 import { StatusPill } from '@/components/primitives/StatusPill';
 import { cancelDownload } from '@/lib/offline';
@@ -45,7 +45,7 @@ export function DownloadStatus() {
       if (!browser && !saved && !failed) return;
       const title = browser ? 'Download finished'
         : failed ? `${count(saved)} saved, ${count(failed)} failed`
-        : `Downloaded ${count(saved)} ${saved === 1 ? 'song' : 'songs'}`;
+        : `Saved ${count(saved)} ${saved === 1 ? 'song' : 'songs'} for offline`;
       setResult({ title });
       timer = setTimeout(() => setResult(null), 6000);
     });
@@ -60,6 +60,7 @@ export function DownloadStatus() {
   if (!entries.length) {
     return result && (
       <StatusPill {...shared} state="done" title={result.title} onClick={() => setResult(null)}
+        icon={<DownloadIcon className="h-3.5 w-3.5" />}
         trailing={<CloseIcon className="h-3.5 w-3.5 text-muted-foreground" />} />
     );
   }

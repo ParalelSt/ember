@@ -20,6 +20,8 @@ type StatusPillProps = {
 } | {
   state: 'done' | 'check';
   onClick: () => void;
+  /** Defaults to a check mark. */
+  icon?: ReactNode;
   trailing?: ReactNode;
 });
 
@@ -41,7 +43,7 @@ export function StatusPill(props: StatusPillProps) {
         className={cn(pillAt, 'py-inset pl-inset pr-row text-[13px] font-semibold')}
       >
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-ember/15 text-ember">
-          <CheckIcon className="h-3.5 w-3.5" />
+          {props.icon ?? <CheckIcon className="h-3.5 w-3.5" />}
         </span>
         {title}
         {props.trailing}

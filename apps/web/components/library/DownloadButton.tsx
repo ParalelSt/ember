@@ -1,14 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckIcon, DownloadIcon } from '@/components/icons';
+import { DownloadIcon } from '@/components/icons';
 import { ActionSheet, ActionSheetItem } from '@/components/ui/action-sheet';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { Track } from '@/types/track';
-import { ProgressRing } from '@/components/primitives/ProgressRing';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 
@@ -63,7 +62,7 @@ export function DownloadConfirmation({ songs, files, onClose, onConfirm }: {
   );
 }
 
-export function DownloadButton({ state, name, newest, saved, files, progress, disabled, native,
+export function DownloadButton({ state, name, newest, saved, files, disabled, native,
   onChoose, onDownload, onCancel, onRemove }: DownloadButtonProps & { name: string; onChoose: () => void }) {
   const desktop = useIsDesktop();
   const [step, setStep] = useState<'menu' | 'amount' | 'remove' | 'all' | 'some'>();
@@ -75,7 +74,8 @@ export function DownloadButton({ state, name, newest, saved, files, progress, di
   const title = `Download ${name}`;
   const actions = {
     idle: ['Download for offline', () => setStep('menu')],
-    downloading: ['Cancel download', onCancel],
+    // The progress lives in the pill at the bottom; the button stays put.
+    downloading: ['Download for offline', () => setStep('menu')],
     downloaded: ['Downloaded, remove offline copy', () => setStep('remove')],
   } as const;
   const [label, action] = actions[state];
@@ -89,6 +89,9 @@ export function DownloadButton({ state, name, newest, saved, files, progress, di
       <ActionSheetItem disabled={!count} description={`${count} songs`} onSelect={() => setStep('all')}>
         Download all
       </ActionSheetItem>
+      {state === 'downloading' && (
+        <ActionSheetItem onSelect={() => { close(); onCancel(); }}>Stop download</ActionSheetItem>
+      )}
       {saved.size > 0 && (
         <ActionSheetItem tone="destructive" onSelect={() => setStep('remove')}>Remove downloaded songs</ActionSheetItem>
       )}
@@ -115,18 +118,11 @@ export function DownloadButton({ state, name, newest, saved, files, progress, di
         )}
         aria-label={label}
         title={state === 'idle' ? idleTitle : label}
-        disabled={state === 'idle' && disabled}
+        disabled={state !== 'downloaded' && disabled}
         onClick={action}
       >
-        {state === 'downloading' ? (
-          <ProgressRing done={progress?.current ?? 0} total={progress?.total ?? 0} size={18} label="Download progress" />
-        ) : state === 'downloaded' ? (
-          <CheckIcon size={18} />
-        ) : (
-          <DownloadIcon size={18} />
-        )}
-        {state === 'downloading' ? `${progress?.current ?? 0} of ${progress?.total ?? 0}`
-          : state === 'downloaded' ? 'Downloaded' : 'Download'}
+        <DownloadIcon size={18} />
+        {state === 'downloaded' ? 'Downloaded' : 'Download'}
       </button>
       {(step === 'menu' || step === 'amount') && (desktop ? (
         <Dialog open onOpenChange={close}>

@@ -35,7 +35,7 @@ it('dismisses the browser result after six seconds', () => {
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-it.each([[5, 0, 'Downloaded 5 songs'], [4, 1, '4 saved, 1 failed']] as const)(
+it.each([[5, 0, 'Saved 5 songs for offline'], [4, 1, '4 saved, 1 failed']] as const)(
   'reports %s saved and %s failed until tapped', (done, failed, label) => {
     render(<DownloadStatus />);
     act(() => useOfflineStore.setState({
