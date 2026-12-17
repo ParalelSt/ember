@@ -26,7 +26,7 @@
       "bufferedToEnd": true,
       "playing": true,
       "online": true,
-      "metered": false,
+      "metered": null,
       "saveData": false,
       "batterySaver": false,
       "enabled": true,
@@ -44,6 +44,12 @@
     }
   },
   "policy": [
+    {
+      "name": "unmetered Wi-Fi keeps five upcoming songs",
+      "input": { "index": 0, "metered": false, "cached": ["youtube:a","youtube:b","youtube:c","youtube:d","youtube:e"] },
+      "expectedDesired": ["youtube:a","youtube:b","youtube:c","youtube:d","youtube:e","youtube:f"],
+      "expectedAction": { "kind": "start", "id": "youtube:f" }
+    },
     {
       "name": "plain queue mid-way: current first, then the next two",
       "input": { "index": 2 },
@@ -429,10 +435,10 @@
       "expectedAction": { "kind": "idle", "reason": "not-settled" }
     },
     {
-      "name": "paused does not block a settled prefetch",
+      "name": "paused blocks a settled prefetch",
       "input": { "playing": false, "cached": ["youtube:b"] },
       "expectedDesired": ["youtube:b", "youtube:c", "youtube:d"],
-      "expectedAction": { "kind": "start", "id": "youtube:c" }
+      "expectedAction": { "kind": "idle", "reason": "not-settled" }
     },
     {
       "name": "in-flight id in window: busy",

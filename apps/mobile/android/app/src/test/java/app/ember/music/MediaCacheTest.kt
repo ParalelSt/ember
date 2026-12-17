@@ -3,6 +3,8 @@ package app.ember.music
 import android.os.Looper
 import androidx.media3.common.PlaybackException
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -58,6 +60,8 @@ class MediaCacheTest {
         assertEquals(body.size.toLong(), bytes)
         assertTrue(MediaCache.isFullyCached(cache, "youtube:c"))
         assertEquals(setOf("youtube:c"), MediaCache.fullyCached(cache))
+        MediaCache.describe(cache, JSONObject("""{"id":"youtube:c","title":"C"}"""))
+        assertEquals("C", MediaCache.tracks(cache).getJSONObject(0).getString("title"))
         assertEquals(mapOf("youtube:c" to body.size.toLong()), MediaCache.sizes(cache))
     }
 
@@ -87,6 +91,7 @@ class MediaCacheTest {
         runCatching { downloads.create("youtube:c", "$base/api/youtube/stream/c?prefetch=1").run() }
         assertFalse(MediaCache.isFullyCached(cache, "youtube:c"))
         assertFalse(MediaCache.isFullyCached(cache, "youtube:never"))
+        assertEquals(0, MediaCache.tracks(cache).length())
     }
 
     @Test fun `clearing keeps only the playing song`() {
@@ -116,5 +121,48 @@ class MediaCacheTest {
             Thread.sleep(5)
         }
         assertEquals(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, p.playerError?.errorCode)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CachedSongsTest {
+    @Test fun `whole songs retain metadata and play through LocalFirst without upstream`() {
+        val app = RuntimeEnvironment.getApplication()
+        val dir = Files.createTempDirectory("songs").toFile()
+        val db = StandaloneDatabaseProvider(app)
+        val id = "youtube:cached"
+        val url = "https://ember.test/song"
+        val track = JSONObject("""{"id":"$id","title":"Night","artist":"Band","artworkUrl":"/cover","durationSec":42,"streamUrl":"$url"}""")
+        val cache = MediaCache.create(dir, db)
+        try {
+            MediaCache.describe(cache, track)
+            val streams = MediaCache.dataSourceFactory(cache) { ByteArrayDataSource(byteArrayOf(1, 2, 3)) }
+            AutoCacher.cacheWriterDownloads(streams).create(id, url).run()
+        } finally {
+            cache.release()
+        }
+        val reopened = MediaCache.create(dir, db)
+        try {
+            assertEquals(setOf(id), MediaCache.fullyCached(reopened))
+            assertEquals(track.toString(), MediaCache.tracks(reopened).getJSONObject(0).toString())
+            val streams = MediaCache.dataSourceFactory(reopened) {
+                object : androidx.media3.datasource.DataSource by ByteArrayDataSource(byteArrayOf(0)) {
+                    override fun open(dataSpec: DataSpec): Long = error("unexpected network access")
+                }
+            }
+            val files = OfflineStore(Files.createTempDirectory("pins").toFile())
+            val source = OfflineAudio.dataSourceFactory(app, streams, files).createDataSource()
+            try {
+                source.open(DataSpec.Builder().setKey(id).setUri(url).build())
+                assertEquals(3, source.read(ByteArray(3), 0, 3))
+            } finally {
+                source.close()
+            }
+            reopened.removeResource(id)
+            assertEquals(0, MediaCache.tracks(reopened).length())
+        } finally {
+            reopened.release()
+        }
     }
 }

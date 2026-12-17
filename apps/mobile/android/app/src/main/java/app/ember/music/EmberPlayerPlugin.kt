@@ -581,6 +581,7 @@ class EmberPlayerPlugin : Plugin() {
     @PluginMethod fun setAutoCache(call: PluginCall) {
         val args = Bundle()
         call.getBoolean("enabled")?.let { args.putBoolean("enabled", it) }
+        call.getInt("capGb")?.let { args.putInt("capGb", it) }
         sendForExtras(call, EmberPlaybackService.COMMAND_AUTO_CACHE, args) { e ->
             JSObject().put("enabled", e.getBoolean("enabled"))
         }
@@ -595,8 +596,15 @@ class EmberPlayerPlugin : Plugin() {
     @PluginMethod fun clearCache(call: PluginCall) =
         sendForExtras(call, EmberPlaybackService.COMMAND_CACHE_CLEAR, Bundle.EMPTY, ::statsJs)
 
-    private fun statsJs(e: Bundle): JSObject =
-        JSObject().put("bytes", e.getLong("bytes")).put("count", e.getInt("count")).put("cap", e.getLong("cap"))
+    private fun statsJs(e: Bundle): JSObject {
+        // Read in process so a large library never crosses Android's Binder limit.
+        val cache = MediaCache.shared(context)
+        val ids = MediaCache.fullyCached(cache)
+        val prefs = context.getSharedPreferences(AutoCachePrefs.NAME, Context.MODE_PRIVATE)
+        return JSObject().put("bytes", e.getLong("bytes")).put("count", e.getInt("count")).put("cap", e.getLong("cap"))
+            .put("cachedIds", JSONArray(ids)).put("tracks", MediaCache.tracks(cache, ids))
+            .put("recent", JSONArray(prefs.getString("recent", "[]") ?: "[]"))
+    }
 
     private fun sendForExtras(call: PluginCall, command: String, args: Bundle, map: (Bundle) -> JSObject) = withController { c ->
         val f = c.sendCustomCommand(SessionCommand(command, Bundle.EMPTY), args)

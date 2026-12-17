@@ -35,6 +35,7 @@ allow = [
   "cache_entries",
   "cache_touch",
   "cache_evict",
+  "cache_set_cap",
   "cache_stats",
   "cache_clear",
   "discord_update",

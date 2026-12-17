@@ -5,7 +5,7 @@
  *  The web layer decides what to cache (policy.ts through useAutoCache); this
  *  adapter only moves bytes, through the shell's `cache_*` commands
  *  (apps/desktop/src-tauri/src/cache.rs): a directory under the OS cache dir,
- *  capped at 500 MB and 100 songs, least recently played evicted first.
+ *  capped at the selected size, least recently played evicted first.
  *
  *  Playback: `localSrcFor` is always null. PlayerProvider passes
  *  `LoadOptions.cacheKey = track.id` beside the stream URL whenever `has(id)`,
@@ -25,7 +25,7 @@ import type { FetchResult } from './policy';
 
 /** Matches CAP_BYTES in cache.rs; replaced by the shell's own figure once
  *  `cache_stats` answers. */
-export const TAURI_CACHE_CAP_BYTES = 500 * 1024 * 1024;
+export const TAURI_CACHE_CAP_BYTES = 2 * 1024 ** 3;
 
 /** The bridge can be absent or refused on the remote origin, and then
  *  invoke() may never settle (see lib/desktopLog.ts). */
@@ -211,6 +211,11 @@ export function createTauriCacheAdapter(deps: TauriCacheDeps = {}): TauriCacheAd
       if (!e) return;
       entries.set(id, { ...e, lastUsedAt: Date.now() });
       void call('cache_touch', { key: id }).catch(() => {});
+    },
+
+    async setCap(bytes) {
+      await call('cache_set_cap', { bytes });
+      await refresh();
     },
 
     async evict(ids) {

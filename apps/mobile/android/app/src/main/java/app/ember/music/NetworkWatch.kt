@@ -73,7 +73,9 @@ class NetworkWatch(context: Context, private val onChange: (State) -> Unit) {
             val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             val saveData = metered && Build.VERSION.SDK_INT >= 24 &&
                 restrictBackground == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-            return State(online, metered, saveData)
+            // Some carriers mark mobile data unmetered. Keep the smaller
+            // window there without changing Android's Data Saver rule.
+            return State(online, metered || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR), saveData)
         }
     }
 }

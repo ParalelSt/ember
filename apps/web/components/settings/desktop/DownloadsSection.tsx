@@ -5,6 +5,8 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { DownloadIcon } from '@/components/icons';
 import { StorageBar } from '@/components/settings/StorageBar';
 import {
+  CacheSize,
+  CacheUsage,
   AUTO_CACHE_DESCRIPTION,
   AUTO_CACHE_UNAVAILABLE_TEXT,
   AUTO_CACHE_UPDATE_APP_TEXT,
@@ -17,7 +19,6 @@ import {
   pinProgressText,
   useDownloadsSettings,
 } from '@/components/settings/useDownloadsSettings';
-import { formatBytes, formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './rows';
 
@@ -33,12 +34,13 @@ function AutoCacheRows() {
         disabled={!supported}
         onCheckedChange={() => setEnabled(!enabled)}
       />
+      {supported && <CacheSize />}
       {supported ? (
         <SettingsRow
           title="Cached songs"
           description={
             <span className="tabular-nums" data-testid="auto-cache-stats">
-              Cached: {formatBytes(stats.bytes)}, {formatCount(stats.count, 'song')}
+              <CacheUsage />
             </span>
           }
           control={

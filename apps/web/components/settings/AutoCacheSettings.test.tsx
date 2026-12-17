@@ -43,7 +43,7 @@ describe('AutoCacheSettings', () => {
     // There is no mobile data switch: caching always works on it.
     expect(screen.queryByRole('button', { name: /mobile data/ })).toBeNull();
     expect(screen.getAllByRole('switch', { name: /^Turn (on|off) / })).toHaveLength(1);
-    expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('Cached: 34.0 MB, 9 songs');
+    expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('Using 34.0 MB of 2 GB, 9 songs');
   });
 
   it('the switch flips the device setting', () => {
@@ -89,7 +89,14 @@ describe('AutoCacheSettings', () => {
     };
     useAutoCacheStore.setState({ adapter: native, supported: true, stats: native.stats() });
     render(<AutoCacheSettings />);
-    await waitFor(() => expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('Cached: 5.0 MB, 2 songs'));
+    await waitFor(() => expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('Using 5.0 MB of 2 GB, 2 songs'));
     expect(reload).toHaveBeenCalledTimes(1);
   });
+});
+
+it('changes the device cache size', () => {
+  render(<AutoCacheSettings />);
+  fireEvent.change(screen.getByLabelText('Cache size'), { target: { value: '5' } });
+  expect(useSettingsStore.getState().autoCacheGb).toBe(5);
+  expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('of 5 GB');
 });

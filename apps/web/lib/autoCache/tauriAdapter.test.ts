@@ -254,3 +254,13 @@ describe('helpers', () => {
     expect(mapPrefetchOutcome({ kind: 'something-new' })).toEqual({ kind: 'failed' });
   });
 });
+
+it('sends the selected limit to the desktop cache and refreshes the index', async () => {
+  const s = shell();
+  const a = createTauriCacheAdapter({ invoke: s.invoke, isTauri: () => true });
+  await a.ready();
+  s.setKeys([]);
+  await a.setCap!(1024 ** 3);
+  expect(s.calls).toContainEqual({ cmd: 'cache_set_cap', args: { bytes: 1024 ** 3 } });
+  expect(a.entries().size).toBe(0);
+});

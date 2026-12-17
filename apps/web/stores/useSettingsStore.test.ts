@@ -46,7 +46,7 @@ describe('useSettingsStore tabsEnabled', () => {
     getPlugins.mockResolvedValue({ partyVolume: false, tabsEnabled: true });
     await useSettingsStore.getState().loadPlugins('u1');
     expect(Object.keys(stored()).sort()).toEqual([
-      'autoCacheEnabled', 'autoReportEnabled', 'eqChosenHere', 'eqUnsavedFor', 'equalizer',
+      'autoCacheEnabled', 'autoCacheGb', 'autoReportEnabled', 'eqChosenHere', 'eqUnsavedFor', 'equalizer',
       'headUnitControls', 'normalizeVolume', 'partyVolume', 'tabsEnabled',
     ]);
   });
@@ -110,7 +110,8 @@ describe('useSettingsStore auto cache switch', () => {
 
   it('persists on this device', () => {
     useSettingsStore.getState().setAutoCacheEnabled(false);
-    expect(stored()).toMatchObject({ autoCacheEnabled: false });
+    useSettingsStore.getState().setAutoCacheGb(5);
+    expect(stored()).toMatchObject({ autoCacheEnabled: false, autoCacheGb: 5 });
   });
 
   it('never follows the account: an account load leaves it alone and saves nothing for it', async () => {

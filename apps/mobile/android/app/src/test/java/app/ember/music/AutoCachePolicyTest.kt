@@ -173,6 +173,7 @@ class AutoCachePolicyTest {
 
     @Test fun theNumbersMatchTheReadme() {
         assertEquals(2, AutoCachePolicy.N)
+        assertEquals(5, AutoCachePolicy.UNMETERED_N)
         assertEquals(6L * 1024 * 1024, AutoCachePolicy.EXPECTED_BYTES_DEFAULT)
         assertEquals(listOf(15L, 30L, 60L, 120L), AutoCachePolicy.BACKOFF_SEC.toList())
     }

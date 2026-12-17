@@ -86,6 +86,9 @@ class EmberPlaybackServiceCacheTest {
     @Test fun `online means a validated network, metered means not NOT_METERED`() {
         val wifi = NetworkWatch.stateOf(caps(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED, NetworkCapabilities.NET_CAPABILITY_NOT_METERED), null)
         assertEquals(NetworkWatch.State(online = true, metered = false, saveData = false), wifi)
+        val mobile = caps(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        shadowOf(mobile).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertEquals(true, NetworkWatch.stateOf(mobile, null).metered)
         val captive = NetworkWatch.stateOf(caps(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_NOT_METERED), null)
         assertFalse(captive.online)
         val lte = NetworkWatch.stateOf(caps(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED), ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED)

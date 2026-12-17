@@ -8,44 +8,99 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.SimpleCache
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
-/** The auto cache on Android: one Media3 SimpleCache, 300 MB, least recently
+/** The auto cache on Android: one Media3 SimpleCache, configurable, least recently
  *  used first out.
  *
  *  Read-through: every song the player streams lands in it as it plays, so
  *  the current song survives a dropped connection without a second download,
- *  and AutoCacher adds the next two with CacheWriter. Entries are keyed by the
+ *  and AutoCacher adds the upcoming songs with CacheWriter. Entries are keyed by the
  *  Ember track id (TrackItems sets it as the item's custom cache key), so the
  *  prefetch marker `?prefetch=1` in the URL never splits an entry. Pinned
  *  downloads stay in OfflineStore, which this never touches; a pinned song is
  *  read from its file before this cache is asked (OfflineAudio).
  *
  *  LRU is enough to honour "never evict the current track or the window":
- *  those three are always the most recently written or read entries, and a
- *  whole window is ~15 MB against a 300 MB cap. */
+ *  these songs are always the most recently written or read entries, and a
+ *  whole window is ~15 MB against the selected cap. */
 object MediaCache {
-    const val CAP_BYTES = 300L shl 20
+    const val CAP_BYTES = 2L shl 30
+    private val sharedLru = ResizableLru(CAP_BYTES)
+    val cap get() = sharedLru.limit
+
+    fun resize(cache: Cache, gb: Int) = synchronized(cache) {
+        sharedLru.limit = gb.toLong() shl 30
+        sharedLru.trim(cache)
+    }
+
+    // SimpleCache serializes these callbacks under its own lock. Touching a
+    // span changes its timestamp, so replace it in the ordered set.
+    private class ResizableLru(@Volatile var limit: Long) : CacheEvictor {
+        private val spans = sortedSetOf(compareBy<CacheSpan>({ it.lastTouchTimestamp }, { it.key }, { it.position }))
+        override fun requiresCacheSpanTouches() = true
+        override fun onCacheInitialized() {}
+        override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+            trim(cache, length.coerceAtLeast(0))
+        }
+        override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+            spans.add(span)
+            trim(cache)
+        }
+        override fun onSpanRemoved(cache: Cache, span: CacheSpan) { spans.remove(span) }
+        override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
+            spans.remove(oldSpan)
+            spans.add(newSpan)
+        }
+        fun trim(cache: Cache, incoming: Long = 0) {
+            while (spans.isNotEmpty() && cache.cacheSpace + incoming > limit) cache.removeSpan(spans.first())
+        }
+        fun reset() = spans.clear()
+    }
+
+    fun describe(cache: Cache, track: JSONObject) {
+        val key = track.getString("id")
+        val json = track.toString()
+        if (cache.getContentMetadata(key).get("ember.track", "") != json) {
+            cache.applyContentMetadataMutations(key, ContentMetadataMutations().set("ember.track", json))
+        }
+    }
+
+    fun tracks(cache: Cache, ids: Set<String> = fullyCached(cache)): JSONArray = JSONArray().apply {
+        for (id in ids) {
+            val json = cache.getContentMetadata(id).get("ember.track", "") ?: continue
+            runCatching { JSONObject(json) }.getOrNull()?.let { put(it) }
+        }
+    }
 
     @Volatile private var instance: SimpleCache? = null
 
     /** One per process: SimpleCache refuses a second instance on the same folder. */
     fun shared(context: Context): SimpleCache =
         instance ?: synchronized(this) {
-            instance ?: create(File(context.cacheDir, "media3-audio"), StandaloneDatabaseProvider(context.applicationContext)).also { instance = it }
+            instance ?: run {
+                val prefs = context.getSharedPreferences(AutoCachePrefs.NAME, Context.MODE_PRIVATE)
+                sharedLru.limit = AutoCachePrefs.capGb(prefs).toLong() shl 30
+                SimpleCache(File(context.cacheDir, "media3-audio"), sharedLru, StandaloneDatabaseProvider(context.applicationContext))
+            }.also { instance = it }
         }
 
     /** Tests only: Robolectric keeps statics between tests, each with a
      *  fresh cache folder. */
     internal fun releaseShared() = synchronized(this) {
         instance?.release()
+        sharedLru.reset()
         instance = null
     }
 
     fun create(dir: File, db: DatabaseProvider, cap: Long = CAP_BYTES): SimpleCache =
-        SimpleCache(dir, LeastRecentlyUsedCacheEvictor(cap), db)
+        SimpleCache(dir, ResizableLru(cap), db)
 
     /** Streams read through the cache. A broken cache entry falls back to the
      *  network rather than failing the song. */

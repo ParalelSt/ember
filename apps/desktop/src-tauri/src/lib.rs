@@ -161,6 +161,7 @@ pub fn run() {
             cache::cache_entries,
             cache::cache_touch,
             cache::cache_evict,
+            cache::cache_set_cap,
             cache::cache_stats,
             cache::cache_clear,
             discord::discord_update,

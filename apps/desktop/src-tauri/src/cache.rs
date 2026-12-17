@@ -4,7 +4,7 @@
 // driven by useAutoCache); this file is only the storage it drives: a plain
 // directory under the OS cache dir, one file per track, an index with the
 // last time each was played, and a least-recently-used eviction that keeps
-// the directory under 500 MB and 100 files.
+// the directory under the selected size.
 //
 // Why not stream-download's BoundedStorageProvider: it bounds the temp buffer
 // of ONE stream, it is not a cache of many files. The player keeps its own
@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -30,9 +30,9 @@ use tauri::State;
 
 /// Folder name under `app_cache_dir()`.
 pub const DIR_NAME: &str = "audio-cache";
-/// Owner-approved defaults: a listening session's worth on a desktop disk.
-pub const CAP_BYTES: u64 = 500 * 1024 * 1024;
-pub const MAX_FILES: usize = 100;
+/// Used until the device has a saved limit.
+pub const CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_FILES: usize = 5000;
 
 const INDEX_FILE: &str = "index.json";
 const INDEX_VERSION: u32 = 1;
@@ -337,7 +337,7 @@ pub struct AudioCache {
     /// command then reports the reason and the web side shows "unavailable".
     root: Option<PathBuf>,
     unavailable: Option<String>,
-    cap_bytes: u64,
+    cap_bytes: AtomicU64,
     max_files: usize,
     index: Mutex<Index>,
     /// The id the engine is playing from this cache, never evicted.
@@ -354,10 +354,17 @@ fn relock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+fn valid_cap(bytes: u64) -> bool {
+    [1_u64, 2, 5].iter().any(|gb| bytes == gb * 1024 * 1024 * 1024)
+}
+
 impl AudioCache {
     /// Opens (creating) the cache at `root` with the default caps.
     pub fn open(root: PathBuf) -> Result<Self, String> {
-        Self::open_with(root, CAP_BYTES, MAX_FILES)
+        let cap = fs::read_to_string(root.join("limit"))
+            .ok().and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| valid_cap(*v)).unwrap_or(CAP_BYTES);
+        Self::open_with(root, cap, MAX_FILES)
     }
 
     /// Opens the cache: removes half-written `.part` files, forgets entries
@@ -404,7 +411,7 @@ impl AudioCache {
         Ok(Self {
             root: Some(root),
             unavailable: None,
-            cap_bytes,
+            cap_bytes: AtomicU64::new(cap_bytes),
             max_files,
             index: Mutex::new(index),
             playing: Mutex::new(None),
@@ -418,7 +425,7 @@ impl AudioCache {
         Self {
             root: None,
             unavailable: Some(reason),
-            cap_bytes: CAP_BYTES,
+            cap_bytes: AtomicU64::new(CAP_BYTES),
             max_files: MAX_FILES,
             index: Mutex::new(Index::default()),
             playing: Mutex::new(None),
@@ -443,7 +450,7 @@ impl AudioCache {
 
     pub fn stats(&self) -> CacheStats {
         let idx = relock(&self.index);
-        CacheStats { bytes: idx.total_bytes(), count: idx.count(), cap: self.cap_bytes, max_files: self.max_files }
+        CacheStats { bytes: idx.total_bytes(), count: idx.count(), cap: self.cap_bytes.load(Ordering::SeqCst), max_files: self.max_files }
     }
 
     #[cfg(test)]
@@ -583,7 +590,7 @@ impl AudioCache {
             return outcome;
         }
         let declared = resp.content_length();
-        if declared.is_some_and(|len| len > self.cap_bytes) {
+        if declared.is_some_and(|len| len > self.cap_bytes.load(Ordering::SeqCst)) {
             return failed("the song is larger than the whole cache".into());
         }
         let mime = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned);
@@ -614,7 +621,7 @@ impl AudioCache {
                 Ok(Ok(None)) => break,
                 Ok(Ok(Some(bytes))) => {
                     written += bytes.len() as u64;
-                    if written > self.cap_bytes {
+                    if written > self.cap_bytes.load(Ordering::SeqCst) {
                         return give_up(failed("the song is larger than the whole cache".into()));
                     }
                     if let Err(e) = file.write_all(&bytes) {
@@ -647,7 +654,7 @@ impl AudioCache {
         if let Some(p) = playing.as_deref() {
             keep.push(p);
         }
-        let Some(evict) = idx.eviction_plan(key, written, &keep, self.cap_bytes, self.max_files) else {
+        let Some(evict) = idx.eviction_plan(key, written, &keep, self.cap_bytes.load(Ordering::SeqCst), self.max_files) else {
             return give_up(failed("no room in the cache without evicting the song that is playing".into()));
         };
         for k in &evict {
@@ -739,6 +746,25 @@ pub async fn cache_touch(cache: State<'_, AudioCache>, key: String) -> Result<()
 #[tauri::command]
 pub async fn cache_evict(cache: State<'_, AudioCache>, keys: Vec<String>) -> Result<(), String> {
     cache.evict(&keys)
+}
+
+#[tauri::command]
+pub async fn cache_set_cap(cache: State<'_, AudioCache>, bytes: u64) -> Result<(), String> {
+    if !valid_cap(bytes) {
+        return Err("Invalid cache size".into());
+    }
+    let root = cache.root()?;
+    let playing = relock(&cache.playing).clone();
+    let mut idx = relock(&cache.index);
+    fs::write(root.join("limit"), bytes.to_string()).map_err(|e| e.to_string())?;
+    cache.cap_bytes.store(bytes, Ordering::SeqCst);
+    let keep: Vec<&str> = playing.as_deref().into_iter().collect();
+    for key in idx.over_cap(&keep, bytes, cache.max_files) {
+        if let Some(e) = idx.remove(&key) {
+            let _ = fs::remove_file(root.join(e.file));
+        }
+    }
+    write_index(root, &idx)
 }
 
 #[tauri::command]

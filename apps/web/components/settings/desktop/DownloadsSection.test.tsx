@@ -111,7 +111,7 @@ describe('desktop Settings > Downloads as rows', () => {
     const cache = group('Automatic caching');
     fireEvent.click(within(cache).getByRole('switch', { name: 'Turn off Cache upcoming songs' }));
     expect(useSettingsStore.getState().autoCacheEnabled).toBe(false);
-    expect(within(cache).getByTestId('auto-cache-stats')).toHaveTextContent('Cached: 42.0 MB, 3 songs');
+    expect(within(cache).getByTestId('auto-cache-stats')).toHaveTextContent('Using 42.0 MB of 2 GB, 3 songs');
     fireEvent.click(within(cache).getByRole('button', { name: 'Clear cached songs' }));
     await waitFor(() => expect(clearCache).toHaveBeenCalled());
   });

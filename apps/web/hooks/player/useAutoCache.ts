@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useRecentSongs } from '@/stores/useRecentSongs';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useRemoteStore } from '@/stores/useRemoteStore';
@@ -57,7 +58,7 @@ const APP_ENGINES: readonly BackendKind[] = ['android', 'tauri-native'];
 function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   const push = () => {
     const s = useSettingsStore.getState();
-    void adapter.pushSettings({ enabled: s.autoCacheEnabled });
+    void adapter.pushSettings({ enabled: s.autoCacheEnabled, capGb: s.autoCacheGb }).then(() => adapter.reload());
   };
   let lastOffline: boolean | null = null;
   const sync = () => {
@@ -80,13 +81,16 @@ function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   sync();
   return [
     useSettingsStore.subscribe((s, prev) => {
-      if (s.autoCacheEnabled !== prev.autoCacheEnabled) push();
+      if (s.autoCacheEnabled !== prev.autoCacheEnabled || s.autoCacheGb !== prev.autoCacheGb) push();
     }),
     adapter.subscribe!(sync),
+    usePlayerStore.subscribe((s, prev) => {
+      if (s.isPlaying && (!prev.isPlaying || s.queue[s.index]?.id !== prev.queue[prev.index]?.id)) void adapter.reload();
+    }),
   ];
 }
 
-/** The auto cache: keeps the current song and the next two on this device
+/** The auto cache: keeps the current song and the upcoming songs on this device
  *  (lib/autoCache: policy.ts decides, the adapter stores, driver.ts runs
  *  it). Also owns the connection state the player's offline behaviour reads
  *  (`useAutoCacheStore.online`). Mounted once, by PlayerProvider. */
@@ -126,6 +130,20 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
         return;
       }
 
+      const resize = () => {
+        void adapter.setCap?.(useSettingsStore.getState().autoCacheGb * 1024 ** 3)
+          .then(() => useAutoCacheStore.getState().refresh())
+          .catch(() => logger.breadcrumb('cache', 'cache size change failed'));
+      };
+      resize();
+      const remember = () => {
+        const s = usePlayerStore.getState();
+        const song = s.queue[s.index];
+        if (s.isPlaying && song && song.source !== 'station' && useRemoteStore.getState().mode !== 'controlling') {
+          useRecentSongs.getState().heard(song);
+        }
+      };
+      remember();
       const driver = createAutoCacheDriver({
         adapter,
         player: () => {
@@ -159,11 +177,13 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
       unsubscribe = [
         usePlayerStore.subscribe((s, prev) => {
           const cur = s.queue[s.index]?.id;
+          if (s.isPlaying && (!prev.isPlaying || cur !== prev.queue[prev.index]?.id)) remember();
           if (cur && cur !== prev.queue[prev.index]?.id) driver.trackStarted(cur);
           else if (s.queue !== prev.queue || s.index !== prev.index || s.loopMode !== prev.loopMode || s.isPlaying !== prev.isPlaying) driver.tick();
           if (s.isPlaying !== prev.isPlaying) syncTimer(s.isPlaying);
         }),
         useSettingsStore.subscribe((s, prev) => {
+          if (s.autoCacheGb !== prev.autoCacheGb) resize();
           if (s.autoCacheEnabled !== prev.autoCacheEnabled) driver.tick();
         }),
       ];

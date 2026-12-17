@@ -75,10 +75,12 @@ interface SettingsState {
   /** The account whose equalizer change has not reached the server yet
    *  (the save failed, or the page closed first), or null. */
   eqUnsavedFor: string | null;
-  /** Quietly save the current song and the next two on this device, so a
+  /** Quietly save the current song and the upcoming songs on this device, so a
    *  dropped connection does not stop the music (hooks/player/useAutoCache).
    *  On mobile data too, always: there is no setting for that.
    *  Per device, not synced: it is about this device's storage and network. */
+  autoCacheGb: number;
+  setAutoCacheGb: (gb: number) => void;
   autoCacheEnabled: boolean;
   setAutoCacheEnabled: (on: boolean) => void;
   /** The car layout on a car head unit (lib/headUnit): the icon rail, big
@@ -166,6 +168,8 @@ export const useSettingsStore = create<SettingsState>()(
         },
         eqChosenHere: false,
         eqUnsavedFor: null,
+        autoCacheGb: 2,
+        setAutoCacheGb: (autoCacheGb) => set({ autoCacheGb }),
         autoCacheEnabled: true,
         setAutoCacheEnabled: (autoCacheEnabled) => set({ autoCacheEnabled }),
         headUnitControls: true,
@@ -249,6 +253,7 @@ export const useSettingsStore = create<SettingsState>()(
         equalizer: s.equalizer,
         eqChosenHere: s.eqChosenHere,
         eqUnsavedFor: s.eqUnsavedFor,
+        autoCacheGb: s.autoCacheGb,
         autoCacheEnabled: s.autoCacheEnabled,
         headUnitControls: s.headUnitControls,
       }),

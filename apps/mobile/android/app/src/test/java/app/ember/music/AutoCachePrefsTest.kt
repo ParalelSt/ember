@@ -22,6 +22,14 @@ class AutoCachePrefsTest {
         prefs.edit().clear().commit()
     }
 
+    @Test fun `cap defaults to two and persists only valid choices`() {
+        assertTrue(AutoCachePrefs.capGb(prefs) == 2)
+        for (gb in listOf(1, 5, 2, 9)) {
+            AutoCachePrefs.save(prefs, true, gb)
+            assertTrue(AutoCachePrefs.capGb(prefs) == if (gb == 9) 2 else gb)
+        }
+    }
+
     @Test fun `on by default`() {
         assertTrue(AutoCachePrefs.load(prefs))
     }

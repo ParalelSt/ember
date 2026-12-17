@@ -17,6 +17,8 @@ export interface CacheEntry {
 }
 
 export interface CacheStats {
+  tracks?: Track[];
+  recent?: Track[];
   bytes: number;
   count: number;
   cap: number;
@@ -53,6 +55,7 @@ export interface CacheAdapter {
    *  times from here into the policy's size check and eviction order. */
   entries(): ReadonlyMap<string, CacheEntry>;
   stats(): CacheStats;
+  setCap?(bytes: number): Promise<void>;
   /** Deletes everything this adapter cached (never pinned downloads). */
   clear(): Promise<void>;
   /** For adapters whose contents change outside the driver (the native

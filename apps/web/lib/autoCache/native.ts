@@ -1,12 +1,12 @@
 'use client';
 
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { PlaybackContext } from '@/types/track';
+import type { PlaybackContext, Track } from '@/types/track';
 
 /** The Android app's auto cache, as the web side sees it.
  *
  *  On Android the native player owns the queue and caches the current song
- *  and the next two itself (Media3 SimpleCache, 300 MB, least recently used
+ *  and the upcoming songs itself (Media3 SimpleCache, least recently used
  *  first out; see apps/mobile/android/.../AutoCacher.kt), so it keeps working
  *  with the screen off and in the car. The web side only hands down the
  *  device setting and reads back what is cached. Everything here goes
@@ -15,15 +15,18 @@ import type { PlaybackContext } from '@/types/track';
  *  installed APK registered), so callers never need to guard.
  *
  *  Plugin methods (EmberPlayerPlugin.kt):
- *  - `setAutoCache({ enabled })` -> `{ enabled }` (it always caches on
+ *  - `setAutoCache({ enabled, capGb })` -> `{ enabled }` (it always caches on
  *    mobile data; app builds from before that also get `onMetered: true`)
- *  - `cacheStats()` -> `{ bytes, count, cap }`
+ *  - `cacheStats()` -> `{ bytes, count, cap, cachedIds, tracks, recent }`
  *  - `clearCache()` -> `{ bytes, count, cap }` after clearing
  *  - `state` events and `getState()` carry `cachedIds`, `offlineStalled`,
  *    `offline`
  *  - `setQueue` also takes `context: { type } | null` and `baseCount`. */
 
 export interface NativeCacheStats {
+  cachedIds?: string[];
+  tracks?: Track[];
+  recent?: Track[];
   bytes: number;
   /** Whole songs in the cache. */
   count: number;
@@ -40,6 +43,7 @@ export interface NativeCacheState {
 }
 
 export interface NativeAutoCacheSettings {
+  capGb?: number;
   /** `autoCacheEnabled` */
   enabled: boolean;
 }
@@ -77,7 +81,11 @@ function num(v: unknown): number {
 function toStats(v: unknown): NativeCacheStats | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  return { bytes: num(o.bytes), count: num(o.count), cap: num(o.cap) };
+  const stats: NativeCacheStats = { bytes: num(o.bytes), count: num(o.count), cap: num(o.cap) };
+  if (Array.isArray(o.cachedIds)) stats.cachedIds = o.cachedIds.filter(id => typeof id === 'string');
+  if (Array.isArray(o.tracks)) stats.tracks = o.tracks;
+  if (Array.isArray(o.recent)) stats.recent = o.recent;
+  return stats;
 }
 
 /** Hands the device setting down. Resolves false when the app cannot take
@@ -88,7 +96,7 @@ export async function setNativeAutoCache(settings: NativeAutoCacheSettings): Pro
   try {
     // `onMetered: true` is for app builds that still have the mobile data
     // setting (off by default there); newer ones ignore it.
-    await p.setAutoCache({ enabled: !!settings.enabled, onMetered: true });
+    await p.setAutoCache({ ...settings, enabled: !!settings.enabled, onMetered: true });
     return true;
   } catch {
     return false;

@@ -49,7 +49,7 @@ class AutoCacherTest {
     private var snap = AutoCacher.Snapshot(
         queue = queue, index = 1, loopMode = AutoCachePolicy.LoopMode.OFF, contextType = null, baseCount = 0,
         playedSec = 20.0, bufferedToEnd = true, playing = true,
-        net = NetworkWatch.State(online = true, metered = false, saveData = false),
+        net = NetworkWatch.State(online = true, metered = null, saveData = false),
         batterySaver = false,
     )
     private var next: (FakeDownload) -> Unit = {}

@@ -91,7 +91,7 @@ Authenticode certificate, which costs real money per year.
 ## Auto cache of upcoming songs
 
 So a dropped connection does not stop the music, the web app keeps the next
-two songs of the queue on disk (what and when is decided by
+five songs on an unmetered connection and two otherwise (what and when is decided by
 `apps/web/lib/autoCache/policy.ts`; the desktop storage is
 `src-tauri/src/cache.rs`, reached through `apps/web/lib/autoCache/tauriAdapter.ts`).
 
@@ -101,7 +101,7 @@ two songs of the queue on disk (what and when is decided by
 | Windows | `%LOCALAPPDATA%\app.ember.desktop\cache\audio-cache` |
 | Linux | `~/.cache/app.ember.desktop/audio-cache` |
 
-Capped at 500 MB and 100 songs; the least recently played song goes first,
+The device limit is 1, 2 or 5 GB (default 2 GB). The least recently played song goes first,
 never the one playing. Each download is written to a `.part` file and renamed
 only once complete, and `index.json` (also written via a temp file) records
 each song's size and when it was last played. Settings > Downloads shows the
@@ -113,7 +113,7 @@ Commands (all in `permissions/app-commands.toml`): `cache_prefetch` (`url`,
 `key`, `cookie`), `cache_cancel`,
 `cache_entries` (key, bytes and last played per song: the web policy sizes
 its room check and orders eviction by them), `cache_touch` (`key`), `cache_evict` (`keys`),
-`cache_stats`, `cache_clear`. An older build refuses them ("not allowed by
+`cache_set_cap` (`bytes`), `cache_stats`, `cache_clear`. An older build refuses them ("not allowed by
 ACL"), which the web app reads as "automatic caching unavailable, update the
 app".
 

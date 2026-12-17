@@ -1,7 +1,7 @@
 # Auto cache prefetch policy
 
-`policy.ts` decides WHAT should be on disk (the current track and the next 2
-playable) and WHEN one more prefetch download may start. It is pure: no store,
+`policy.ts` decides WHAT should be on disk (the current track and the next 5
+playable on unmetered Wi-Fi, 2 on mobile or unknown connections) and WHEN one more prefetch download may start. It is pure: no store,
 no DOM, no clock of its own. Web and desktop drive it through `useAutoCache`;
 Android mirrors it in Kotlin inside `EmberPlaybackService`.
 
@@ -12,7 +12,8 @@ case in it. Change the TS, this README and the table together.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `N` | 2 | tracks after the current one |
+| `N` | 2 | upcoming songs on metered or unknown connections |
+| `UNMETERED_N` | 5 | upcoming songs on unmetered connections |
 | `MIN_PLAYED_SEC` | 15 | seconds of the current track played before any prefetch |
 | `BUFFER_FALLBACK_SEC` | 45 | seconds played that stand in for "fully buffered" when the platform cannot tell |
 | `MAX_ATTEMPTS` | 3 | answers per id per session before it is dropped |
@@ -35,9 +36,9 @@ Ember track id (`youtube:<videoId>`, `upload:<...>`).
 | `baseCount` | int | curated list size before radio extended the queue |
 | `playedSec` | number | seconds of the current track played |
 | `bufferedToEnd` | bool or null | null = platform cannot tell |
-| `playing` | bool | informational only, never gates |
+| `playing` | bool | required to start a new download |
 | `online`, `saveData`, `batterySaver` | bool | |
-| `metered` | bool or null | null = unknown = not metered |
+| `metered` | bool or null | false selects five, true or unknown selects two |
 | `enabled` | bool | device setting `autoCacheEnabled`, on by default |
 | `allowMetered` | bool | always true in the app: the auto cache works on mobile data, with no setting for it (since 2026-10; an older stored `autoCacheOnMetered` is dropped by `migrateSettings` in `stores/useSettingsStore.ts`, and by `AutoCachePrefs.kt` on Android). Kept in the policy so the shared table still covers the gate |
 | `requestCurrent` | bool | web true; Android and desktop false (their players write the current track through) |
@@ -60,7 +61,7 @@ Ember track id (`youtube:<videoId>`, `upload:<...>`).
    `r = nextPlayable(queue, move.index, +1, wrap = loopMode == all)`; stop when
    `r.index < 0` or `r.index` was already landed on (the start index counts as
    landed). A landing that is not streamable, or whose id is already listed, is
-   passed over without using a slot. Stop after N listed.
+   passed over without using a slot. Stop after the selected number of upcoming songs.
 4. `nextIndex`: under loop-all, wrap to 0 when `index >= wrapPoint - 1`
    (`wrapPoint` = `min(baseCount, len)` for a `playlist` context with
    `baseCount > 0`, else `len`); otherwise `index + 1` while inside the queue;
@@ -73,7 +74,7 @@ Ember track id (`youtube:<videoId>`, `upload:<...>`).
 4. `saveData` -> idle `metered` (even with `allowMetered`)
 5. `metered == true && !allowMetered` -> idle `metered`
 6. `inFlight != null`: in `desiredIds` -> idle `busy`; otherwise `{ abort, id }`
-7. `!(playedSec >= 15)`, or `bufferedToEnd == false`, or
+7. `!playing`, `!(playedSec >= 15)`, or `bufferedToEnd == false`, or
    (`bufferedToEnd == null && !(playedSec >= 45)`) -> idle `not-settled`
 8. `room = cap - bytes + reclaimable`, where reclaimable is the sum of `sizes`
    over cached ids outside the protected set (see eviction). For each id of
@@ -159,6 +160,7 @@ export interface CacheAdapter {
   evict(ids: string[]): Promise<void>;
   entries(): ReadonlyMap<string, CacheEntry>;
   stats(): CacheStats;
+  setCap?(bytes: number): Promise<void>;
   clear(): Promise<void>;
   subscribe?(listener: () => void): () => void;
 }
@@ -177,9 +179,16 @@ What each member must do:
 | `touch(id)` | lastUsedAt = now; no-op for an unknown id |
 | `evict(ids)` | delete these (unknown ids ignored). The driver only asks for what `evictToFit` returned, so never the current track or the window |
 | `entries()` | sync snapshot id -> `{ bytes, lastUsedAt }`; feeds `cached`, `sizes` and the eviction order |
-| `stats()` | totals and the cap (web: min(250 MB, half the quota); desktop 500 MB; Android 300 MB) |
+| `stats()` | totals and the cap (1, 2 or 5 GB per device, default 2 GB; web also respects half the storage quota) |
 | `clear()` | delete everything auto-cached; never pinned downloads |
 | `subscribe` | optional: for adapters whose contents change outside the driver (the native Android cache); the hook refreshes the UI on each call |
+
+The device setting `autoCacheGb` defaults to 2. A change calls `setCap` on
+web and desktop, or sends `capGb` with `setAutoCache` on Android. Each store
+trims old entries when its limit falls. Android's `cacheStats` returns the
+full index (`cachedIds` and `tracks`) and newest-first `recent` plays.
+The smaller player state events describe the current queue only. Home
+filters plays by current pins and whole cache entries before taking 50.
 
 The driver downloads at most one id at a time, evicts with `evictToFit`
 before each write (the expected size is `durationSec` x 20 kB/s, else the

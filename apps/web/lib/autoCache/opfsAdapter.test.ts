@@ -58,7 +58,7 @@ describe('opfsAdapter.ready', () => {
     expect(await a.ready()).toBe(false);
   });
 
-  it('caps at 250 MB, or half the quota when that is smaller', async () => {
+  it('defaults to 2 GB, or half the quota when that is smaller', async () => {
     const big = adapter();
     await big.ready();
     expect(big.stats().cap).toBe(CACHE_CAP_BYTES);
@@ -229,15 +229,22 @@ describe('opfsAdapter with the driver', () => {
     clock = 3_000;
 
     // 0.05 s at the driver's 20 kB/s estimate: 1000 bytes expected, the real size.
+    let playing = true;
     const tracks = [A, B, C].map((t) => ({ ...t, durationSec: 0.05 }));
     const driver = createAutoCacheDriver({
       adapter: a,
-      player: () => ({ queue: tracks, index: 0, loopMode: 'off', context: null, baseCount: 3, playing: true }),
+      player: () => ({ queue: tracks, index: 0, loopMode: 'off', context: null, baseCount: 3, playing }),
       playback: () => ({ playedSec: 60, bufferedToEnd: true }),
       conditions: () => ({ online: true, metered: false, saveData: false, batterySaver: false }),
       settings: () => ({ enabled: true }),
       now: () => clock,
     });
+    driver.tick();
+    // A pause during the asynchronous disk eviction precedes the fetch.
+    playing = false;
+    await vi.waitFor(() => expect(driver.lastAction()).toEqual({ kind: 'idle', reason: 'not-settled' }));
+    expect(a.has(B.id)).toBe(false);
+    playing = true;
     driver.tick();
     await vi.waitFor(() => expect(a.has(B.id)).toBe(true));
     expect(a.stats().bytes).toBeLessThanOrEqual(2500);
@@ -248,4 +255,17 @@ describe('opfsAdapter with the driver', () => {
     expect(a.has(A.id)).toBe(true);
     driver.dispose();
   });
+});
+
+it('trims oldest entries immediately when the cap falls', async () => {
+  const a = adapter();
+  await a.ready();
+  for (const song of [A, B]) {
+    clock++;
+    fetchMock.mockResolvedValueOnce(audio(100));
+    await a.prefetch(song, signal());
+  }
+  await a.setCap!(100);
+  expect([...a.entries().keys()]).toEqual([B.id]);
+  expect(a.stats().cap).toBe(100);
 });

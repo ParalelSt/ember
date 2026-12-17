@@ -7,7 +7,7 @@
     <!--
       Shown by Capacitor (server.errorPath) when the server cannot be reached,
       which on a cold start means no UI at all. Bundled in the APK, it talks
-      only to EmberOffline, so it works with the radio off. Colours are the
+      to the native plugins, so it works with the radio off. Colours are the
       theme's variables (ThemeColors.kt) with the pre-theme look as fallback.
     -->
     <style>
@@ -214,7 +214,7 @@
       var audio = document.getElementById('audio');
       var queue = [];   // the playable tracks of the pin being played
       var index = -1;
-      var sections = [];
+      var sections = [], cached = [], heard = [];
       var totalBytes = 0;
 
       function el(tag, cls, text) {
@@ -388,7 +388,8 @@
         var old = app.querySelector('.home-content');
         if (old) old.remove();
         var content = el('div', 'home-content');
-        var all = [];
+        var all = cached.slice();
+        heard.forEach(t => { if (!all.some(x => x.id === t.id)) all.push(t); });
         sections.forEach(function (s) { s.downloaded.forEach(function (t) {
           if (!all.some(function (x) { return x.id === t.id; })) all.push(t);
         }); });
@@ -444,11 +445,13 @@
         var likedTracks = liked ? liked.downloaded : [];
         if (homeFilter === 'All') {
           addQuick('Liked songs', 'liked', null, '♥', likedTracks, liked || null);
-          addQuick('All downloads', 'downloads', null, '♫', all, null);
-          if (recent && recent.downloaded.length) addQuick('Recently played', 'recent', recent.cover, '◷', recent.downloaded, recent);
+          addQuick(cached.length ? 'All offline songs' : 'All downloads', 'downloads', null, '♫', all, null);
+          if (!heard.length && recent && recent.downloaded.length) addQuick('Recently played', 'recent', recent.cover, '◷', recent.downloaded, recent);
           content.appendChild(picks);
           var availability = el('div', 'offline-summary', all.length + ' songs available offline');
           content.insertBefore(availability, picks);
+          addTrackShelf('Recently played', heard, content);
+          addTrackShelf('Cached songs', cached.filter(t => !heard.some(h => h.id === t.id)), content);
         }
         if (homeFilter === 'All' || homeFilter === 'Liked songs') {
           var likesBox = el('section', 'liked-summary');
@@ -501,7 +504,7 @@
         var section = el('section', 'home-section');
         section.appendChild(el('div', 'section-title', title));
         var shelf = el('div', 'track-shelf');
-        tracks.slice(0, 2).forEach(function (t, i) {
+        tracks.slice(0, title === 'Saved favourites' ? 2 : tracks.length).forEach(function (t, i) {
           var card = el('div', 'track-card');
           var cover = el('div', 'cover-wrap');
           if (t.art) { var img = document.createElement('img'); img.className = 'cover'; img.src = t.art; img.alt = ''; cover.appendChild(img); }
@@ -648,6 +651,7 @@
         var t = queue[s.index];
         if (!t || t.id !== s.trackId) return;
         current = s;
+        if (s.playing && heard[0]?.id !== t.id) heard = [t, ...heard.filter(x => x.id !== t.id)].slice(0, 50);
         index = s.index;
         if (shown !== t) show(t);
         button.innerHTML = s.playing ? icons.PauseIcon : icons.PlayIcon;
@@ -755,9 +759,17 @@
         if (!plugin) return connecting();
         var st;
         try { st = await plugin.status(); } catch (e) { return retryScreen(); }
-        var files = (st && st.trackFiles) || {};
+        var files = (st && st.trackFiles) || {}, stats = {};
+        if (player?.cacheStats) try { stats = await player.cacheStats() || {}; } catch {}
+        var ids = new Set(stats.cachedIds || []);
+        function local(t) {
+          return { ...t, track:t, file:files[t.id] || ids.has(t.id),
+            art:artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null };
+        }
         // Absent on older native builds: default to {} so art is just skipped.
         var artFiles = (st && st.artFiles) || {};
+        cached = (stats.tracks || []).map(local).filter(t => t.file);
+        heard = (stats.recent || []).map(local).filter(t => t.file).slice(0,50);
         totalBytes = st && st.totalBytes || 0;
         sections = [];
         var pins = (st && st.pins) || [];
@@ -769,8 +781,7 @@
           // Only tracks whose file is actually on disk: a pin can be part done.
           var all = list.map(function (t) {
             return {
-              ...t, track: t, file: files[t.id],
-              art: artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null,
+              ...local(t),
               pinName: pin.name,
             };
           });
@@ -779,7 +790,7 @@
             cover: playable.find(function (t) { return t.art; })?.art || null });
         }
         // Try the server before showing the empty state.
-        if (!sections.some(function (s) { return s.downloaded.length; })) return retryScreen();
+        if (!heard.length && !cached.length && !sections.some(function (s) { return s.downloaded.length; })) return retryScreen();
         renderHome();
         watch();
       }

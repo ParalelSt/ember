@@ -337,9 +337,9 @@ describe('useAutoCache on the Android engine', () => {
   it('hands the setting to native now and whenever it changes, and never downloads from JS', async () => {
     const n = native();
     const hook = await mountAndroid(n);
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ enabled: true });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true });
     act(() => { useSettingsStore.setState({ autoCacheEnabled: false }); });
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ enabled: false });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: false });
     expect(useAutoCacheStore.getState().supported).toBe(true);
     expect(useAutoCacheStore.getState().stats.bytes).toBe(4_000_000);
     hook.unmount();
@@ -364,4 +364,16 @@ describe('useAutoCache on the Android engine', () => {
     expect(useAutoCacheStore.getState().offlineStalled).toBe(false);
     hook.unmount();
   });
+});
+
+it('records plays newest first, skipping paused selections and duplicate plays', async () => {
+  const { useRecentSongs } = await import('@/stores/useRecentSongs');
+  useRecentSongs.setState({ songs: [] });
+  const hook = await mount();
+  act(() => usePlayerStore.setState({ index: 1, isPlaying: false }));
+  expect(useRecentSongs.getState().songs).toEqual([A]);
+  act(() => usePlayerStore.setState({ isPlaying: true }));
+  act(() => usePlayerStore.setState({ index: 0 }));
+  expect(useRecentSongs.getState().songs).toEqual([A, B]);
+  hook.unmount();
 });

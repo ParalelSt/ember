@@ -25,7 +25,7 @@ import {
  *  An app build from before the native cache has no `setAutoCache`: `ready()`
  *  resolves false, `kind` becomes 'none', and Settings says to update the app. */
 
-export const ANDROID_CACHE_CAP_BYTES = 300 * 1024 * 1024;
+export const ANDROID_CACHE_CAP_BYTES = 2 * 1024 ** 3;
 
 export interface AndroidCacheDeps {
   available?: () => boolean;
@@ -73,9 +73,14 @@ export function createAndroidCacheAdapter(deps: AndroidCacheDeps = {}): AndroidC
     }
   };
 
+  let fullIndex = false;
   const applyStats = (s: NativeCacheStats | null) => {
     if (!s) return;
-    snapshot = { bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES };
+    if (s.cachedIds) {
+      fullIndex = true;
+      entries = new Map(s.cachedIds.map(id => [id, { bytes: 0, lastUsedAt: 0 }]));
+    }
+    snapshot = { tracks: s.tracks, recent: s.recent, bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES };
   };
 
   const reload = async () => {
@@ -92,11 +97,14 @@ export function createAndroidCacheAdapter(deps: AndroidCacheDeps = {}): AndroidC
     const flagsChanged = s.offline !== native.offline || s.offlineStalled !== native.offlineStalled;
     native = s;
     if (idsChanged) {
-      entries = new Map(s.cachedIds.map((id) => [id, { bytes: 0, lastUsedAt: 0 }]));
+      if (!fullIndex) entries = new Map(s.cachedIds.map((id) => [id, { bytes: 0, lastUsedAt: 0 }]));
       void reload();
       return;
     }
-    if (flagsChanged) notify();
+    if (flagsChanged) {
+      notify();
+      if (s.offline && fullIndex) void reload();
+    }
   };
 
   return {

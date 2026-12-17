@@ -12,6 +12,7 @@ package app.ember.music
  *  player's SimpleCache writes the current track through by itself. */
 object AutoCachePolicy {
     const val N = 2
+    const val UNMETERED_N = 5
     const val MIN_PLAYED_SEC = 15.0
     const val BUFFER_FALLBACK_SEC = 45.0
     const val MAX_ATTEMPTS = 3
@@ -34,7 +35,6 @@ object AutoCachePolicy {
         val playedSec: Double,
         /** null = the platform cannot tell. */
         val bufferedToEnd: Boolean?,
-        /** Informational, never gates. */
         val playing: Boolean,
         val online: Boolean,
         /** null = unknown = not metered. */
@@ -127,7 +127,7 @@ object AutoCachePolicy {
         val landed = hashSetOf(index)
         var at = index
         var found = 0
-        while (found < N) {
+        while (found < (if (input.metered == false) UNMETERED_N else N)) {
             val move = nextIndex(input, at) ?: break
             val r = nextPlayable(queue, move, wrap)
             if (r < 0 || !landed.add(r)) break
@@ -169,6 +169,7 @@ object AutoCachePolicy {
         val window = desiredIds(input)
         input.inFlight?.let { return if (it in window) Action.Idle("busy") else Action.Abort(it) }
 
+        if (!input.playing) return Action.Idle("not-settled")
         // `!(x >= y)` so a NaN from a confused player reads as not settled.
         val played = input.playedSec
         if (!(played >= MIN_PLAYED_SEC) || input.bufferedToEnd == false ||

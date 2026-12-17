@@ -10,7 +10,7 @@ import { ToggleRow } from '@/components/ui/switch';
 
 export const AUTO_CACHE_UNAVAILABLE_TEXT = 'Automatic caching is not available in this browser or app version.';
 export const AUTO_CACHE_DESCRIPTION =
-  'Quietly saves the song you are playing and the next two on this device, on Wi-Fi and mobile data, so the music keeps going if the connection drops.';
+  'Saves music on Wi-Fi and mobile data so you can listen offline. Saves up to five songs ahead on unmetered Wi-Fi and two on mobile data.';
 export const AUTO_CACHE_UPDATE_APP_TEXT = 'Automatic caching needs a newer version of the Ember app. Update the app to turn it on.';
 
 /** One switch row, the same shape as the other settings switches. */
@@ -77,9 +77,26 @@ export function useAutoCacheControls() {
   return { enabled, setEnabled, supported, needsAppUpdate, stats, clearing, onClear };
 }
 
-/** Settings > Downloads: the automatic cache of upcoming songs
- *  (hooks/player/useAutoCache). Both switches are per device. Plain on
- *  purpose; the design can be picked later. */
+/** Shared by the phone and desktop Downloads settings. */
+export function CacheSize() {
+  const gb = useSettingsStore(s => s.autoCacheGb);
+  const setGb = useSettingsStore(s => s.setAutoCacheGb);
+  return (
+    <label className="flex items-center justify-between px-block py-row font-semibold">
+      Cache size
+      <select className="rounded-lg bg-card p-inset" value={gb} onChange={e => setGb(Number(e.target.value))}>
+        {[1, 2, 5].map(size => <option key={size} value={size}>{size} GB</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function CacheUsage() {
+  const stats = useAutoCacheStore(s => s.stats);
+  const gb = useSettingsStore(s => s.autoCacheGb);
+  return <>Using {formatBytes(stats.bytes)} of {gb} GB, {formatCount(stats.count, 'song')}</>;
+}
+
 export function AutoCacheSettings() {
   const { enabled, setEnabled, supported, needsAppUpdate, stats, clearing, onClear } = useAutoCacheControls();
   return (
@@ -91,10 +108,11 @@ export function AutoCacheSettings() {
         disabled={!supported}
         onToggle={() => setEnabled(!enabled)}
       />
+      {supported && <CacheSize />}
       {supported ? (
         <div className="flex items-center justify-between gap-block rounded-2xl bg-card px-block py-row shadow-soft">
           <span className="text-sm text-muted-foreground tabular-nums" data-testid="auto-cache-stats">
-            Cached: {formatBytes(stats.bytes)}, {formatCount(stats.count, 'song')}
+            <CacheUsage />
           </span>
           <Button variant="outline" size="sm" onClick={onClear} disabled={clearing || stats.count === 0}>
             Clear cached songs

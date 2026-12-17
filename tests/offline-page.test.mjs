@@ -46,11 +46,11 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ['--
 
 /** One page with the fake plugin injected. `pins`/`files` shape the status;
  *  `art` is trackId -> absolute local art path (status().artFiles). */
-async function open({ native = false, plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
+async function open({ native = false, cache = {}, plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
   const ctx = await browser.newContext();
   // What MainActivity registers as a document-start script for this page.
   if (themeScript) await ctx.addInitScript({ content: themeScript });
-  await ctx.addInitScript(({ native, plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
+  await ctx.addInitScript(({ native, cache, plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
     window.__calls = [];
     window.__probes = 0;
     // reachOn: 0 = the retry probe always passes; N = passes from the Nth
@@ -92,13 +92,14 @@ async function open({ native = false, plugin = true, pins, files, art = {}, artB
     };
     if (native) {
       const player = window.Capacitor.Plugins.EmberPlayer = {
+        cacheStats: async () => cache,
         addListener(event, cb) { if (event === 'state') window.__state = cb; },
       };
       for (const method of ['setQueue', 'play', 'pause', 'next', 'prev', 'seek']) {
         player[method] = async (args) => { window.__calls.push([method, args]); };
       }
     }
-  }, { native, plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
+  }, { native, cache, plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
   // Nothing here needs real decoding, and a fake path would stall on load.
@@ -161,6 +162,19 @@ async function openRoadtrip(page) {
     await page.waitForURL(`file://${serverStub}`);
     check('returns during native playback', await page.title() === 'Server');
   }
+  await ctx.close();
+}
+
+{
+  const song = { id: 'outside', title: 'Cached Song', artist: 'Band', streamUrl: '/stream/outside', durationSec: 123 };
+  const { ctx, page } = await open({ native: true, pins: [], files: {}, online: false,
+    cache: { cachedIds: [song.id], tracks: [song], recent: [{ id: 'gone', title: 'Gone' }, song] } });
+  const shelf = page.locator('.home-section').filter({ hasText: 'Recently played' });
+  check('Recently played shows only songs still here', await shelf.locator('.track-name').innerText() === song.title);
+  await shelf.getByRole('button', { name: 'Play Cached Song' }).click();
+  const request = await page.evaluate(() => window.__calls.find(([k]) => k === 'setQueue')?.[1]);
+  check('a cached song plays offline without a pin', request?.play && request.index === 0 &&
+    request.tracks.length === 1 && request.tracks[0].streamUrl === song.streamUrl);
   await ctx.close();
 }
 

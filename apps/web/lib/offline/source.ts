@@ -3,6 +3,7 @@
 import { nativeOfflinePresent, nativeStatus, nativeTracks } from '@/lib/offlineNative';
 import { readOfflineManifests } from '@/lib/offline';
 import { entryToTrack, toTracks } from '@/lib/offline/toTrack';
+import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { CollectionTrack } from '@/types/track';
 
@@ -30,7 +31,7 @@ export interface OfflineSource {
 
 function isLocal(trackId: string): boolean {
   const { trackFiles, webFiles } = useOfflineStore.getState();
-  return trackId in trackFiles || trackId in webFiles;
+  return trackId in trackFiles || trackId in webFiles || useAutoCacheStore.getState().cachedIds.has(trackId);
 }
 
 export const nativeSource: OfflineSource = {

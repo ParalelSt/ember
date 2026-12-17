@@ -132,3 +132,18 @@ describe('createCacheAdapter', () => {
     expect(createCacheAdapter('native-stub').kind).toBe('none');
   });
 });
+
+it('keeps songs outside the queue and discards evicted ids on reload', async () => {
+  const song = makeTrack({ id: 'outside' });
+  let cachedIds = [song.id];
+  const a = createAndroidCacheAdapter({
+    ...fakeNative({ cachedIds: ['pinned'] }).deps,
+    stats: async () => ({ bytes: 42, count: cachedIds.length, cap: 100, cachedIds, tracks: [song] }),
+  });
+  await a.ready();
+  expect(a.has(song.id)).toBe(true);
+  expect(a.stats().tracks).toEqual([song]);
+  cachedIds = [];
+  await a.reload();
+  expect(a.has(song.id)).toBe(false);
+});

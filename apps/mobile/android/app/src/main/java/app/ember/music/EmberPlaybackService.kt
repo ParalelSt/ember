@@ -698,6 +698,14 @@ class EmberPlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
 
     private fun recordPlay(track: org.json.JSONObject) {
+        val prefs = getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE)
+        val old = org.json.JSONArray(prefs.getString("recent", "[]") ?: "[]")
+        val recent = org.json.JSONArray().put(track)
+        for (i in 0 until old.length()) {
+            val song = old.getJSONObject(i)
+            if (song.optString("id") != track.optString("id") && recent.length() < 500) recent.put(song)
+        }
+        prefs.edit().putString("recent", recent.toString()).apply()
         io.execute { runCatching { api.recordPlay(track) }.onFailure { Log.w(TAG, "history: ${it.message}") } }
     }
 
@@ -798,7 +806,7 @@ class EmberPlaybackService : MediaLibraryService() {
 
     private fun startAutoCache(streams: androidx.media3.datasource.cache.CacheDataSource.Factory) {
         val store = object : AutoCacher.Store {
-            override val cap = MediaCache.CAP_BYTES
+            override val cap get() = MediaCache.cap
             override fun fullyCached() = MediaCache.fullyCached(cache)
             override fun sizes() = MediaCache.sizes(cache)
         }
@@ -808,13 +816,18 @@ class EmberPlaybackService : MediaLibraryService() {
             executor = cacheIo,
             main = { handler.post(it) },
             snapshot = ::cacheSnapshot,
-            onCached = { publishCacheState() },
+            onCached = { id ->
+                val index = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == id }
+                describeSong(index?.let(player::getMediaItemAt))
+                publishCacheState()
+            },
             // A prefetch the host answered 410: the song is gone before the
             // player gets to it. The app greys it in its queue (no message:
             // nothing has been skipped yet).
             onGone = { id, error -> UnplayableNotices.record(Unplayable.notice(id, titleInQueue(id), error, Unplayable.FLAGGED)) },
         )
         // On by default, mobile data included (AutoCachePrefs).
+        describeSong(player.currentMediaItem)
         autoCacher.setEnabled(AutoCachePrefs.load(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE)))
         net = NetworkWatch(this) {
             health.onNetworkChanged()
@@ -840,7 +853,10 @@ class EmberPlaybackService : MediaLibraryService() {
         )
         player.addListener(offlinePlayback)
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = cacheTick()
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                describeSong(item)
+                cacheTick()
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) = cacheTick()
             override fun onTimelineChanged(timeline: Timeline, reason: Int) = cacheTick()
             override fun onRepeatModeChanged(repeatMode: Int) = cacheTick()
@@ -904,8 +920,14 @@ class EmberPlaybackService : MediaLibraryService() {
         )
     }
 
-    /** Run the policy once and plan the next look: every 5 s while playing
-     *  or downloading, or when a backoff ends. */
+    private fun describeSong(item: MediaItem?) {
+        val track = item?.let(TrackItems::trackOf) ?: return
+        if (!TrackItems.isLive(track) && !offline.audioFileFor(item.mediaId).exists()) {
+            runCatching { MediaCache.describe(cache, track) }
+        }
+    }
+
+    /** Check every 5 s while playing or downloading, or when a backoff ends. */
     private fun cacheTick() {
         handler.removeCallbacks(tickLoop)
         val action = runCatching { autoCacher.tick() }
@@ -995,9 +1017,11 @@ class EmberPlaybackService : MediaLibraryService() {
         })
     }
 
-    private fun setAutoCache(enabled: Boolean) {
+    private fun setAutoCache(enabled: Boolean, gb: Int) {
         autoCacher.setEnabled(enabled)
-        AutoCachePrefs.save(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE), enabled)
+        val prefs = getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE)
+        AutoCachePrefs.save(prefs, enabled, gb)
+        MediaCache.resize(cache, AutoCachePrefs.capGb(prefs))
         cacheTick()
     }
 
@@ -1006,7 +1030,7 @@ class EmberPlaybackService : MediaLibraryService() {
         return Bundle().apply {
             putLong("bytes", sizes.values.sum())
             putInt("count", MediaCache.fullyCached(cache).size)
-            putLong("cap", MediaCache.CAP_BYTES)
+            putLong("cap", MediaCache.cap)
         }
     }
 
@@ -1284,7 +1308,7 @@ class EmberPlaybackService : MediaLibraryService() {
                 COMMAND_AUTO_CACHE -> {
                     // An "onMetered" from an older page is ignored: mobile
                     // data is always allowed.
-                    setAutoCache(args.getBoolean("enabled", autoCacher.enabled))
+                    setAutoCache(args.getBoolean("enabled", autoCacher.enabled), args.getInt("capGb", (MediaCache.cap shr 30).toInt()))
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
                         putBoolean("enabled", autoCacher.enabled)
                     }))

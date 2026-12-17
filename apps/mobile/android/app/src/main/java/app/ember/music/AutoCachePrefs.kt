@@ -2,7 +2,7 @@ package app.ember.music
 
 import android.content.SharedPreferences
 
-/** The auto cache's one setting on the phone (`enabled`, on by default),
+/** The auto cache's settings on the phone (`enabled`, on by default),
  *  kept so the car and a closed app follow it too. The web app's Settings
  *  hands it down (EmberPlaybackService.COMMAND_AUTO_CACHE).
  *
@@ -23,7 +23,14 @@ object AutoCachePrefs {
         return prefs.getBoolean(ENABLED_KEY, true)
     }
 
-    fun save(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(ENABLED_KEY, enabled).apply()
+    private fun validGb(gb: Int) = when (gb) {
+        1, 5 -> gb
+        else -> 2
+    }
+
+    fun capGb(prefs: SharedPreferences) = validGb(prefs.getInt("capGb", 2))
+
+    fun save(prefs: SharedPreferences, enabled: Boolean, gb: Int = capGb(prefs)) {
+        prefs.edit().putInt("capGb", validGb(gb)).putBoolean(ENABLED_KEY, enabled).apply()
     }
 }

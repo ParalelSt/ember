@@ -202,3 +202,13 @@ describe('androidBackend.setQueue carries the queue context', () => {
     expect(nativeQueueContext()).toEqual({ context: null, baseCount: 0 });
   });
 });
+
+it('passes the device cap and reads the full offline index', async () => {
+  const setAutoCache = vi.fn();
+  const tracks = [{ id: 'outside', title: 'Song', artist: 'Band', artworkUrl: '/art', durationSec: 42 }];
+  const stats = { bytes: 42, count: 1, cap: 5 * 1024 ** 3, cachedIds: ['outside'], tracks, recent: tracks };
+  install({ setAutoCache, cacheStats: async () => stats });
+  await setNativeAutoCache({ enabled: true, capGb: 5 });
+  expect(setAutoCache).toHaveBeenCalledWith({ enabled: true, capGb: 5, onMetered: true });
+  expect(await nativeCacheStats()).toEqual(stats);
+});

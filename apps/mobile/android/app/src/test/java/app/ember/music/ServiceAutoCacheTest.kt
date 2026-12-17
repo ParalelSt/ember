@@ -125,7 +125,7 @@ class ServiceAutoCacheTest {
         val stats = command(EmberPlaybackService.COMMAND_CACHE_STATS).extras
         assertEquals(2, stats.getInt("count"))
         assertEquals(20_000L, stats.getLong("bytes"))
-        assertEquals(300L shl 20, stats.getLong("cap"))
+        assertEquals(2L shl 30, stats.getLong("cap"))
         val after = command(EmberPlaybackService.COMMAND_CACHE_CLEAR).extras
         assertEquals(0, after.getInt("count"))
     }

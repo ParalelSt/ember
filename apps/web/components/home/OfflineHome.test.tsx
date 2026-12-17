@@ -18,7 +18,7 @@ const { OfflineHome, OFFLINE_HOME_LINE } = await import('./OfflineHome');
 
 beforeEach(() => {
   device.collections = undefined;
-  useOfflineStore.setState({ pins: [] });
+  useOfflineStore.setState({ pins: [], webFiles: {}, trackFiles: {} });
 });
 
 describe('OfflineHome', () => {
@@ -44,4 +44,38 @@ describe('OfflineHome', () => {
     expect(screen.getByRole('heading', { name: "You're offline" })).toBeInTheDocument();
     expect(screen.queryByTestId('offline-home')).toBeNull();
   });
+});
+
+const playTrack = vi.hoisted(() => vi.fn());
+vi.mock('@/components/player/PlayerProvider', () => ({ usePlayer: () => ({ playTrack }) }));
+
+it('plays the newest 50 local songs in order, including cached songs without a pin', async () => {
+  const { makeTrack } = await import('@/test-utils/fakeBackend');
+  const { useAutoCacheStore } = await import('@/stores/useAutoCacheStore');
+  const recent = Array.from({ length: 53 }, (_, i) => makeTrack({ id: String(i), title: 'Song ' + i }));
+  useOfflineStore.setState({ webFiles: { '1': 'blob:one' } });
+  useAutoCacheStore.setState({
+    cachedIds: new Set(recent.slice(2).map(t => t.id)),
+    stats: { bytes: 1, count: 51, cap: 100, recent },
+  });
+  render(<OfflineHome />);
+  expect(screen.getByText('Recently played')).toBeInTheDocument();
+  expect(screen.queryByText('Song 0')).toBeNull();
+  expect(screen.queryByText('Song 51')).toBeNull();
+  screen.getByText('Song 2').click();
+  expect(playTrack).toHaveBeenCalledWith(recent[2], recent.slice(1, 51));
+});
+
+it('offers a prefetched song without counting it as played', async () => {
+  const { makeTrack } = await import('@/test-utils/fakeBackend');
+  const { useAutoCacheStore } = await import('@/stores/useAutoCacheStore');
+  const song = makeTrack({ id: 'next', title: 'Up next' });
+  useAutoCacheStore.setState({
+    cachedIds: new Set([song.id]),
+    stats: { bytes: 42, count: 1, cap: 100, tracks: [song], recent: [] },
+  });
+  render(<OfflineHome />);
+  expect(screen.queryByText('Recently played')).toBeNull();
+  screen.getByText(song.title).click();
+  expect(playTrack).toHaveBeenCalledWith(song, [song]);
 });

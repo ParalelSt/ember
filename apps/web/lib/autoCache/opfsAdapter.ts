@@ -35,7 +35,7 @@ import { resultForStatus, withPrefetchParam, type CacheAdapter, type CacheEntry 
  *  cheap, and it keeps `localSrcFor` synchronous (loadAndPlay must stay
  *  inside the user's gesture). */
 
-export const CACHE_CAP_BYTES = 250 * 1024 * 1024;
+export const CACHE_CAP_BYTES = 2 * 1024 ** 3;
 const INDEX_FILE = 'index.json';
 
 interface IndexEntry {
@@ -89,6 +89,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
   let cacheDir: FileSystemDirectoryHandle | null = null;
   let audioDir: FileSystemDirectoryHandle | null = null;
   let index: CacheIndex = { v: 1, entries: {} };
+  let quotaLimit = Infinity;
   let cap = CACHE_CAP_BYTES;
   const urls = new Map<string, string>();
   let readyPromise: Promise<boolean> | null = null;
@@ -150,7 +151,8 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
       index = { v: 1, entries: next };
       try {
         const { quota } = await estimate();
-        if (typeof quota === 'number' && quota > 0) cap = Math.min(CACHE_CAP_BYTES, Math.floor(quota * 0.5));
+        if (typeof quota === 'number' && quota > 0) quotaLimit = Math.floor(quota * 0.5);
+        cap = Math.min(CACHE_CAP_BYTES, quotaLimit);
       } catch {
         // No estimate: keep the fixed cap.
       }
@@ -230,6 +232,19 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
       if (!entry) return;
       entry.lastUsedAt = now();
       void persist();
+    },
+
+    async setCap(bytes) {
+      cap = Math.min(bytes, quotaLimit);
+      let excess = this.stats().bytes - cap;
+      if (excess <= 0) return;
+      const remove: string[] = [];
+      for (const [id, entry] of [...this.entries()].sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)) {
+        remove.push(id);
+        excess -= entry.bytes;
+        if (excess <= 0) break;
+      }
+      await this.evict(remove);
     },
 
     async evict(ids) {

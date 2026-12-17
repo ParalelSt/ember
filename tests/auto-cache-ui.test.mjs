@@ -244,12 +244,12 @@ try {
   check('the song it stopped at is loaded, paused', !!resumed && resumed.paused && resumed.src.includes(`/api/uploads/`),
     JSON.stringify(resumed));
 
-  // Settings > Downloads: the two switches, the space used and Clear.
+  // Settings > Downloads: the switch, size limit, space used and Clear.
   await page.goto(`${APP_URL}/settings/downloads`, { waitUntil: 'networkidle' });
   const rows = page.getByTestId('auto-cache-settings');
   await rows.waitFor({ timeout: 10_000 });
   const statsText = await page.getByTestId('auto-cache-stats').innerText().catch(() => '');
-  check('Settings shows the cache size', /Cached: .*\d+ songs?/.test(statsText), statsText || 'no stats line');
+  check('Settings shows the cache size', /Using .* of [125] GB, \d+ songs?/.test(statsText), statsText || 'no stats line');
   const clearBtn = page.getByRole('button', { name: 'Clear cached songs' });
   check('Settings has a Clear button', (await clearBtn.count()) === 1 && (await clearBtn.isEnabled()));
   await rows.scrollIntoViewIfNeeded();
@@ -261,7 +261,7 @@ try {
   await clearBtn.click();
   const cleared = await waitFor(async () => {
     const t = await page.getByTestId('auto-cache-stats').innerText().catch(() => '');
-    return /Cached: .*0 songs/.test(t) ? t : null;
+    return /Using .* of [125] GB, 0 songs/.test(t) ? t : null;
   }, 5_000);
   check('Clear empties the cache', !!cleared && (await cachedFiles()).length === 0, cleared ?? 'still cached');
 } catch (e) {

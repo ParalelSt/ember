@@ -82,3 +82,12 @@ describe('browserSource (OPFS manifests)', () => {
     expect(await browserSource.tracks('p2')).toEqual([]);
   });
 });
+
+it('counts whole cached songs alongside pins until eviction', async () => {
+  const { useAutoCacheStore } = await import('@/stores/useAutoCacheStore');
+  useAutoCacheStore.setState({ cachedIds: new Set(['c']) });
+  expect(nativeSource.isLocal('c')).toBe(true);
+  expect(browserSource.isLocal('c')).toBe(true);
+  useAutoCacheStore.setState({ cachedIds: new Set() });
+  expect(nativeSource.isLocal('c')).toBe(false);
+});

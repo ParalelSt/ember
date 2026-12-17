@@ -180,6 +180,11 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
         deps.onCacheChange?.();
       }
       if (controller.signal.aborted) return;
+      if (evict.length && !deps.player().playing) {
+        setInFlight(null);
+        tick();
+        return;
+      }
       result = await adapter.prefetch(track, controller.signal);
     } catch {
       result = { kind: 'failed' };

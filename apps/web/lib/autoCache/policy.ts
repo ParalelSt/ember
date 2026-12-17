@@ -36,8 +36,7 @@ export interface PolicyInput {
   playedSec: number;
   /** null = the platform cannot tell. */
   bufferedToEnd: boolean | null;
-  /** Informational: a paused, fully buffered track is a fine moment to
-   *  prefetch, so the policy does not gate on this. */
+  /** New downloads start only during playback. */
   playing: boolean;
   /** Device conditions. */
   online: boolean;
@@ -71,6 +70,7 @@ export interface PolicyInput {
 
 export const POLICY = {
   N: 2,
+  UNMETERED_N: 5,
   MIN_PLAYED_SEC: 15,
   BUFFER_FALLBACK_SEC: 45,
   MAX_ATTEMPTS: 3,
@@ -144,7 +144,7 @@ export function desiredIds(input: PolicyInput): string[] {
   const landed = new Set<number>([index]);
   let at = index;
   let found = 0;
-  while (found < POLICY.N) {
+  while (found < (input.metered === false ? POLICY.UNMETERED_N : POLICY.N)) {
     const move = nextIndex(navState(input, at));
     if (!move) break;
     const r = nextPlayable(queue, move.index, 1, wrap);
@@ -201,6 +201,7 @@ export function nextAction(input: PolicyInput): PolicyAction {
       : { kind: 'abort', id: input.inFlight };
   }
 
+  if (!input.playing) return { kind: 'idle', reason: 'not-settled' };
   // `!(x >= y)` so a NaN from a confused player reads as not settled.
   const played = input.playedSec;
   if (
