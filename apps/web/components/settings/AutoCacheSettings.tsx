@@ -91,6 +91,7 @@ export function CacheSize() {
   const value = draft ?? String(gb);
   const clamp = (n: number) => Math.min(max, Math.max(1, Math.round(n)));
   const sliderGb = (v: number | readonly number[]) => typeof v === 'number' ? v : v[0];
+  const toGb = (v: string) => (v.trim() === '' ? NaN : Number(v));
   const commit = (n: number) => {
     if (Number.isFinite(n) && clamp(n) !== gb) setGb(clamp(n));
     setDraft(null);
@@ -129,21 +130,23 @@ export function CacheSize() {
         onPointerCancel={() => setDraft(null)}
       />
       <label className="flex items-center gap-inset">
+        {/* A text box, not type=number: browsers draw their own up and
+            down arrows on number boxes, and the slider already steps. */}
         <input
-          type="number"
+          type="text"
           inputMode="numeric"
+          pattern="[0-9]*"
+          maxLength={3}
           aria-label="Cache size in GB"
-          className="w-16 rounded-lg bg-card p-inset text-right tabular-nums focus-visible:ring-2 focus-visible:ring-ring"
-          min={1}
-          max={max}
-          step={1}
+          className="w-12 rounded-lg bg-secondary py-inset text-center tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={value}
-          onChange={e => setDraft(e.target.value)}
-          onBlur={e => commit(e.currentTarget.valueAsNumber)}
+          onChange={e => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+          onFocus={e => e.currentTarget.select()}
+          onBlur={e => commit(toGb(e.currentTarget.value))}
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              commit(e.currentTarget.valueAsNumber);
+              commit(toGb(e.currentTarget.value));
             }
           }}
         />

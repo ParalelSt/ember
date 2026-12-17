@@ -99,7 +99,7 @@ it('previews keyboard changes until release', () => {
   render(<AutoCacheSettings />);
   const slider = screen.getByRole('slider', { name: 'Cache size' });
   fireEvent.change(slider, { target: { value: '3' } });
-  expect(screen.getByLabelText('Cache size in GB')).toHaveValue(3);
+  expect(screen.getByLabelText('Cache size in GB')).toHaveValue('3');
   expect(useSettingsStore.getState().autoCacheGb).toBe(2);
   fireEvent.keyUp(slider, { key: 'ArrowRight' });
   expect(screen.getByTestId('auto-cache-stats')).toHaveTextContent('of 3 GB');
@@ -110,14 +110,14 @@ it('counts reusable cache space, clamps on Enter and reverts empty edits', () =>
   useAutoCacheStore.setState({ stats: { ...adapter.stats(), bytes: GB, disk: { total: 10 * GB, free: 6.5 * GB } } });
   render(<AutoCacheSettings />);
   const input = screen.getByLabelText('Cache size in GB');
-  expect(input).toHaveAttribute('max', '7');
+  expect(screen.getByRole('slider', { name: 'Cache size' })).toHaveAttribute('max', '7');
   fireEvent.change(input, { target: { value: '12' } });
   expect(useSettingsStore.getState().autoCacheGb).toBe(2);
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(useSettingsStore.getState().autoCacheGb).toBe(7);
   fireEvent.change(input, { target: { value: '' } });
   fireEvent.blur(input);
-  expect(input).toHaveValue(7);
+  expect(input).toHaveValue('7');
 });
 
 it('waits for pointer release and keeps the saved limit on a full disk', () => {
@@ -127,7 +127,7 @@ it('waits for pointer release and keeps the saved limit on a full disk', () => {
   const slider = screen.getByRole('slider', { name: 'Cache size' });
   expect(slider).toHaveAttribute('max', '12');
   fireEvent.change(slider, { target: { value: '8' } });
-  expect(screen.getByLabelText('Cache size in GB')).toHaveValue(8);
+  expect(screen.getByLabelText('Cache size in GB')).toHaveValue('8');
   expect(useSettingsStore.getState().autoCacheGb).toBe(12);
   fireEvent.pointerUp(slider);
   expect(useSettingsStore.getState().autoCacheGb).toBe(8);
@@ -142,4 +142,14 @@ it('keeps the 1, 2 or 5 GB choice for Android app builds that report no disk spa
   useAutoCacheStore.setState({ stats: { ...adapter.stats(), disk: { total: 1e11, free: 5e10 } } });
   rerender(<CacheSize />);
   expect(screen.getByRole('slider', { name: 'Cache size' })).toBeInTheDocument();
+});
+
+it('draws no number spinner and ignores letters in the GB box', () => {
+  render(<CacheSize />);
+  const input = screen.getByLabelText('Cache size in GB');
+  expect(input).toHaveAttribute('type', 'text');
+  fireEvent.change(input, { target: { value: '4x' } });
+  expect(input).toHaveValue('4');
+  fireEvent.blur(input);
+  expect(useSettingsStore.getState().autoCacheGb).toBe(4);
 });
