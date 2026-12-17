@@ -142,7 +142,7 @@ it('keeps songs outside the queue and discards evicted ids on reload', async () 
   });
   await a.ready();
   expect(a.has(song.id)).toBe(true);
-  expect(a.stats().tracks).toEqual([song]);
+  expect(a.stats()).toEqual({ bytes: 42, count: 1, cap: 100 });
   cachedIds = [];
   await a.reload();
   expect(a.has(song.id)).toBe(false);

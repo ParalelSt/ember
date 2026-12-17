@@ -13,3 +13,20 @@ it('keeps the same cachedIds object when a refresh finds the same songs', async 
   useAutoCacheStore.getState().refresh();
   expect(useAutoCacheStore.getState().cachedIds).not.toBe(first);
 });
+
+it('loads rows on going offline and keeps ordinary refreshes cheap', async () => {
+  const { useAutoCacheStore } = await import('./useAutoCacheStore');
+  const original = useAutoCacheStore.getState();
+  let calls = 0;
+  useAutoCacheStore.setState({ online: true, loadRows: async () => { calls++; } });
+  try {
+    original.refresh();
+    expect(calls).toBe(0);
+    original.setOnline(false);
+    original.setOnline(false);
+    original.refresh();
+    expect(calls).toBe(1);
+  } finally {
+    useAutoCacheStore.setState(original);
+  }
+});

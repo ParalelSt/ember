@@ -56,7 +56,7 @@ it('plays the newest 50 local songs in order, including cached songs without a p
   useOfflineStore.setState({ webFiles: { '1': 'blob:one' } });
   useAutoCacheStore.setState({
     cachedIds: new Set(recent.slice(2).map(t => t.id)),
-    stats: { bytes: 1, count: 51, cap: 100, recent },
+    rows: { tracks: [], recent },
   });
   render(<OfflineHome />);
   expect(screen.getByText('Recently played')).toBeInTheDocument();
@@ -72,10 +72,21 @@ it('offers a prefetched song without counting it as played', async () => {
   const song = makeTrack({ id: 'next', title: 'Up next' });
   useAutoCacheStore.setState({
     cachedIds: new Set([song.id]),
-    stats: { bytes: 42, count: 1, cap: 100, tracks: [song], recent: [] },
+    rows: { tracks: [song], recent: [] },
   });
   render(<OfflineHome />);
   expect(screen.queryByText('Recently played')).toBeNull();
   (screen.getByText(song.title).closest('.cursor-pointer') as HTMLElement).click();
   expect(playTrack).toHaveBeenCalledWith(song, [song]);
+});
+
+it('caps cached songs after excluding recent plays', async () => {
+  const { makeTrack } = await import('@/test-utils/fakeBackend');
+  const { useAutoCacheStore } = await import('@/stores/useAutoCacheStore');
+  const tracks = Array.from({ length: 52 }, (_, i) => makeTrack({ id: String(i), title: 'Cached ' + i }));
+  useAutoCacheStore.setState({ cachedIds: new Set(tracks.map(t => t.id)), rows: { tracks, recent: [tracks[0]] } });
+  render(<OfflineHome />);
+  expect(screen.getAllByText('Cached 0')).toHaveLength(1);
+  expect(screen.getByText('Cached 50')).toBeInTheDocument();
+  expect(screen.queryByText('Cached 51')).toBeNull();
 });

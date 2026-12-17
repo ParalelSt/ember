@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { usePlayer } from '@/components/player/PlayerProvider';
 import { TrackCard } from '@/components/track/TrackCard';
 import { TrackShelf } from '@/components/track/TrackShelf';
@@ -25,13 +26,15 @@ export function OfflineHome() {
   const { current, isPlaying, playTrack, toggle } = usePlayer();
   const isDesktop = useIsDesktop();
   const cached = useAutoCacheStore(s => s.cachedIds);
-  const stats = useAutoCacheStore(s => s.stats);
+  const rows = useAutoCacheStore(s => s.rows);
+  const loadRows = useAutoCacheStore(s => s.loadRows);
   const history = useRecentSongs(s => s.songs);
   const files = useOfflineStore(s => s.trackFiles);
   const web = useOfflineStore(s => s.webFiles);
-  const recent = (stats.recent ?? history).filter(t => files[t.id] || web[t.id] || cached.has(t.id)).slice(0, 50);
+  useEffect(() => { void loadRows(); }, [loadRows, cached, files, web]);
+  const recent = (rows?.recent ?? history).filter(t => files[t.id] || web[t.id] || cached.has(t.id)).slice(0, 50);
   const shown = new Set(recent.map(t => t.id));
-  const other = stats.tracks?.filter(t => cached.has(t.id) && !shown.has(t.id)) ?? [];
+  const other = rows?.tracks.filter(t => cached.has(t.id) && !shown.has(t.id)).slice(0, 50) ?? [];
   if (!items.length && !recent.length && !other.length) return <OfflinePlaceholder />;
   return (
     <div data-testid="offline-home">

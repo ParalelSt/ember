@@ -92,7 +92,11 @@ async function open({ native = false, cache = {}, plugin = true, pins, files, ar
     };
     if (native) {
       const player = window.Capacitor.Plugins.EmberPlayer = {
-        cacheStats: async () => cache,
+        cacheStats: async () => ({ cachedIds: cache?.cachedIds }),
+        cachedTracks: async ({ limit }) => {
+          window.__cacheLimit = limit;
+          return { tracks: cache?.tracks, recent: cache?.recent };
+        },
         addListener(event, cb) { if (event === 'state') window.__state = cb; },
       };
       for (const method of ['setQueue', 'play', 'pause', 'next', 'prev', 'seek']) {
@@ -175,6 +179,18 @@ async function openRoadtrip(page) {
   const request = await page.evaluate(() => window.__calls.find(([k]) => k === 'setQueue')?.[1]);
   check('a cached song plays offline without a pin', request?.play && request.index === 0 &&
     request.tracks.length === 1 && request.tracks[0].streamUrl === song.streamUrl);
+  await ctx.close();
+}
+
+{
+  const tracks = Array.from({ length: 102 }, (_, i) => ({ id: String(i), title: 'Song ' + i }));
+  const { ctx, page } = await open({ native: true, pins: [], files: {}, online: false,
+    cache: { cachedIds: tracks.map(t => t.id), tracks, recent: tracks.slice(0, 51) } });
+  check('asks for bounded metadata', await page.evaluate(() => window.__cacheLimit === 50));
+  for (const [title, start] of [['Recently played', 0], ['Cached songs', 50]]) {
+    const names = await page.locator('.home-section').filter({ hasText: title }).locator('.track-name').allTextContents();
+    check(title + ' keeps the newest 50 in order', names.length === 50 && names.every((name, i) => name === tracks[start + i].title));
+  }
   await ctx.close();
 }
 

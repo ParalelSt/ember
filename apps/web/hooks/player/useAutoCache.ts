@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { backfillCachedTracks } from '@/lib/autoCache/native';
 import { useRecentSongs } from '@/stores/useRecentSongs';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
@@ -127,6 +128,13 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
 
       if (isAndroidCacheAdapter(adapter)) {
         unsubscribe = followNative(adapter);
+        // Keep migration off startup and active playback. Native claims it once per process.
+        const available = () => !disposed && useAutoCacheStore.getState().online && !usePlayerStore.getState().isPlaying;
+        timer = setInterval(() => {
+          if (!available()) return;
+          if (timer) clearInterval(timer);
+          void import('@/lib/api').then(({ api }) => backfillCachedTracks(available, api)).catch(() => {});
+        }, 15_000);
         return;
       }
 

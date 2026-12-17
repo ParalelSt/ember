@@ -80,7 +80,7 @@ export function createAndroidCacheAdapter(deps: AndroidCacheDeps = {}): AndroidC
       fullIndex = true;
       entries = new Map(s.cachedIds.map(id => [id, { bytes: 0, lastUsedAt: 0 }]));
     }
-    snapshot = { tracks: s.tracks, recent: s.recent, bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES };
+    snapshot = { bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES };
   };
 
   const reload = async () => {

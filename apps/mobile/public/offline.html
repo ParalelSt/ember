@@ -451,7 +451,7 @@
           var availability = el('div', 'offline-summary', all.length + ' songs available offline');
           content.insertBefore(availability, picks);
           addTrackShelf('Recently played', heard, content);
-          addTrackShelf('Cached songs', cached.filter(t => !heard.some(h => h.id === t.id)), content);
+          addTrackShelf('Cached songs', cached.filter(t => !heard.some(h => h.id === t.id)).slice(0,50), content);
         }
         if (homeFilter === 'All' || homeFilter === 'Liked songs') {
           var likesBox = el('section', 'liked-summary');
@@ -762,6 +762,7 @@
         var files = (st && st.trackFiles) || {}, stats = {};
         if (player?.cacheStats) try { stats = await player.cacheStats() || {}; } catch {}
         var ids = new Set(stats.cachedIds || []);
+        if (player?.cachedTracks) try { stats = await player.cachedTracks({limit:50}) || {}; } catch {}
         function local(t) {
           return { ...t, track:t, file:files[t.id] || ids.has(t.id),
             art:artFiles[t.id] ? C.convertFileSrc(artFiles[t.id]) : null };

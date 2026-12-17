@@ -3,6 +3,8 @@ import {
   clearNativeCache,
   nativeAutoCacheAvailable,
   nativeCacheStats,
+  nativeCachedTracks,
+  backfillCachedTracks,
   nativeQueueContext,
   readNativeCacheState,
   resetNativeCacheRelayForTests,
@@ -11,7 +13,7 @@ import {
 } from './native';
 import { createAndroidBackend } from '../playback/androidBackend';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import { makeFakeEvents } from '@/test-utils/fakeBackend';
+import { makeFakeEvents, makeTrack } from '@/test-utils/fakeBackend';
 
 vi.mock('@/lib/logger/client', () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
@@ -207,8 +209,38 @@ it('passes the device cap and reads the full offline index', async () => {
   const setAutoCache = vi.fn();
   const tracks = [{ id: 'outside', title: 'Song', artist: 'Band', artworkUrl: '/art', durationSec: 42 }];
   const stats = { bytes: 42, count: 1, cap: 5 * 1024 ** 3, cachedIds: ['outside'], tracks, recent: tracks };
-  install({ setAutoCache, cacheStats: async () => stats });
+  const cachedTracks = vi.fn(async () => ({ tracks, recent: tracks }));
+  install({ setAutoCache, cachedTracks, cacheStats: async () => stats });
   await setNativeAutoCache({ enabled: true, capGb: 5 });
   expect(setAutoCache).toHaveBeenCalledWith({ enabled: true, capGb: 5, onMetered: true });
-  expect(await nativeCacheStats()).toEqual(stats);
+  expect(await nativeCacheStats()).toEqual({ bytes: 42, count: 1, cap: stats.cap, cachedIds: ['outside'] });
+  expect(cachedTracks).not.toHaveBeenCalled();
+  expect(await nativeCachedTracks()).toEqual({ tracks, recent: tracks });
+  expect(cachedTracks).toHaveBeenCalledWith({ limit: 50 });
+});
+
+it('backfills at most 100 ids in small groups and skips failed lookups', async () => {
+  const ids = Array.from({ length: 105 }, (_, i) => 'youtube:' + i);
+  const saveCachedTracks = vi.fn();
+  install({ missingCachedTracks: async () => ({ ids }), saveCachedTracks });
+  const lookup = vi.fn(async (id: string) => {
+    if (id === '2') throw Error();
+    return { track: makeTrack({ id: 'youtube:' + id }) };
+  });
+  await backfillCachedTracks(() => true, { getTrack: lookup, listUploads: vi.fn() });
+  expect(lookup).toHaveBeenCalledTimes(100);
+  const batches = saveCachedTracks.mock.calls.map(([o]) => o.tracks);
+  expect(batches.flat()).toHaveLength(99);
+  expect(batches.every(b => b.length <= 5)).toBe(true);
+});
+
+it('reads uploads once and only saves matching cached ids', async () => {
+  const saveCachedTracks = vi.fn();
+  const ids = ['upload:a', 'upload:b'];
+  const tracks = [...ids, 'upload:c'].map(id => makeTrack({ id }));
+  const listUploads = vi.fn(async () => ({ tracks }));
+  install({ missingCachedTracks: async () => ({ ids }), saveCachedTracks });
+  await backfillCachedTracks(() => true, { getTrack: vi.fn(), listUploads });
+  expect(listUploads).toHaveBeenCalledTimes(1);
+  expect(saveCachedTracks).toHaveBeenCalledWith({ tracks: tracks.slice(0, 2) });
 });

@@ -346,6 +346,23 @@ describe('useAutoCache on the Android engine', () => {
     expect(n.live()).toBe(false);
   });
 
+  it('defers migration until online and paused, then runs once', async () => {
+    const bridge = await import('@/lib/autoCache/native');
+    const migrate = vi.spyOn(bridge, 'backfillCachedTracks').mockResolvedValue();
+    const n = native();
+    const hook = await mountAndroid(n);
+    await advance(15_000);
+    await n.emit({ offline: true });
+    act(() => usePlayerStore.setState({ isPlaying: false }));
+    await advance(15_000);
+    expect(migrate).not.toHaveBeenCalled();
+    await n.emit({ offline: false });
+    await advance(45_000);
+    await vi.dynamicImportSettled();
+    expect(migrate).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
   it('mirrors the native offline state into the badge store', async () => {
     const n = native();
     const hook = await mountAndroid(n);

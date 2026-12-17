@@ -50,6 +50,28 @@ class MediaCacheTest {
         runCatching { server.shutdown() }
     }
 
+    @Test fun `offline rows filter before limiting and backfill only missing whole songs`() {
+        for (id in listOf("youtube:a", "youtube:b", "youtube:c")) {
+            server.enqueue(song())
+            downloads.create(id, "$base/song").run()
+            Thread.sleep(5)
+        }
+        assertEquals(listOf("youtube:c", "youtube:b"), MediaCache.missing(cache, 2))
+        val tracks = org.json.JSONArray()
+        for (id in listOf("youtube:a", "youtube:b", "youtube:c", "youtube:gone")) {
+            tracks.put(JSONObject().put("id", id).put("title", id))
+        }
+        MediaCache.backfill(cache, tracks)
+        MediaCache.backfill(cache, org.json.JSONArray().put(JSONObject().put("id", "youtube:c").put("title", "stale")))
+        assertTrue(MediaCache.missing(cache, 100).isEmpty())
+        assertEquals("", cache.getContentMetadata("youtube:gone").get("ember.track", ""))
+        val history = org.json.JSONArray().put(tracks.get(3)).put(tracks.get(1))
+        val rows = cachedTracksJs(cache, history, emptySet(), 1)
+        assertEquals("youtube:b", rows.getJSONArray("recent").getJSONObject(0).getString("id"))
+        assertEquals(1, rows.getJSONArray("tracks").length())
+        assertEquals("youtube:c", rows.getJSONArray("tracks").getJSONObject(0).getString("title"))
+    }
+
     private fun song(): MockResponse = MockResponse().setBody(okio.Buffer().write(body)).setHeader("Content-Type", "audio/mp4")
 
     @Test fun `a prefetch lands whole in the cache under the track id`() {

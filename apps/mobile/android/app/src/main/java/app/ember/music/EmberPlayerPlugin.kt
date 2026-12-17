@@ -39,6 +39,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.media3.datasource.cache.Cache
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** `cachedIds`, `offlineStalled`, `offline` from the service's session
  *  extras; an older service (none published yet) reads as nothing cached,
@@ -89,6 +91,22 @@ internal fun errorEventFor(player: Player, extras: Bundle): JSObject? {
  *  before it, so the app keeps the section hidden. */
 internal fun playedOf(extras: Bundle): List<String>? =
     if (extras.containsKey(EmberPlaybackService.EXTRA_PLAYED)) extras.getStringArrayList(EmberPlaybackService.EXTRA_PLAYED)?.toList() ?: emptyList() else null
+
+private val backfillStarted = AtomicBoolean()
+
+internal fun cachedTracksJs(cache: Cache, history: JSONArray, pins: Set<String>, requested: Int): JSObject {
+    val limit = requested.coerceIn(0, 50)
+    val ids = MediaCache.fullyCached(cache)
+    val shown = mutableSetOf<String>()
+    val recent = JSONArray()
+    for (i in 0 until history.length()) {
+        if (recent.length() >= limit) break
+        val song = history.optJSONObject(i) ?: continue
+        val id = song.optString("id")
+        if ((id in ids || id in pins) && shown.add(id)) recent.put(song)
+    }
+    return JSObject().put("tracks", MediaCache.tracks(cache, ids - shown, limit)).put("recent", recent)
+}
 
 /** setQueue's optional `context: { type }` and `baseCount`, as the service's
  *  COMMAND_QUEUE_CONTEXT args. Missing means no curated base (the car's
@@ -600,10 +618,26 @@ class EmberPlayerPlugin : Plugin() {
         // Read in process so a large library never crosses Android's Binder limit.
         val cache = MediaCache.shared(context)
         val ids = MediaCache.fullyCached(cache)
-        val prefs = context.getSharedPreferences(AutoCachePrefs.NAME, Context.MODE_PRIVATE)
         return JSObject().put("bytes", e.getLong("bytes")).put("count", e.getInt("count")).put("cap", e.getLong("cap"))
-            .put("cachedIds", JSONArray(ids)).put("tracks", MediaCache.tracks(cache, ids))
-            .put("recent", JSONArray(prefs.getString("recent", "[]") ?: "[]"))
+            .put("cachedIds", JSONArray(ids))
+    }
+
+    @PluginMethod fun cachedTracks(call: PluginCall) {
+        val prefs = context.getSharedPreferences(AutoCachePrefs.NAME, Context.MODE_PRIVATE)
+        val history = runCatching { JSONArray(prefs.getString("recent", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        call.resolve(cachedTracksJs(MediaCache.shared(context), history, OfflineStore.shared(context).trackFiles().keys,
+            call.getInt("limit") ?: 50))
+    }
+
+    @PluginMethod fun missingCachedTracks(call: PluginCall) {
+        val ids = if (backfillStarted.compareAndSet(false, true)) MediaCache.missing(MediaCache.shared(context), 100)
+            else emptyList()
+        call.resolve(JSObject().put("ids", JSONArray(ids)))
+    }
+
+    @PluginMethod fun saveCachedTracks(call: PluginCall) {
+        runCatching { MediaCache.backfill(MediaCache.shared(context), call.getArray("tracks") ?: JSArray()) }
+            .onSuccess { call.resolve() }.onFailure { call.reject("Cache metadata write failed") }
     }
 
     private fun sendForExtras(call: PluginCall, command: String, args: Bundle, map: (Bundle) -> JSObject) = withController { c ->

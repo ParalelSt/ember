@@ -186,7 +186,9 @@ What each member must do:
 The device setting `autoCacheGb` defaults to 2. A change calls `setCap` on
 web and desktop, or sends `capGb` with `setAutoCache` on Android. Each store
 trims old entries when its limit falls. Android's `cacheStats` returns the
-full index (`cachedIds` and `tracks`) and newest-first `recent` plays.
+full ID index (`cachedIds`) alongside totals. Offline Home requests
+`cachedTracks({ limit: 50 })` separately for playable recent songs and
+other cached songs ordered by last access.
 The smaller player state events describe the current queue only. Home
 filters plays by current pins and whole cache entries before taking 50.
 

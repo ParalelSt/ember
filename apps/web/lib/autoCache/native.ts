@@ -17,7 +17,8 @@ import type { PlaybackContext, Track } from '@/types/track';
  *  Plugin methods (EmberPlayerPlugin.kt):
  *  - `setAutoCache({ enabled, capGb })` -> `{ enabled }` (it always caches on
  *    mobile data; app builds from before that also get `onMetered: true`)
- *  - `cacheStats()` -> `{ bytes, count, cap, cachedIds, tracks, recent }`
+ *  - `cacheStats()` -> `{ bytes, count, cap, cachedIds }`
+ *  - `cachedTracks({ limit })` -> `{ tracks, recent }`
  *  - `clearCache()` -> `{ bytes, count, cap }` after clearing
  *  - `state` events and `getState()` carry `cachedIds`, `offlineStalled`,
  *    `offline`
@@ -25,8 +26,6 @@ import type { PlaybackContext, Track } from '@/types/track';
 
 export interface NativeCacheStats {
   cachedIds?: string[];
-  tracks?: Track[];
-  recent?: Track[];
   bytes: number;
   /** Whole songs in the cache. */
   count: number;
@@ -56,6 +55,9 @@ interface CachePlugin {
   addListener?(event: string, cb: (d: never) => void): Promise<Handle> | Handle | unknown;
   getState?(): Promise<unknown>;
   setAutoCache?(o: NativeAutoCacheSettings & { onMetered?: boolean }): Promise<unknown>;
+  cachedTracks?(options: { limit: number }): Promise<CacheRows>;
+  missingCachedTracks?(): Promise<{ ids: string[] }>;
+  saveCachedTracks?(options: { tracks: Track[] }): Promise<void>;
   cacheStats?(): Promise<unknown>;
   clearCache?(): Promise<unknown>;
 }
@@ -83,8 +85,6 @@ function toStats(v: unknown): NativeCacheStats | null {
   const o = v as Record<string, unknown>;
   const stats: NativeCacheStats = { bytes: num(o.bytes), count: num(o.count), cap: num(o.cap) };
   if (Array.isArray(o.cachedIds)) stats.cachedIds = o.cachedIds.filter(id => typeof id === 'string');
-  if (Array.isArray(o.tracks)) stats.tracks = o.tracks;
-  if (Array.isArray(o.recent)) stats.recent = o.recent;
   return stats;
 }
 
@@ -101,6 +101,47 @@ export async function setNativeAutoCache(settings: NativeAutoCacheSettings): Pro
   } catch {
     return false;
   }
+}
+
+export interface CacheRows {
+  tracks: Track[];
+  recent: Track[];
+}
+
+export async function nativeCachedTracks(): Promise<CacheRows | undefined> {
+  const p = plugin();
+  try {
+    // Older builds carried the rows in stats. Only read them on demand.
+    const rows = p?.cachedTracks ? await p.cachedTracks({ limit: 50 }) : await p?.cacheStats?.() as CacheRows;
+    if (Array.isArray(rows?.tracks) && Array.isArray(rows.recent)) return rows;
+  } catch { /* use local history */ }
+}
+
+export async function backfillCachedTracks(
+  available: () => boolean,
+  api: Pick<typeof import('@/lib/api').api, 'getTrack' | 'listUploads'>,
+): Promise<void> {
+  const p = plugin();
+  if (!p?.missingCachedTracks || !p.saveCachedTracks || !available()) return;
+  try {
+    const { ids } = await p.missingCachedTracks();
+    let uploads: Promise<{ tracks: Track[] }> | undefined;
+    for (let i = 0; i < Math.min(ids.length, 100) && available(); i += 5) {
+      const results = await Promise.all(ids.slice(i, i + 5).map(async id => {
+        try {
+          if (id.startsWith('upload:')) {
+            uploads ??= api.listUploads();
+            return (await uploads).tracks.find(track => track.id === id);
+          }
+          if (!id.startsWith('youtube:')) return;
+          const { track } = await api.getTrack(id.slice(8));
+          if (track.id === id) return track;
+        } catch { /* deleted or unavailable */ }
+      }));
+      const tracks = results.filter(t => t !== undefined);
+      if (tracks.length) await p.saveCachedTracks({ tracks });
+    }
+  } catch { /* best effort, retry next app start */ }
 }
 
 /** Cache size for Settings, or null when unavailable. */

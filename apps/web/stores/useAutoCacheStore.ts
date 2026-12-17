@@ -1,5 +1,6 @@
 'use client';
 
+import { nativeCachedTracks, type CacheRows } from '@/lib/autoCache/native';
 import { create } from 'zustand';
 import { noneAdapter, type CacheAdapter, type CacheStats } from '@/lib/autoCache/adapter';
 
@@ -19,6 +20,8 @@ interface AutoCacheState {
   /** Ids fully cached, as of the last change. */
   cachedIds: ReadonlySet<string>;
   stats: CacheStats;
+  rows?: CacheRows;
+  loadRows: () => Promise<void>;
   /** The id downloading right now, if any. */
   inFlight: string | null;
   /** Event-driven connectivity (lib/autoCache/conditions), optimistic at load. */
@@ -45,6 +48,8 @@ interface AutoCacheState {
 
 const EMPTY_STATS: CacheStats = { bytes: 0, count: 0, cap: 0 };
 
+let pendingRows: Promise<void> | undefined;
+
 export const useAutoCacheStore = create<AutoCacheState>()((set, get) => ({
   adapter: noneAdapter,
   supported: false,
@@ -70,7 +75,14 @@ export const useAutoCacheStore = create<AutoCacheState>()((set, get) => ({
     set(same ? { stats: adapter.stats() } : { cachedIds: next, stats: adapter.stats() });
   },
   setInFlight: (inFlight) => set({ inFlight }),
-  setOnline: (online) => set({ online }),
+  loadRows: () => pendingRows ??= nativeCachedTracks().then(rows => {
+    if (rows) set({ rows });
+  }).finally(() => { pendingRows = undefined; }),
+  setOnline: (online) => {
+    const goingOffline = get().online && !online;
+    set({ online });
+    if (goingOffline) void get().loadRows();
+  },
   setStalled: (stalled, trackId = null) => set({ offlineStalled: stalled, stalledTrackId: stalled ? trackId : null }),
   clear: async () => {
     get().cancelInFlight?.();

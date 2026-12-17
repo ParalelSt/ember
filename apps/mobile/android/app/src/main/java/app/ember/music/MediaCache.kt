@@ -72,9 +72,33 @@ object MediaCache {
         }
     }
 
-    fun tracks(cache: Cache, ids: Set<String> = fullyCached(cache)): JSONArray = JSONArray().apply {
-        for (id in ids) {
+    private fun newest(cache: Cache, ids: Set<String>) = ids.associateWith { id ->
+        cache.getCachedSpans(id).maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+    }.entries.sortedByDescending { it.value }.map { it.key }
+
+    private fun undescribed(cache: Cache, id: String) =
+        cache.getContentMetadata(id).get("ember.track", "").isNullOrEmpty()
+
+    fun missing(cache: Cache, limit: Int): List<String> =
+        newest(cache, fullyCached(cache)).asSequence()
+            .filter { (it.startsWith("youtube:") || it.startsWith("upload:")) && undescribed(cache, it) }.take(limit).toList()
+
+    fun backfill(cache: Cache, tracks: JSONArray) {
+        for (i in 0 until tracks.length()) {
+            val track = tracks.optJSONObject(i) ?: continue
+            val id = track.optString("id")
+            if (track.optString("title").isBlank()) continue
+            synchronized(cache) {
+                if (isFullyCached(cache, id) && undescribed(cache, id)) describe(cache, track)
+            }
+        }
+    }
+
+    fun tracks(cache: Cache, ids: Set<String> = fullyCached(cache), limit: Int = 50): JSONArray = JSONArray().apply {
+        for (id in newest(cache, ids)) {
+            if (length() >= limit) break
             val json = cache.getContentMetadata(id).get("ember.track", "") ?: continue
+            if (json.isEmpty()) continue
             runCatching { JSONObject(json) }.getOrNull()?.let { put(it) }
         }
     }

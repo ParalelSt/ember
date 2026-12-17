@@ -17,8 +17,6 @@ export interface CacheEntry {
 }
 
 export interface CacheStats {
-  tracks?: Track[];
-  recent?: Track[];
   bytes: number;
   count: number;
   cap: number;
