@@ -178,6 +178,23 @@ async function openRoadtrip(page) {
   await ctx.close();
 }
 
+// The collection page header and actions: a playlist opens like the real
+// app's playlist page.
+{
+  const { ctx, page } = await open(twoPins);
+  await openRoadtrip(page);
+  check('the collection header shows the title and eyebrow', await page.locator('.collection-title').innerText() === 'Roadtrip' &&
+    (await page.locator('.collection-eyebrow').textContent()) === 'Playlist');
+  check('the collection header counts downloaded songs', (await page.locator('.collection-meta').innerText()).includes('2 of 3 songs downloaded'));
+  await page.locator('.collection-play').click();
+  check('the collection Play button plays the first downloaded song', await page.locator('audio').evaluate((a) =>
+    !a.paused && a.src === 'capfile:///data/offline/t1.m4a'));
+  await page.locator('.collection-shuffle').click();
+  const shuffled = await page.locator('audio').evaluate((a) => a.src);
+  check('Shuffle starts a downloaded song', shuffled === 'capfile:///data/offline/t1.m4a' || shuffled === 'capfile:///data/offline/t2.m4a');
+  await ctx.close();
+}
+
 // Home playback uses downloaded tracks only.
 {
   const { ctx, page } = await open({ ...twoPins, files: { ...twoPins.files, t4: '/data/offline/t4.m4a' } });

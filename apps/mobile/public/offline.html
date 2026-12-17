@@ -33,9 +33,25 @@
       }
       button:active { background: var(--surface-2, #2a2a2a); }
       .center { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-      .pin { padding: 18px 20px 4px; }
-      .pin h2 { font-size: 17px; font-weight: 600; margin: 0; }
-      .pin .count { font-size: 13px; opacity: 0.5; margin-top: 2px; }
+      /* Collection page: opens like the real app's playlist page. */
+      .collection-header { display:flex;align-items:center;justify-content:flex-start;height:calc(56px + var(--safe-top));padding:var(--safe-top) 12px 0; }
+      .collection-back { width:40px;height:40px;padding:0;border:0;background:none;display:grid;place-items:center;font-size:26px;line-height:1; }
+      .collection-head { padding:4px 20px 0; }
+      .collection-cover { display:block;width:160px;height:160px;border-radius:8px;object-fit:cover;background:var(--surface,#1f1f1f); }
+      .collection-cover.blank { display:grid;place-items:center;color:var(--muted-foreground,#777); }
+      .collection-cover.blank svg { width:48px;height:48px; }
+      .collection-eyebrow { margin-top:16px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground,#999); }
+      .collection-title { margin:4px 0 0;font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2; }
+      .collection-meta { margin-top:6px;font-size:13px;color:var(--muted-foreground,#999); }
+      .collection-actions { display:flex;align-items:center;gap:14px;padding:16px 20px 8px; }
+      .collection-actions button { width:56px;height:56px;flex:none;padding:0;display:grid;place-items:center;border-radius:50%; }
+      .collection-actions button svg { width:24px;height:24px; }
+      .collection-play { border:0;background:var(--ember,#ff5555);color:var(--background,#0a0a0a); }
+      .collection-play:active { background:var(--ember,#ff5555);filter:brightness(.85); }
+      .collection-shuffle { background:transparent;border:1px solid var(--input,#333); }
+      .collection-actions button:disabled { opacity:.4; }
+      .row .num { flex:none;width:20px;text-align:center;font-size:14px;color:var(--muted-foreground,#888); }
+      .row .title { font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
       .collection { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border, #171717); cursor: pointer; } .collection .art { width: 52px; height: 52px; border-radius: 6px; background: var(--surface, #1f1f1f); object-fit: cover; flex-shrink: 0; }
       .collection .text { min-width: 0; } .collection h2 { font-size: 16px; font-weight: 600; margin: 0; }
       .collection .count { font-size: 13px; opacity: 0.55; margin-top: 3px; } .collection.empty { cursor: default; opacity: 0.55; }
@@ -44,7 +60,7 @@
       .row { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--border, #171717); cursor: pointer; }
       .row.on .title { color: var(--ember, #f59e0b); }
       .row .art { width: 40px; height: 40px; border-radius: 6px; background: var(--surface, #1f1f1f); object-fit: cover; flex-shrink: 0; }
-      .row .text { min-width: 0; }
+      .row .text { min-width: 0; flex: 1; }
       .title { font-size: 15px; }
       .artist { font-size: 13px; opacity: 0.55; margin-top: 2px; }
       .bar {
@@ -90,8 +106,6 @@
       .quick-card { display:flex; align-items:center; min-width:0; height:56px; overflow:hidden; border-radius:6px; background:var(--surface,#1f1f1f); font-size:13px; font-weight:700; cursor:pointer; }
       .quick-card img,.quick-art { width:56px; height:56px; flex:none; object-fit:cover; background:var(--surface-2,#2a2a2a); }
       .quick-art { display:grid; place-items:center; color:#fff; font-size:22px; background:linear-gradient(135deg,#7250d4,#a9a4f5); }
-      .quick-card[data-kind="recent"] .quick-art { background:linear-gradient(135deg,#347785,#83c5c6); }
-      .quick-card[data-kind="uploads"] .quick-art { background:linear-gradient(135deg,#a56a27,#e5c27e); }
       .quick-card[data-kind="recent"] .quick-art { background:linear-gradient(135deg,#347785,#83c5c6); }
       .quick-card[data-kind="uploads"] .quick-art { background:linear-gradient(135deg,#a56a27,#e5c27e); }
       .quick-card span { display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; padding:0 10px; line-height:1.15; }
@@ -675,14 +689,35 @@
         if (!s) return renderLibrary();
         activeTab = 'library';
         app.innerHTML = '';
-        app.appendChild(header());
-        app.appendChild(navigation('library'));
-        var back = el('button', 'back', 'Back');
+        var top = el('header', 'collection-header');
+        var back = el('button', 'collection-back', '‹');
+        back.setAttribute('aria-label', 'Back');
         back.onclick = function () { renderLibrary(); };
-        app.appendChild(back);
-        var title = el('div', 'pin');
-        title.appendChild(el('h2', null, s.name));
-        app.appendChild(title);
+        top.appendChild(back);
+        app.appendChild(top);
+        var liked = /^liked songs$/i.test(s.name);
+        var head = el('div', 'collection-head');
+        if (s.cover) { var img = document.createElement('img'); img.className = 'collection-cover'; img.src = s.cover; img.alt = ''; head.appendChild(img); }
+        else { var tile = el('div', 'collection-cover blank'); tile.appendChild(glyph('MusicIcon')); head.appendChild(tile); }
+        head.appendChild(el('div', 'collection-eyebrow', liked ? 'Collection' : 'Playlist'));
+        head.appendChild(el('h1', 'collection-title', s.name));
+        var meta = s.downloaded.length + ' of ' + s.tracks.length + ' songs downloaded';
+        if (totalBytes) meta += ' · ' + storageText(totalBytes);
+        head.appendChild(el('div', 'collection-meta', meta));
+        app.appendChild(head);
+        var actions = el('div', 'collection-actions');
+        var playBtn = el('button', 'collection-play');
+        playBtn.setAttribute('aria-label', 'Play');
+        playBtn.appendChild(glyph('PlayIcon'));
+        playBtn.disabled = !s.downloaded.length;
+        playBtn.onclick = function () { play(s.downloaded, 0); };
+        var shuffleBtn = el('button', 'collection-shuffle');
+        shuffleBtn.setAttribute('aria-label', 'Shuffle');
+        shuffleBtn.appendChild(glyph('ShuffleIcon'));
+        shuffleBtn.disabled = !s.downloaded.length;
+        shuffleBtn.onclick = function () { play(s.downloaded, Math.floor(Math.random() * s.downloaded.length)); };
+        actions.appendChild(playBtn); actions.appendChild(shuffleBtn);
+        app.appendChild(actions);
         var missing = s.tracks.length - s.downloaded.length;
         if (missing) {
           var statusLine = el('div', 'status', missing + (missing === 1 ? ' song not downloaded' : ' songs not downloaded'));
@@ -692,10 +727,11 @@
           retry.onclick = function () { if (navigator.onLine && plugin.retry) plugin.retry({ id: s.id }); };
           app.appendChild(retry);
         }
-        s.tracks.forEach(function (t) {
+        s.tracks.forEach(function (t, i) {
           var row = el('div', 'row' + (t.file ? '' : ' missing'));
           if (t.file) row.dataset.id = t.id;
-          if (t.art) { var img = document.createElement('img'); img.className = 'art'; img.src = t.art; img.alt = ''; row.appendChild(img); }
+          if (t.art) { var art = document.createElement('img'); art.className = 'art'; art.src = t.art; art.alt = ''; row.appendChild(art); }
+          else row.appendChild(el('span', 'num', String(i + 1)));
           var text = el('div', 'text');
           text.appendChild(el('div', 'title', t.title || 'Unknown'));
           text.appendChild(el('div', 'artist', t.file ? (t.artist || '') : 'Not downloaded'));
@@ -703,6 +739,7 @@
           if (t.file) row.onclick = function () { play(s.downloaded, s.downloaded.indexOf(t)); };
           app.appendChild(row);
         });
+        app.appendChild(navigation('library'));
       }
 
       window.addEventListener('popstate', function (e) {
