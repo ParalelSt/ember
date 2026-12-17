@@ -13,7 +13,9 @@ import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionHeader } from '@/components/page/CollectionHeader';
 import { ACTION_CIRCLE, ACTION_CIRCLE_ON, ActionBar } from '@/components/page/ActionBar';
 import { DownloadProgress, type CollectionDownload } from './DownloadProgress';
-import { DownloadButton } from '@/components/library/DownloadButton';
+import { useTrackSelection } from '@/hooks/useTrackSelection';
+import { Button } from '@/components/ui/button';
+import { DownloadButton, DownloadConfirmation } from '@/components/library/DownloadButton';
 import type { CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { cn } from '@/lib/utils';
 import { filterTracks } from '@/lib/listSearch';
@@ -93,7 +95,7 @@ export interface CollectionPageProps {
   sort?: { value: SortState; onChange: (sort: SortState) => void };
   /** Select mode (hooks/useTrackSelection), entered from "Copy songs to…"
    *  in the ⋯ menu: a Done pill in the action bar, Select all above the
-   *  list, tick boxes in the play column. */
+   *  list: customList, tick boxes in the play column. */
   selection?: CollectionSelectionHandle;
   /** The bar that sticks to the bottom while selecting (Copy to…). */
   selectionBar?: ReactNode;
@@ -157,17 +159,28 @@ export function CollectionPage({
   emptyMessage,
   empty,
   banner,
-  list,
+  list: customList,
   children,
   hideActions,
   showRank,
   sort,
-  selection,
+  selection: copySelection,
   selectionBar,
   addedLabel,
   addedBy,
   reorder,
 }: CollectionPageProps) {
+  const eligible = new Set(download?.newest.filter(t => !download.files[t.id]).map(t => t.id));
+  const picking = useTrackSelection(tracks.filter(t => eligible.has(t.id)));
+  const [confirming, setConfirming] = useState(false);
+  const choosing = download && picking.selecting;
+  const list = choosing ? undefined : customList;
+  const selection = choosing ? {
+    ...picking,
+    isSelected: (id: string) => !!download.files[id] || picking.isSelected(id),
+    isDisabled: (id: string) => !eligible.has(id),
+    toggle: (id: string) => { if (eligible.has(id)) picking.toggle(id); },
+  } : copySelection;
   // No empty action bar (offline, nothing to play or download): the header
   // would still reserve its stack gap above it.
   // Select and Sort work on the plain list only: an import's own rows
@@ -287,7 +300,7 @@ export function CollectionPage({
                 </button>
               </>
             )}
-            {download && <DownloadButton {...download} collection={{ name: title, count: tracks.length }} />}
+            {download && !selecting && !editingOrder && <DownloadButton {...download} name={title} onChoose={picking.enter} />}
             {selecting && (
               <button
                 type="button"
@@ -456,7 +469,24 @@ export function CollectionPage({
           </div>
         ))}
       </div>
-      {canSelect && selectionBar}
+      {choosing ? (
+        <div data-copy-bar className="sticky bottom-block z-20 mt-stack flex justify-center">
+          <div className="flex w-full max-w-2xl justify-end gap-row rounded-xl border border-border bg-popover px-block py-row shadow-soft">
+            <Button variant="ghost" onClick={picking.exit}>Cancel</Button>
+            <Button variant="ember" disabled={!picking.count} onClick={() => setConfirming(true)}>
+              Download {picking.count} songs
+            </Button>
+          </div>
+          {confirming && (
+            <DownloadConfirmation songs={picking.picked} files={download.files} onClose={() => setConfirming(false)}
+              onConfirm={() => {
+                setConfirming(false);
+                download.onDownload(picking.picked);
+                picking.exit();
+              }} />
+          )}
+        </div>
+      ) : canSelect && selectionBar}
       {children}
     </div>
   );

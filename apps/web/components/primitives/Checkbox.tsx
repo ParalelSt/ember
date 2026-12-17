@@ -9,11 +9,13 @@ import { cn } from '@/lib/utils';
  *  phone, 32px on desktop. */
 export function Checkbox({
   checked,
+  disabled,
   onChange,
   label,
   className,
   testId,
 }: {
+  disabled?: boolean;
   checked: boolean | 'mixed';
   onChange: () => void;
   label: string;
@@ -24,6 +26,7 @@ export function Checkbox({
   return (
     <button
       type="button"
+      disabled={disabled}
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
@@ -32,7 +35,7 @@ export function Checkbox({
         e.stopPropagation();
         onChange();
       }}
-      className={cn('grid size-hit shrink-0 place-items-center rounded-md md:size-8', className)}
+      className={cn('grid size-hit shrink-0 place-items-center rounded-md disabled:opacity-60 md:size-8', className)}
     >
       <span
         className={cn(

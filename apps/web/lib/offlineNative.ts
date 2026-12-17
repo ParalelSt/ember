@@ -12,8 +12,7 @@ export interface PinStatus {
   done: number;
   failed: number;
   downloading: boolean;
-  /** Track ids currently pinned: lets `isStale` compare against the live
-   *  playlist exactly instead of just counting. */
+  /** Track ids belonging to this pin, including pending files. */
   trackIds: string[];
   /** Why this pin's first permanent failure happened, so the UI can say what
    *  to do about it: 'auth', 'storage' or 'http'. Null when nothing failed,

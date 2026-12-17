@@ -395,9 +395,7 @@ function syncLikedPin(qc: QueryClient) {
   if (!nativeOfflinePresent()) return;
   const pin = useOfflineStore.getState().pins.find((p) => p.id === LIKED_PIN);
   if (!pin) return;
-  // A chosen "newest N" download is frozen until the person taps Update;
-  // only a whole-list download follows every like.
-  if (useOfflineStore.getState().pinLimits[LIKED_PIN] !== undefined) return;
+  if (useOfflineStore.getState().pinModes[LIKED_PIN] === 'some') return;
   const likes = qc.getQueryData<Track[]>(QK.likes) ?? [];
   // A re-pin restarts the download service, which flashes its "Preparing
   // downloads" notification even when there is nothing to do. onSettled
@@ -426,12 +424,10 @@ export function useExecuteRecordPlay() {
     },
     onSettled: () => {
       // Recently played is pinned for offline the same way Liked is: keep the
-      // native download synced with every play so its download button doesn't
-      // sit on "Update download" after every song (same drift-avoidance guard
-      // as useExecuteToggleLike, mirrored here for history).
+      // native download synced with every play for whole-list pins.
       if (!nativeOfflinePresent()) return;
       const pin = useOfflineStore.getState().pins.find((p) => p.id === RECENT_PIN);
-      if (!pin) return;
+      if (!pin || useOfflineStore.getState().pinModes[RECENT_PIN] === 'some') return;
       const history = qc.getQueryData<Track[]>(QK.history) ?? [];
       if (sameTrackIds(pin.trackIds, playableFor(history).map((t) => t.id))) return;
       // A refusal waits for the next play, which tries the sync again.

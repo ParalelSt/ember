@@ -2,13 +2,18 @@
 
 import { useState } from 'react';
 import { CheckIcon, DownloadIcon } from '@/components/icons';
-import { DownloadPicker } from './DownloadPicker';
+import { ActionSheet, ActionSheetItem } from '@/components/ui/action-sheet';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { useOfflineStore } from '@/stores/useOfflineStore';
+import type { Track } from '@/types/track';
 import { ProgressRing } from '@/components/primitives/ProgressRing';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 
 export interface DownloadButtonProps {
-  state: 'idle' | 'downloading' | 'downloaded' | 'stale';
+  state: 'idle' | 'downloading' | 'downloaded';
   progress?: { current: number; total: number };
   disabled?: boolean;
   /** The native plugin (Android) keeps its downloads in the OS's own
@@ -17,27 +22,79 @@ export interface DownloadButtonProps {
    *  is open in that tab (no service worker fronts the app shell, so a
    *  reload or an offline launch can't even load the page to read them). */
   native?: boolean;
-  collection?: { name: string; count: number };
-  onDownload: (limit?: number) => void;
+  newest: Track[];
+  saved: ReadonlySet<string>;
+  files: Record<string, string>;
+  onDownload: (choice?: Track[]) => void;
   onCancel: () => void;
   onRemove: () => void;
-  onUpdate: () => void;
 }
 
-export function DownloadButton({ state, collection, progress, disabled, native, onDownload, onCancel, onRemove, onUpdate }: DownloadButtonProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const choose = () => {
-    if (collection && collection.count > 200) setPicking(true);
-    else onDownload();
-  };
+function useEstimate(songs: Track[], files: Record<string, string>) {
+  const totalBytes = useOfflineStore(s => s.totalBytes);
+  const count = Object.keys(files).length;
+  const average = count && totalBytes ? totalBytes / count : 4.8e6;
+  const skipped = songs.filter(t => files[t.id]).length;
+  const bytes = (songs.length - skipped) * average;
+  const size = bytes < 1e9 ? (bytes / 1e6).toFixed(1) + ' MB' : (bytes / 1e9).toFixed(1) + ' GB';
+  return { size, skipped };
+}
+
+export function DownloadConfirmation({ songs, files, onClose, onConfirm }: {
+  songs: Track[];
+  files: Record<string, string>;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { size, skipped } = useEstimate(songs, files);
+  return (
+    <ConfirmDialog open onOpenChange={onClose} title={`Download ${songs.length} songs?`}
+      description={`About ${size}.` + (skipped ? ` ${skipped} already downloaded are skipped.` : '')}
+      confirmLabel="Download" onConfirm={onConfirm} />
+  );
+}
+
+export function DownloadButton({ state, name, newest, saved, files, progress, disabled, native,
+  onChoose, onDownload, onCancel, onRemove }: DownloadButtonProps & { name: string; onChoose: () => void }) {
+  const desktop = useIsDesktop();
+  const [step, setStep] = useState<'menu' | 'amount' | 'remove' | 'all' | 'some'>();
+  const [amount, setAmount] = useState(1);
+  const close = () => setStep(undefined);
+  const count = newest.length;
+  const chosen = newest.slice(0, amount);
+  const { size } = useEstimate(chosen, files);
+  const title = `Download ${name}`;
   const actions = {
-    idle: ['Download for offline', choose],
+    idle: ['Download for offline', () => setStep('menu')],
     downloading: ['Cancel download', onCancel],
-    downloaded: ['Downloaded, remove offline copy', () => setConfirming(true)],
-    stale: ['Update offline copy', onUpdate],
+    downloaded: ['Downloaded, remove offline copy', () => setStep('remove')],
   } as const;
   const [label, action] = actions[state];
+  const body = step === 'menu' ? (
+    <div className="flex flex-col">
+      <ActionSheetItem disabled={!count} onSelect={() => { close(); onChoose(); }}>Choose songs</ActionSheetItem>
+      <ActionSheetItem disabled={!count} onSelect={() => {
+        setAmount(Math.min(50, count));
+        setStep('amount');
+      }}>Pick an amount</ActionSheetItem>
+      <ActionSheetItem disabled={!count} description={`${count} songs`} onSelect={() => setStep('all')}>
+        Download all
+      </ActionSheetItem>
+      {saved.size > 0 && (
+        <ActionSheetItem tone="destructive" onSelect={() => setStep('remove')}>Remove downloaded songs</ActionSheetItem>
+      )}
+    </div>
+  ) : (
+    <div className="flex flex-col gap-row px-cluster">
+      <label className="flex flex-col">
+        <span>Newest {chosen.length} songs</span>
+        <input type="range" min={1} max={count} value={chosen.length} className="h-11 w-full accent-ember"
+          onChange={event => setAmount(event.target.valueAsNumber)} />
+      </label>
+      <span className="text-sm text-muted-foreground">About {size}</span>
+      <Button variant="ember" disabled={!chosen.length} onClick={() => setStep('some')}>Continue</Button>
+    </div>
+  );
   const idleTitle = native ? 'Save this collection for offline playback' : 'Plays offline while Ember stays open in this tab';
   return (
     <>
@@ -57,26 +114,26 @@ export function DownloadButton({ state, collection, progress, disabled, native, 
         ) : state === 'downloaded' ? (
           <CheckIcon size={18} />
         ) : (
-          <span className="relative">
-            <DownloadIcon size={18} />
-            {state === 'stale' && <span className="absolute -right-1 -top-1 size-2 rounded-full bg-ember" />}
-          </span>
+          <DownloadIcon size={18} />
         )}
         {state === 'downloading' ? `${progress?.current ?? 0} of ${progress?.total ?? 0}`
-          : state === 'downloaded' ? 'Downloaded' : state === 'stale' ? 'Update' : 'Download'}
+          : state === 'downloaded' ? 'Downloaded' : 'Download'}
       </button>
-      {picking && collection && (
-        <DownloadPicker key={collection.count} {...collection} onClose={() => setPicking(false)} onDownload={onDownload} />
+      {(step === 'menu' || step === 'amount') && (desktop ? (
+        <Dialog open onOpenChange={close}>
+          <DialogContent><DialogTitle>{title}</DialogTitle>{body}</DialogContent>
+        </Dialog>
+      ) : (
+        <ActionSheet open onOpenChange={close} title={title}>{body}</ActionSheet>
+      ))}
+      {(step === 'all' || step === 'some') && (
+        <DownloadConfirmation songs={step === 'all' ? newest : chosen} files={files} onClose={close}
+          onConfirm={() => { close(); onDownload(step === 'all' ? undefined : chosen); }} />
       )}
-      {state === 'downloaded' && (
-        <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title="Remove the offline copy?"
-          confirmLabel="Remove"
-          variant="destructive"
-          onConfirm={onRemove}
-        />
+      {step === 'remove' && (
+        <ConfirmDialog open onOpenChange={close}
+          title={state === 'downloaded' ? 'Remove the offline copy?' : `Remove ${saved.size} downloaded songs from this device?`}
+          confirmLabel="Remove" variant="destructive" onConfirm={onRemove} />
       )}
     </>
   );

@@ -313,7 +313,7 @@ describe('CollectionPage select mode and sort', () => {
     screenSize.desktop = false;
     try {
       render(<SelectablePage tracks={list} over={{
-        download: { state: 'idle', onDownload: noop, onRemove: noop, onCancel: noop, onUpdate: noop },
+        download: { state: 'idle', onDownload: noop, onRemove: noop, onCancel: noop, newest: list, saved: new Set(), files: {} },
         moreActions: [{ key: 'transfer', href: '/transfer', label: 'Transfer', icon: () => null, onSelect: noop }],
       }} />);
       const bar = within(screen.getByTestId('action-bar'));
@@ -544,4 +544,29 @@ describe('CollectionPage search in list', () => {
     expect(screen.queryByTestId('more-menu')).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Edit order' })).toBeNull();
   });
+});
+
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
+it('locks saved songs and confirms only newly picked songs', () => {
+  const onDownload = vi.fn();
+  const tracks = props().tracks;
+  const [a, b] = tracks;
+  render(<CollectionPage {...props({ tracks, download: {
+    state: 'idle', newest: tracks, saved: new Set([a.id]), files: { [a.id]: 'file' },
+    onDownload, onRemove: noop, onCancel: noop,
+  } })} />);
+  fireEvent.click(screen.getByLabelText('Download for offline'));
+  fireEvent.click(screen.getByText('Choose songs'));
+  expect(screen.getByLabelText('Select Slow Static')).toBeChecked();
+  expect(screen.getByLabelText('Select Slow Static')).toBeDisabled();
+  expect(screen.getByText('Download 0 songs')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Select Harbor Lights'));
+  fireEvent.click(screen.getByText('Download 1 songs'));
+  expect(screen.getByText('Download 1 songs?')).toBeVisible();
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('Cancel'));
+  expect(onDownload).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Download 1 songs'));
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+  expect(onDownload).toHaveBeenCalledWith([b]);
 });

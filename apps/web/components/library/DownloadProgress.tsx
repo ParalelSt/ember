@@ -5,7 +5,7 @@ import type { DownloadResult } from '@/lib/offline';
 
 export type CollectionDownload = DownloadButtonProps & { summary?: DownloadResult };
 
-export function DownloadProgress({ state, progress, onCancel, summary }: CollectionDownload) {
+export function DownloadProgress({ state, progress, onCancel, summary }: Pick<CollectionDownload, 'state' | 'progress' | 'onCancel' | 'summary'>) {
   const [dismissed, setDismissed] = useState<DownloadResult>();
   if (state === 'downloading' && progress) {
     const { current, total } = progress;

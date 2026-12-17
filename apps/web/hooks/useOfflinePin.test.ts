@@ -12,8 +12,8 @@ const downloadPlaylist = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/offline', () => ({
   downloadPlaylist,
   cancelDownload: vi.fn(),
-  isStale: vi.fn().mockResolvedValue(false),
-  pinList: vi.fn(),
+
+  pinList: vi.fn().mockResolvedValue(undefined),
   playableFor: (t: unknown[]) => t,
   removeDownload: vi.fn(),
 }));
@@ -78,45 +78,41 @@ it('summarizes native completion on this page and ignores an earlier pin', () =>
   useOfflineStore.setState(useOfflineStore.getInitialState());
 });
 
-it('pins the newest songs by date and keeps the limit across a remount and Update', async () => {
-  const songs = Array.from({ length: 201 }, (_, i) => ({
-    ...makeTrack({ id: String(i) }), addedAt: new Date(2026, 0, i + 1).toISOString(),
-  }));
-  const ref = { kind: 'playlist', id: 'limited' } as const;
-  downloadPlaylist.mockResolvedValue({ saved: 100, failed: 0 });
-  const first = renderHook(() => useOfflinePin(ref, 'Mix', songs));
-  await act(() => first.result.current!.onDownload(100));
-  expect(downloadPlaylist).toHaveBeenCalledWith(expect.anything(), songs.slice(-100).reverse());
-  first.unmount();
-  useOfflineStore.setState({ downloaded: [ref.id] });
-  const changed = [...songs, { ...songs[0], id: 'new', addedAt: '2027-01-01' }];
-  const { isStale } = await import('@/lib/offline');
-  vi.mocked(isStale).mockResolvedValueOnce(true);
-  const next = renderHook(() => useOfflinePin(ref, 'Mix', changed));
-  await act(async () => {});
-  expect(next.result.current!.state).toBe('stale');
-  expect(downloadPlaylist).toHaveBeenCalledTimes(1);
-  await act(() => next.result.current!.onUpdate());
-  expect(downloadPlaylist).toHaveBeenLastCalledWith(expect.anything(), changed.slice(-100).reverse());
-  next.unmount();
+it('requires complete coverage and adds chosen songs to the native pin', async () => {
+  vi.stubGlobal('Capacitor', { Plugins: { EmberOffline: {} } });
+  const { pinList } = await import('@/lib/offline');
+  const [a, b, c] = tracks;
+  const { result, rerender, unmount } = renderHook(
+    (songs) => useOfflinePin({ kind: 'liked' }, 'Likes', songs), { initialProps: [a, b] },
+  );
+  expect(result.current!.state).toBe('idle');
+  const status = (songs: typeof tracks) => useOfflineStore.getState().setNativeStatus({
+    pins: [{ id: 'liked', name: 'Likes', trackIds: songs.map(t => t.id), total: songs.length,
+      done: songs.length, failed: 0, downloading: false }],
+    trackFiles: Object.fromEntries(songs.map(t => [t.id, 'file'])), totalBytes: 10,
+  });
+  act(() => status([a]));
+  expect(result.current!.state).toBe('idle');
+  await act(() => result.current!.onDownload([b]));
+  expect(pinList).toHaveBeenCalledWith('liked', 'Likes', [a, b]);
+  expect(useOfflineStore.getState().pinModes.liked).toBe('some');
+  act(() => status([a, b]));
+  expect(result.current!.state).toBe('downloaded');
+  rerender([a, b, c]);
+  expect(result.current!.state).toBe('idle');
+  await act(() => result.current!.onDownload());
+  expect(pinList).toHaveBeenLastCalledWith('liked', 'Likes', [a, b, c]);
+  expect(useOfflineStore.getState().pinModes.liked).toBe('all');
+  unmount();
   useOfflineStore.setState(useOfflineStore.getInitialState());
 });
 
-it('updates a native liked pin with the newest likes only', async () => {
-  vi.stubGlobal('Capacitor', { Plugins: { EmberOffline: {} } });
-  const { pinList } = await import('@/lib/offline');
-  vi.mocked(pinList).mockResolvedValue(undefined);
-  const likes = Array.from({ length: 205 }, (_, i) => makeTrack({ id: String(i) }));
-  const { result, rerender, unmount } = renderHook(
-    (songs) => useOfflinePin({ kind: 'liked' }, 'Likes', songs), { initialProps: likes },
-  );
-  await act(() => result.current!.onDownload(100));
-  expect(pinList).toHaveBeenCalledWith('liked', 'Likes', likes.slice(0, 100));
-  const changed = [makeTrack({ id: 'new' }), ...likes];
-  rerender(changed);
-  expect(pinList).toHaveBeenCalledTimes(1);
-  await act(() => result.current!.onUpdate());
-  expect(pinList).toHaveBeenLastCalledWith('liked', 'Likes', changed.slice(0, 100));
-  unmount();
-  useOfflineStore.setState(useOfflineStore.getInitialState());
+it('orders amount choices by newest addition independently of display order', async () => {
+  const songs = [1, 3, 2].map(day => ({
+    ...makeTrack({ id: String(day) }), addedAt: `2026-01-0${day}`,
+  }));
+  const { result } = renderHook(() => useOfflinePin({ kind: 'playlist', id: 'mix' }, 'Mix', songs));
+  await act(() => result.current!.onDownload(result.current!.newest.slice(0, 2)));
+  expect(downloadPlaylist).toHaveBeenCalledWith(expect.anything(), [songs[1], songs[2]]);
+  expect(useOfflineStore.getState().pinModes.mix).toBe('some');
 });

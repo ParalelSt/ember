@@ -63,7 +63,7 @@ interface Props extends TrackActions {
   trailingPlayControl?: boolean;
   /** Select mode: every row turns into a tick box (TrackRow's `onSelect`).
    *  Omit, or pass `selecting: false`, for the plain list. */
-  selection?: { selecting: boolean; isSelected: (id: string) => boolean; toggle: (id: string) => void };
+  selection?: { selecting: boolean; isDisabled?: (id: string) => boolean; isSelected: (id: string) => boolean; toggle: (id: string) => void };
   /** "12 Jun" for a row, shown in select mode on a wide list. */
   addedLabel?: (track: Track) => string | undefined;
   /** Who added a song, on a collaborative playlist (TrackRow's `addedBy`). */
@@ -172,6 +172,7 @@ export function TrackList({
           linksOffline={offline}
           onReplace={unavailable && onReplace ? onReplace : undefined}
           onSelect={selection?.selecting ? handleSelect : undefined}
+          selectionDisabled={selection?.isDisabled?.(t.id)}
           selected={selection?.selecting ? selection.isSelected(t.id) : false}
           addedLabel={selection?.selecting ? addedLabel?.(t) : undefined}
           addedBy={addedBy?.(t)}

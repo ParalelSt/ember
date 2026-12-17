@@ -287,6 +287,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
   const stillToCome = (from: number) =>
     playable.slice(from).flatMap((t) => (had.has(t.id) ? [had.get(t.id)!] : []));
 
+  const fresh = new Set<string>();
   const completed: OfflineTrackEntry[] = [];
   let failed = 0;
   /** Earlier copies kept for songs that failed this time: in the manifest,
@@ -300,12 +301,22 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
       const t = playable[i];
       store.updateProgress(playlist.id, i, t.title);
 
+      const cached = had.get(t.id);
+      if (cached && store.webFiles[t.id]) {
+        completed.push(cached);
+        totalBytesThisPlaylist += cached.bytesAudio + cached.bytesArt;
+        continue;
+      }
+
       // The track's own stream URL, the one the player uses: an upload lives
       // at /api/uploads/<id>/stream, not on the YouTube route.
+      // OPFS uses separate playlist directories. Copy shared audio locally
+      // so either playlist can be removed without breaking the other.
+      const local = store.webFiles[t.id];
       const audioFile = `${t.id}.m4a`;
       let bytesAudio: number;
       try {
-        const audioRes = await fetch(apiUrl(t.streamUrl), { signal: ac.signal, credentials: 'include' });
+        const audioRes = await fetch(local || apiUrl(t.streamUrl), { signal: ac.signal, credentials: 'include' });
         // A signed-out session is answered with the sign-in page: saving that
         // as audio would look like success and only fail at play time.
         if (!audioRes.ok || !audioRes.body || audioRes.headers.get('content-type')?.startsWith('text/html')) {
@@ -339,7 +350,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
 
       let artFile: string | null = null;
       let bytesArt = 0;
-      if (t.artworkUrl) {
+      if (!local && t.artworkUrl) {
         try {
           const artRes = await fetch(t.artworkUrl, { signal: ac.signal });
           if (artRes.ok && artRes.body) {
@@ -365,6 +376,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
         bytesAudio,
         bytesArt,
       };
+      fresh.add(t.id);
       completed.push(entry);
       totalBytesThisPlaylist += bytesAudio + bytesArt;
 
@@ -405,7 +417,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
     });
 
     store.finishDownload(playlist.id, totalBytesThisPlaylist - counted);
-    await indexWebFiles(new Set(completed.map((t) => t.id)));
+    await indexWebFiles(fresh);
 
     await notifySwIndex({
       type: 'index-add',
@@ -449,6 +461,7 @@ export const pinLiked = (tracks: Track[]) => pinList(LIKED_PIN, 'Liked songs', t
 export async function removeDownload(playlistId: string): Promise<void> {
   if (nativeOfflinePresent()) {
     useOfflineStore.getState().setNativeStatus(await nativeUnpin(playlistId));
+    useOfflineStore.getState().setPinMode(playlistId);
     return;
   }
   const root = await getOpfsRoot();
@@ -458,10 +471,12 @@ export async function removeDownload(playlistId: string): Promise<void> {
   const playlistDir = await getDirIfExists(root, [PLAYLISTS_DIR, playlistId]);
   let bytesRemoved = 0;
   let videoIds: string[] = [];
+  const removedIds = new Set<string>();
   if (playlistDir) {
     const manifest = await readJson<OfflineManifest>(playlistDir, 'manifest.json');
     if (manifest) {
       bytesRemoved = manifest.tracks.reduce((sum, t) => sum + t.bytesAudio + t.bytesArt, 0);
+      for (const track of manifest.tracks) removedIds.add(track.id);
       videoIds = manifest.tracks.map((t) => t.sourceId);
     }
   }
@@ -477,7 +492,8 @@ export async function removeDownload(playlistId: string): Promise<void> {
   });
 
   useOfflineStore.getState().removeDownload(playlistId, bytesRemoved);
-  await indexWebFiles();
+  useOfflineStore.getState().setPinMode(playlistId);
+  await indexWebFiles(removedIds);
 }
 
 export function cancelDownload(playlistId: string): void {
@@ -491,36 +507,16 @@ export function cancelDownload(playlistId: string): void {
   ac?.abort();
 }
 
-/** Whether the live playlist contents diverge from what's downloaded. */
-export async function isStale(playlistId: string, liveTrackIds: string[]): Promise<boolean> {
-  if (nativeOfflinePresent()) {
-    const pin = useOfflineStore.getState().pins.find((p) => p.id === playlistId);
-    if (!pin) return false;
-    if (pin.trackIds.length !== liveTrackIds.length) return true;
-    const ps = new Set(pin.trackIds);
-    return !liveTrackIds.every((id) => ps.has(id));
-  }
-  const root = await getOpfsRoot();
-  const dir = await getDirIfExists(root, [PLAYLISTS_DIR, playlistId]);
-  if (!dir) return false;
-  const manifest = await readJson<OfflineManifest>(dir, 'manifest.json');
-  if (!manifest) return false;
-  const downloadedIds = manifest.tracks.map((t) => t.id);
-  if (downloadedIds.length !== liveTrackIds.length) return true;
-  const ds = new Set(downloadedIds);
-  return !liveTrackIds.every((id) => ds.has(id));
-}
-
 export async function clearAllDownloads(): Promise<void> {
   if (nativeOfflinePresent()) {
     useOfflineStore.getState().setNativeStatus(await nativeClearAll());
-    useOfflineStore.setState({ pinLimits: {} });
+    useOfflineStore.setState({ pinModes: {} });
     return;
   }
   const root = await getOpfsRoot();
   await deleteEntry(root, PLAYLISTS_DIR, { recursive: true });
   await deleteEntry(root, META_FILE);
   await notifySwIndex({ type: 'index-remove', videoIds: '*' });
-  useOfflineStore.setState({ downloaded: [], totalBytes: 0, inFlight: {}, pinLimits: {} });
+  useOfflineStore.setState({ downloaded: [], totalBytes: 0, inFlight: {}, pinModes: {} });
   await indexWebFiles();
 }

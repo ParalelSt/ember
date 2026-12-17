@@ -99,6 +99,7 @@ export interface TrackRowProps {
    *  density only. The row hands its own track back. */
   onSelect?: (track: Track) => void;
   selected?: boolean;
+  selectionDisabled?: boolean;
   /** When the song was added ("12 Jun"), shown in select mode on a wide
    *  row, where the menu and heart were. */
   addedLabel?: string;
@@ -197,6 +198,7 @@ export const TrackRow = memo(function TrackRow({
   trailingPlayControl = false,
   onSelect,
   selected = false,
+  selectionDisabled,
   addedLabel,
   addedBy,
   songHref,
@@ -439,7 +441,7 @@ export const TrackRow = memo(function TrackRow({
       )}
     >
       {selecting && (
-        <Checkbox checked={selected} onChange={() => onSelect(track)} label={`Select ${track.title}`} className="justify-self-center" />
+        <Checkbox disabled={selectionDisabled} checked={selected} onChange={() => onSelect(track)} label={`Select ${track.title}`} className="justify-self-center" />
       )}
       {!trailingPlayControl && !selecting && (
         <div className="relative hidden @3xl:grid place-items-center h-8 w-8">

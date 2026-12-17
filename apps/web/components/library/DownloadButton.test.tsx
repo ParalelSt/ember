@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useOfflineStore } from '@/stores/useOfflineStore';
+import { makeTrack } from '@/test-utils/fakeBackend';
 import { DownloadButton } from './DownloadButton';
 
 vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
+const newest = Array.from({ length: 60 }, (_, i) => makeTrack({ id: String(i) }));
+const data = { newest, saved: new Set<string>(), files: {}, name: 'Mix', onChoose: vi.fn() };
 
 // O7: the web/desktop download path only survives while Ember stays open in
 // that tab (no service worker fronts the app shell, so a reload or an
@@ -16,7 +19,7 @@ describe('DownloadButton (idle)', () => {
     onDownload: vi.fn(),
     onCancel: vi.fn(),
     onRemove: vi.fn(),
-    onUpdate: vi.fn(),
+    ...data,
   };
 
   it('promises full offline playback on native (Android)', () => {
@@ -35,16 +38,9 @@ describe('DownloadButton (idle)', () => {
   });
 });
 
-it('routes idle, stale and running clicks and reports progress', () => {
-  const actions = { onDownload: vi.fn(), onUpdate: vi.fn(), onCancel: vi.fn(), onRemove: vi.fn() };
-  const { rerender } = render(<DownloadButton {...actions} state="idle" />);
-  fireEvent.click(screen.getByLabelText('Download for offline'));
-  expect(actions.onDownload).toHaveBeenCalledOnce();
-  rerender(<DownloadButton {...actions} state="stale" />);
-  expect(screen.getByLabelText('Update offline copy')).toHaveTextContent('Update');
-  fireEvent.click(screen.getByLabelText('Update offline copy'));
-  expect(actions.onUpdate).toHaveBeenCalledOnce();
-  rerender(<DownloadButton {...actions} state="downloading" progress={{ current: 3, total: 10 }} />);
+it('cancels running downloads and reports progress', () => {
+  const actions = { ...data, onDownload: vi.fn(), onCancel: vi.fn(), onRemove: vi.fn() };
+  render(<DownloadButton {...actions} state="downloading" progress={{ current: 3, total: 10 }} />);
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
   expect(screen.getByLabelText('Cancel download')).toHaveTextContent('3 of 10');
   fireEvent.click(screen.getByLabelText('Cancel download'));
@@ -53,7 +49,7 @@ it('routes idle, stale and running clicks and reports progress', () => {
 
 it('only removes a downloaded copy after confirmation', async () => {
   const onRemove = vi.fn();
-  render(<DownloadButton state="downloaded" onDownload={vi.fn()} onUpdate={vi.fn()} onCancel={vi.fn()} onRemove={onRemove} />);
+  render(<DownloadButton state="downloaded" onDownload={vi.fn()} {...data} onCancel={vi.fn()} onRemove={onRemove} />);
   const button = screen.getByLabelText('Downloaded, remove offline copy');
   expect(button).toHaveTextContent('Downloaded');
   fireEvent.click(button);
@@ -67,40 +63,42 @@ it('only removes a downloaded copy after confirmation', async () => {
 
 vi.mock('@/components/ui/sheet', () => import('@/test-utils/dialogMock'));
 
-it.each([200, 201, 500, 1001])('offers only smaller limits for %i songs', (count) => {
+it.each(['Download all', 'Pick an amount'])('confirms %s and allows cancellation', async path => {
   const onDownload = vi.fn();
-  render(<DownloadButton state="idle" collection={{ name: 'Mix', count }} onDownload={onDownload}
-    onCancel={vi.fn()} onRemove={vi.fn()} onUpdate={vi.fn()} />);
-  fireEvent.click(screen.getByText('Download'));
-  if (count === 200) {
-    expect(onDownload).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    return;
-  }
+  render(<DownloadButton {...data} state="idle" onDownload={onDownload} onRemove={vi.fn()} onCancel={vi.fn()} />);
+  const choose = () => {
+    fireEvent.click(screen.getByLabelText('Download for offline'));
+    expect(screen.getByText('Download Mix')).toBeVisible();
+    expect(screen.queryByText('Remove downloaded songs')).toBeNull();
+    fireEvent.click(screen.getByText(path));
+    if (path === 'Pick an amount') {
+      expect(screen.getByRole('slider')).toHaveValue('50');
+      fireEvent.change(screen.getByRole('slider'), { target: { value: '3' } });
+      expect(screen.getByText('Newest 3 songs')).toBeVisible();
+      fireEvent.click(screen.getByText('Continue'));
+    }
+    expect(screen.getByText(`Download ${path === 'Download all' ? 60 : 3} songs?`)).toBeVisible();
+  };
+  choose();
+  fireEvent.click(screen.getByText('Cancel'));
+  choose();
   expect(onDownload).not.toHaveBeenCalled();
-  expect(screen.getByText('Download Mix')).toBeVisible();
-  expect(screen.getByText('~480.0 MB')).toBeVisible();
-  expect(screen.getAllByRole('radio')).toHaveLength(count > 500 ? 4 : 2);
-  expect(screen.getByRole('radio', { name: count > 500 ? /Newest 500/ : /Newest 100/ })).toBeChecked();
-  if (count > 500) expect(screen.getByText('~2.4 GB')).toBeVisible();
-  fireEvent.click(screen.getByText('Newest 100'));
   fireEvent.click(screen.getByRole('button', { name: 'Download' }));
-  expect(onDownload).toHaveBeenCalledWith(100);
+  expect(onDownload).toHaveBeenCalledWith(path === 'Download all' ? undefined : newest.slice(0, 3));
 });
 
-it('estimates from saved files, cancels and allows All without a fixed limit', () => {
-  useOfflineStore.setState({ totalBytes: 12e6, trackFiles: { a: '/a', b: '/b' } });
-  const onDownload = vi.fn();
-  const { unmount } = render(<DownloadButton state="idle" collection={{ name: 'Likes', count: 300 }}
-    onDownload={onDownload} onCancel={vi.fn()} onRemove={vi.fn()} onUpdate={vi.fn()} />);
-  fireEvent.click(screen.getByText('Download'));
-  expect(screen.getByText('~600.0 MB')).toBeVisible();
+it('counts skipped files and offers confirmed partial removal', () => {
+  const onRemove = vi.fn();
+  render(<DownloadButton {...data} state="idle" saved={new Set(['0'])} files={{ 0: 'file' }}
+    onDownload={vi.fn()} onRemove={onRemove} onCancel={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText('Download for offline'));
+  fireEvent.click(screen.getByText('Download all'));
+  expect(screen.getByText('About 283.2 MB. 1 already downloaded are skipped.')).toBeVisible();
   fireEvent.click(screen.getByText('Cancel'));
-  expect(onDownload).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Download'));
-  fireEvent.click(screen.getByText('All 300'));
-  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
-  expect(onDownload).toHaveBeenCalledWith(undefined);
-  unmount();
-  useOfflineStore.setState(useOfflineStore.getInitialState());
+  fireEvent.click(screen.getByLabelText('Download for offline'));
+  fireEvent.click(screen.getByText('Remove downloaded songs'));
+  expect(screen.getByText('Remove 1 downloaded songs from this device?')).toBeVisible();
+  expect(onRemove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Remove'));
+  expect(onRemove).toHaveBeenCalledOnce();
 });

@@ -219,18 +219,21 @@ describe('downloadPlaylist (browser storage)', () => {
     expect(useOfflineStore.getState().totalBytes).toBe(8);
   });
 
-  it('an update where a song now fails keeps the copy it already had', async () => {
+  it('copies another playlist’s local audio without a server request', async () => {
+    await downloadPlaylist(PL, [YT]);
+    fetchMock.mockClear();
+    await downloadPlaylist({ ...PL, id: 'pl2' }, [YT]);
+    expect(fetchMock.mock.calls.every(([url]) => url.startsWith('blob:'))).toBe(true);
+    await removeDownload(PL.id);
+    expect(useOfflineStore.getState().webFiles[YT.id]).toBeTruthy();
+  });
+
+  it('only fetches missing songs when extending a pin', async () => {
+    await downloadPlaylist(PL, [YT]);
+    fetchMock.mockClear();
     await downloadPlaylist(PL, [YT, UP]);
-    fetchMock.mockImplementation(async (url: string) =>
-      url.includes('/a1') ? new Response('nope', { status: 500 }) : audio());
-
-    const result = await downloadPlaylist(PL, [YT, UP]);
-
-    // Counted once: "1 of 2 couldn't be saved", not "1 of 3" for a
-    // two-song playlist (the kept copy is not a song saved this time).
-    expect(result).toEqual({ saved: 1, failed: 1 });
-    expect((await manifestIds()).sort()).toEqual(['upload:u1', 'youtube:a1']);
-    expect(Object.keys(useOfflineStore.getState().webFiles).sort()).toEqual(['upload:u1', 'youtube:a1']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await manifestIds()).toEqual([YT.id, UP.id]);
     expect(useOfflineStore.getState().totalBytes).toBe(8);
   });
 
