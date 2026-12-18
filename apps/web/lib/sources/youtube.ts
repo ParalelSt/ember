@@ -13,6 +13,13 @@ import { exceedsMediaLimits, isTooLargeMessage } from '@/lib/mediaLimits';
 import { gainForMeasurement } from '@/lib/loudnessPolicy';
 import { createTtlMemo } from '@/lib/ttlMemo';
 import { forgetDownloadFailure, forgetFailure, recentFailure, rememberUnavailable } from '@/lib/sources/failureMemo';
+import {
+  createPythonPool,
+  WorkerTimeoutError,
+  WorkerUnavailableError,
+  type PythonPool,
+  type WorkerAnswer,
+} from '@/lib/sources/pythonWorker';
 
 // apps/web is one level deeper than the old apps/api in workspace layout,
 // but both resolve to the same spotify-clone root.
@@ -175,8 +182,17 @@ const LANES = ((globalThis as Record<symbol, unknown>)[LANES_KEY] ??= {
 const DOWNLOAD_QUEUE_TIMEOUT_MS = 60_000;
 const DOWNLOAD_MAX_WAITING = 64;
 
+/** Commands that never go to a kept-running helper (see pythonPool): the
+ *  trending chart paces its requests over up to a minute and is cached for
+ *  hours, so it would hold a worker for nothing. Downloads and loudness do
+ *  not come through runPython at all (they call spawnPython). */
+const ONE_SHOT_COMMANDS = new Set(['trending']);
+
 /** One `player.py` run, once its lane has a free slot. A job that waits too
- *  long fails with a 503 instead of queueing forever. */
+ *  long fails with a 503 instead of queueing forever. Interactive work goes
+ *  to a kept-running helper when one is free (pythonPool), else a one-shot
+ *  process; bulk work (imports, charts) stays one-shot so it never holds the
+ *  helpers a listener is waiting on. */
 function runPython<T = unknown>(
   args: string[],
   {
@@ -185,10 +201,183 @@ function runPython<T = unknown>(
     onLine,
   }: { timeoutMs?: number; lane?: PythonLane; onLine?: (value: unknown) => void } = {},
 ): Promise<T> {
-  return LANES[lane].run(() => spawnPython<T>(args, timeoutMs, onLine)).catch((e: unknown) => {
+  const pool = lane === 'interactive' && !ONE_SHOT_COMMANDS.has(args[0] ?? '') ? pythonPool() : null;
+  const job = pool
+    ? () => workerPython<T>(pool, args, timeoutMs, onLine).catch((e: unknown) => {
+      if (e instanceof WorkerUnavailableError) return spawnPython<T>(args, timeoutMs, onLine);
+      throw e;
+    })
+    : () => spawnPython<T>(args, timeoutMs, onLine);
+  return LANES[lane].run(job).catch((e: unknown) => {
     if (e instanceof BusyError) serverLogger.error('python', 'helper queue full', { lane, command: args[0] });
     throw e;
   });
+}
+
+/** How many `player.py serve` helpers may run at once: PYTHON_WORKERS,
+ *  default 2 and never more; 0 turns them off (every call one-shot). */
+function workerCap(): number {
+  const raw = process.env.PYTHON_WORKERS;
+  if (raw === undefined || raw.trim() === '') return 2;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? Math.min(n, 2) : 2;
+}
+
+/** One pool per server PROCESS, like the lanes above. */
+const POOL_KEY = Symbol.for('ember.pythonPool');
+
+/** player.py's modification time, so a helper started before an edit (or an
+ *  update that did not restart the server) is replaced, not kept running
+ *  the old code. Null when it cannot be read. */
+function playerMtime(): number | null {
+  try {
+    return fs.statSync(PLAYER_SCRIPT).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+function pythonPool(): PythonPool | null {
+  const g = globalThis as Record<symbol, unknown>;
+  const existing = g[POOL_KEY] as { pool: PythonPool; mtime: number | null } | undefined;
+  if (existing) {
+    const mtime = playerMtime();
+    if (mtime !== existing.mtime) {
+      existing.pool.refresh();
+      existing.mtime = mtime;
+    }
+    return existing.pool;
+  }
+  const maxWorkers = workerCap();
+  if (maxWorkers === 0) return null;
+  const pool = createPythonPool({
+    start: () => spawn(PYTHON_BIN, [PLAYER_SCRIPT, 'serve'], {
+      env: { ...process.env, MUSIC_DIR, PATH: SUBPROCESS_PATH },
+    }),
+    maxWorkers,
+    onStderr: (text) => process.stderr.write(redactSecrets(text)),
+    log: (message, detail) => serverLogger.warn('python', message, detail),
+  });
+  g[POOL_KEY] = { pool, mtime: playerMtime() };
+  return pool;
+}
+
+/** Reads NDJSON lines for `onLine` (the streamed search): each line is
+ *  parsed and handed over; the first one that is not JSON stops the rest
+ *  and is kept for the error. */
+function lineReader(onLine?: (value: unknown) => void) {
+  let badLine: string | null = null;
+  return {
+    take(line: string) {
+      if (!line.trim() || badLine !== null) return;
+      try {
+        onLine?.(JSON.parse(line));
+      } catch {
+        badLine = line;
+      }
+    },
+    bad: () => badLine,
+  };
+}
+
+/** The failure (and its log line) of a helper that ran and failed. Logged
+ *  here, so both the one-shot and the worker path log the same way. */
+function logPythonFailure(e: PythonError, args: string[], timeoutMs: number, stderr: string, logMessage?: string) {
+  // A video YouTube has taken down (removed, private, geo, members only,
+  // age-restricted, "This video is not available") is an answer, not a fault: the host
+  // did its job, and nothing on it needs fixing. Logged below 'error' so
+  // the daily digest counts real problems only; a 403, a timeout or a
+  // crash stays an error.
+  if (e.unavailableReason) {
+    serverLogger.info('python', 'video unavailable on YouTube', { args, reason: e.unavailableReason, detail: e.message });
+  } else {
+    serverLogger.error('python', logMessage ?? e.message, { args, helper: args[0], timeoutMs, stderr: stderr.slice(-200) }, e);
+  }
+}
+
+function timeoutError(): PythonError {
+  const e: PythonError = new Error('python timed out');
+  e.status = 504;
+  return e;
+}
+
+/** The browser-facing message stays generic; the log line names the helper
+ *  (search, info, download, ...) and its limit so the daily digest groups
+ *  timeouts per helper instead of as one lump. */
+function timeoutLogMessage(args: string[], timeoutMs: number): string {
+  return `python timed out: ${args[0] ?? 'unknown'} helper after ${Math.round(timeoutMs / 1000)}s`;
+}
+
+/** A helper that exited non-zero. The MESSAGE reaches the browser (and
+ *  toasts), so it must be a sentence, not a Python traceback, those leak
+ *  absolute server paths and tell the listener nothing. The full stderr
+ *  still goes to the server log. */
+function exitError(stderr: string, code: number | null): PythonError {
+  const why = pythonReason(stderr, code);
+  if (isTooLargeMessage(why)) return tooLargeError(why);
+  const e: PythonError = new Error(why);
+  e.status = 502;
+  const reason = classifyYtdlpFailure(e.message);
+  if (reason) { e.status = 410; e.unavailableReason = reason; }
+  return e;
+}
+
+/** Include the args that triggered this so the next "bad python output"
+ *  log tells us which call actually failed (info vs. search vs. ...). */
+function badOutputError(args: string[], stdout: string): PythonError {
+  const e: PythonError = new Error(`bad python output for [${args.join(' ')}]: ${stdout.slice(0, 200)}`);
+  e.status = 502;
+  return e;
+}
+
+/** A finished run's stdout, read the way its caller asked: NDJSON lines
+ *  (resolved with undefined) or one JSON document. */
+function parseOutput<T>(args: string[], stdout: string, lines: ReturnType<typeof lineReader> | null): T {
+  if (lines) {
+    lines.take(stdout);
+    const bad = lines.bad();
+    if (bad === null) return undefined as T;
+    throw badOutputError(args, bad);
+  }
+  try {
+    return JSON.parse(stdout) as T;
+  } catch {
+    throw badOutputError(args, stdout);
+  }
+}
+
+/** The same run as spawnPython, on a kept-running helper. Rejects with
+ *  WorkerUnavailableError (unlogged) when no helper could take it, so the
+ *  caller runs it one-shot instead. */
+async function workerPython<T>(pool: PythonPool, args: string[], timeoutMs: number, onLine?: (value: unknown) => void): Promise<T> {
+  const lines = onLine ? lineReader(onLine) : null;
+  let answer: WorkerAnswer;
+  try {
+    answer = await pool.run(args, timeoutMs, lines ? lines.take : undefined);
+  } catch (e) {
+    if (e instanceof WorkerUnavailableError) throw e;
+    if (e instanceof WorkerTimeoutError) {
+      const err = timeoutError();
+      logPythonFailure(err, args, timeoutMs, '', timeoutLogMessage(args, timeoutMs));
+      throw err;
+    }
+    const err: PythonError = new Error('the media helper stopped unexpectedly');
+    err.status = 502;
+    logPythonFailure(err, args, timeoutMs, '');
+    throw err;
+  }
+  const stderr = redactSecrets(answer.stderr);
+  if (answer.code !== 0) {
+    const e = exitError(stderr, answer.code);
+    logPythonFailure(e, args, timeoutMs, stderr);
+    throw e;
+  }
+  try {
+    return parseOutput<T>(args, answer.stdout, lines);
+  } catch (e) {
+    logPythonFailure(e as PythonError, args, timeoutMs, stderr);
+    throw e;
+  }
 }
 
 /** The child's stderr is redacted on its way to both the terminal and the
@@ -206,16 +395,7 @@ function spawnPython<T>(args: string[], timeoutMs: number, onLine?: (value: unkn
     let stdout = '';
     let stderr = '';
     const reject_ = (e: PythonError, logMessage?: string) => {
-      // A video YouTube has taken down (removed, private, geo, members only,
-      // age-restricted, "This video is not available") is an answer, not a fault: the host
-      // did its job, and nothing on it needs fixing. Logged below 'error' so
-      // the daily digest counts real problems only; a 403, a timeout or a
-      // crash stays an error.
-      if (e.unavailableReason) {
-        serverLogger.info('python', 'video unavailable on YouTube', { args, reason: e.unavailableReason, detail: e.message });
-      } else {
-        serverLogger.error('python', logMessage ?? e.message, { args, helper: args[0], timeoutMs, stderr: stderr.slice(-200) }, e);
-      }
+      logPythonFailure(e, args, timeoutMs, stderr, logMessage);
       reject(e);
     };
     // Once the timeout fires, `close` still arrives (SIGKILL doesn't skip it)
@@ -225,29 +405,16 @@ function spawnPython<T>(args: string[], timeoutMs: number, onLine?: (value: unkn
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
-      const e: PythonError = new Error('python timed out');
-      e.status = 504;
-      // The browser-facing message stays generic; the log line names the
-      // helper (search, info, download, ...) and its limit so the daily
-      // digest groups timeouts per helper instead of as one lump.
-      reject_(e, `python timed out: ${args[0] ?? 'unknown'} helper after ${Math.round(timeoutMs / 1000)}s`);
+      reject_(timeoutError(), timeoutLogMessage(args, timeoutMs));
     }, timeoutMs);
     // NDJSON mode: only the unfinished tail of the last chunk is kept.
-    let badLine: string | null = null;
-    const takeLine = (line: string) => {
-      if (!line.trim() || badLine !== null) return;
-      try {
-        onLine?.(JSON.parse(line));
-      } catch {
-        badLine = line;
-      }
-    };
+    const lines = onLine ? lineReader(onLine) : null;
     child.stdout.on('data', (d) => {
       stdout += d.toString();
-      if (!onLine) return;
-      const lines = stdout.split('\n');
-      stdout = lines.pop() ?? '';
-      lines.forEach(takeLine);
+      if (!lines) return;
+      const parts = stdout.split('\n');
+      stdout = parts.pop() ?? '';
+      parts.forEach(lines.take);
     });
     // Buffer stderr for error reporting AND forward live to Node's stderr so
     // `[search] …` / yt-dlp logs surface in the dev/prod terminal as they
@@ -273,35 +440,12 @@ function spawnPython<T>(args: string[], timeoutMs: number, onLine?: (value: unkn
     child.on('close', (code) => {
       clearTimeout(timer);
       if (timedOut || failedToStart) return; // already rejected (and logged) above
-      if (code !== 0) {
-        // The MESSAGE reaches the browser (and toasts), so it must be a
-        // sentence, not a Python traceback, those leak absolute server paths
-        // and tell the listener nothing. The full stderr still goes to the
-        // server log via reject_ below.
-        const why = pythonReason(stderr, code);
-        if (isTooLargeMessage(why)) return reject_(tooLargeError(why));
-        const e: PythonError = new Error(why);
-        e.status = 502;
-        const reason = classifyYtdlpFailure(e.message);
-        if (reason) { e.status = 410; e.unavailableReason = reason; }
-        return reject_(e);
+      if (code !== 0) return reject_(exitError(stderr, code));
+      try {
+        resolve(parseOutput<T>(args, stdout, lines));
+      } catch (e) {
+        reject_(e as PythonError);
       }
-      if (onLine) {
-        takeLine(stdout);
-        if (badLine === null) return resolve(undefined as T);
-        stdout = badLine;
-      } else {
-        try {
-          return resolve(JSON.parse(stdout) as T);
-        } catch {
-          // reported below
-        }
-      }
-      // Include the args that triggered this so the next "bad python output"
-      // log tells us which call actually failed (info vs. search vs. …).
-      const e: PythonError = new Error(`bad python output for [${args.join(' ')}]: ${stdout.slice(0, 200)}`);
-      e.status = 502;
-      reject_(e);
     });
   });
 }
