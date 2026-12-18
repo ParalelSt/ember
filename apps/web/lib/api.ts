@@ -7,6 +7,7 @@ import { isPublicPage } from '@/lib/publicPaths';
 import { sessionExpired } from '@/lib/sessionExpired';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE, connectionOk } from '@/lib/connectionBlip';
 import { noteRequestFailed, noteServerAnswered } from '@/stores/useConnectivity';
+import { markEmberUpdating } from '@/lib/emberUpdating';
 import { clipSearchQuery } from '@/lib/searchLimits';
 import type { ImportItem, ImportJob, InspectResult, JobKind } from '@/lib/import/types';
 import type { TransferPreview } from '@/app/api/import/upload/route';
@@ -187,6 +188,7 @@ async function req<T>(path: string, { method = 'GET', body, signal, expected, ba
   const retryDelays = method === 'GET' || background ? NETWORK_RETRY_DELAYS_MS : [];
   for (let attempt = 0; ; attempt++) {
     let failure: unknown;
+    let updatingResponse = false;
     const startedAt = performance.now();
     try {
       res = await fetch(`${API_BASE}/api${path}`, {
@@ -196,12 +198,17 @@ async function req<T>(path: string, { method = 'GET', body, signal, expected, ba
         credentials: 'include',
         signal,
       });
+      updatingResponse = res.status === 503 && res.headers.get('x-ember-updating') === '1';
       // A body that stopped arriving is a network failure (thrown on); one
       // that arrived but is not JSON came from something else.
       data = await res.json().catch((e: unknown) => {
         if (e instanceof SyntaxError) return UNREADABLE;
         throw e;
       });
+      if (updatingResponse) {
+        markEmberUpdating();
+        throw Object.assign(new Error('Ember is updating'), { status: 503, emberUpdating: true });
+      }
       // Ember answers every call with JSON. A success that is not JSON (a
       // Wi-Fi sign-in page answering in its place), or a gateway status
       // without it (the Tailscale
@@ -214,6 +221,10 @@ async function req<T>(path: string, { method = 'GET', body, signal, expected, ba
       failure = Object.assign(new Error(NO_ANSWER_MESSAGE), { answered: res.status });
     } catch (e) {
       failure = e;
+    }
+    if (updatingResponse) {
+      markEmberUpdating();
+      throw Object.assign(new Error('Ember is updating'), { status: 503, emberUpdating: true });
     }
     // Network-level failure (offline, DNS, CORS, a dropped connection, no
     // answer from Ember), or the caller aborting, which is never retried.

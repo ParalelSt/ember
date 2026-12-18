@@ -7,6 +7,7 @@ import { QueryProvider } from '@/components/providers/QueryProvider';
 import { QueryPersistence } from '@/components/providers/QueryPersistence';
 import { PlayerProvider } from '@/components/player/PlayerProvider';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { EmberUpdatingScreen } from '@/components/EmberUpdatingScreen';
 import { LoggerInit } from '@/components/LoggerInit';
 import { ExternalLinks } from '@/components/ExternalLinks';
 import { VersionLog } from '@/components/VersionLog';
@@ -110,6 +111,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <BugReportDialog />
           </QueryProvider>
         </UiModeProvider>
+        <EmberUpdatingScreen />
         <Toaster position="bottom-center" />
       </body>
     </html>

@@ -9,6 +9,7 @@ import { readDesktopLog } from './desktopLog';
 import { scrubText } from './logger/sanitize';
 import { loadDeviceInfo } from './versions/device';
 import { GATEWAY_STATUSES, networkFailure, outageMessage, whenConnectionBack } from './connectionBlip';
+import { isEmberUpdating } from './emberUpdating';
 
 /** Silent crash reports: when the client logger records an error-level
  *  entry, post the same body BugReportDialog would send (tagged
@@ -160,7 +161,7 @@ function onSignInPage(): boolean {
 
 export function maybeAutoReport(entry: LogEntry): void {
   try {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isEmberUpdating()) return;
     if (entry.kind !== 'error' || entry.level !== 'error') return;
     if (isUnauthorized(entry) || onSignInPage()) return;
 

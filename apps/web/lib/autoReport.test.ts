@@ -11,6 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 const { maybeAutoReport } = await import('./autoReport');
 const { connectionOk } = await import('./connectionBlip');
+const { markEmberUpdating, resetEmberUpdatingForTests } = await import('./emberUpdating');
 
 function errorEntry(over: Partial<LogEntry> = {}): LogEntry {
   return {
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.sessionStorage.clear();
   connectionOk();
+  resetEmberUpdatingForTests();
   useUiStore.setState({ bugReportOpen: false });
   useSettingsStore.setState({ autoReportEnabled: true });
   signIn();
@@ -49,11 +51,22 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetEmberUpdatingForTests();
   vi.useRealTimers();
   signOut();
 });
 
 describe('maybeAutoReport: gating', () => {
+  it('does not file outage reports while the host is updating', async () => {
+    const fetchMock = mockFetch();
+    markEmberUpdating();
+    for (let t = 0; t <= 40_000; t += 5_000) {
+      maybeAutoReport(errorEntry({ category: 'api', message: 'GET /listening network error', data: { network: true } }));
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('does nothing when signed out', async () => {
     signOut();
     const fetchMock = mockFetch();
