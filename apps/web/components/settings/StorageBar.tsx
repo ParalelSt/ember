@@ -5,7 +5,7 @@ import { formatBytes } from '@/lib/format';
 import { storageBarModel } from '@/lib/storageBar';
 
 /** A browser can only report space for this origin. */
-function useStorageEstimate(enabled: boolean): { quota: number; usage: number } | null {
+export function useStorageEstimate(enabled: boolean): { quota: number; usage: number } | null {
   const [est, setEst] = useState<{ quota: number; usage: number } | null>(null);
   useEffect(() => {
     if (!enabled) return;

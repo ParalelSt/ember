@@ -153,3 +153,13 @@ it('draws no number spinner and ignores letters in the GB box', () => {
   fireEvent.blur(input);
   expect(useSettingsStore.getState().autoCacheGb).toBe(4);
 });
+
+it('caps the slider at what the browser lets Ember keep in a tab', async () => {
+  const GB = 1024 ** 3;
+  const estimate = vi.fn(async () => ({ quota: 3 * GB, usage: 0.5 * GB }));
+  vi.stubGlobal('navigator', { ...navigator, storage: { estimate } });
+  useAutoCacheStore.setState({ adapter: { ...adapter, kind: 'opfs' }, stats: adapter.stats() });
+  render(<CacheSize />);
+  await waitFor(() => expect(screen.getByRole('slider', { name: 'Cache size' })).toHaveAttribute('max', '2'));
+  vi.unstubAllGlobals();
+});

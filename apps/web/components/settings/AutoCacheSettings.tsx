@@ -8,6 +8,7 @@ import { MAX_CACHE_GB, useSettingsStore } from '@/stores/useSettingsStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { formatBytes, formatCount } from '@/lib/format';
 import { ToggleRow } from '@/components/ui/switch';
+import { useStorageEstimate } from '@/components/settings/StorageBar';
 
 export const AUTO_CACHE_UNAVAILABLE_TEXT = 'Automatic caching is not available in this browser or app version.';
 export const AUTO_CACHE_DESCRIPTION =
@@ -84,9 +85,12 @@ export function CacheSize() {
   const setGb = useSettingsStore(s => s.setAutoCacheGb);
   const { disk, bytes } = useAutoCacheStore(s => s.stats);
   const kind = useAutoCacheStore(s => s.adapter.kind);
-  const max = disk
-    ? Math.max(1, gb, Math.min(MAX_CACHE_GB, Math.floor((disk.free + bytes) / 1024 ** 3)))
-    : MAX_CACHE_GB;
+  // A browser tab cannot see the disk, only what the browser lets Ember keep.
+  const est = useStorageEstimate(kind === 'opfs' && !disk);
+  const room = disk ? disk.free + bytes : est ? Math.max(0, est.quota - est.usage) + bytes : null;
+  const max = room === null
+    ? MAX_CACHE_GB
+    : Math.max(1, gb, Math.min(MAX_CACHE_GB, Math.floor(room / 1024 ** 3)));
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? String(gb);
   const clamp = (n: number) => Math.min(max, Math.max(1, Math.round(n)));
