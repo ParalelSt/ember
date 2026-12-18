@@ -4,9 +4,9 @@
  *
  *    npm run tracker -- scan [--days 30]      messages not tracked yet
  *    npm run tracker -- seen <link|id>...     not worth tracking
- *    npm run tracker -- fixed|made|rejected <link> "summary" [--version 0.7.31] [--reason "..."]
+ *    npm run tracker -- fixed|made|rejected <link> "summary" [--version 0.7.31] [--branch fix/some-branch] [--reason "..."]
  *    npm run tracker -- open <link> "summary" accepted, not done yet
- *    npm run tracker -- release 0.7.31        version on every fixed/made item without one
+ *    npm run tracker -- release 0.7.31 [--ref HEAD]   version on fixed/made items shipped in it
  *    npm run tracker -- post                  write the list to #tracker (edits in place)
  *    npm run tracker -- list                  show the list here
  *
@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EMBER_CHANNELS, MAIN, ROOT, TOOLS_DIR, botToken, discord, fail, parseArgs, say, sh } from './lib.mjs';
+import { EMBER_CHANNELS, MAIN, ROOT, TOOLS_DIR, botToken, discord, fail, parseArgs, say, sh, tryGit } from './lib.mjs';
 import {
   STATUSES,
   emptyState,
@@ -259,8 +259,21 @@ async function main() {
   if (command === 'release') {
     const version = args[0];
     if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) fail('Give a version: tracker release 0.7.31');
-    const { state: next, count } = stampRelease(state, version);
+    const ref = typeof flags.ref === 'string' ? flags.ref : 'HEAD';
+    // The version goes only on items whose fix is really in the release:
+    // an item records the branch it was fixed on, and the branch is
+    // checked against `ref` with git cherry (cherry-picks count too).
+    // Any git trouble counts as not shipped. null here means shipped.
+    const notShipped = (item) => {
+      if (!item.branch) return 'no branch';
+      if (tryGit(['rev-parse', '--verify', `refs/heads/${item.branch}`]) === null) return 'branch missing';
+      const cherry = tryGit(['cherry', ref, item.branch]);
+      return cherry !== null && !cherry.split('\n').some((l) => l.startsWith('+')) ? null : `not in ${ref}`;
+    };
+    const { state: next, count, skipped } = stampRelease(state, version, (item) => notShipped(item) === null);
     say(`✓ ${count} item${count === 1 ? '' : 's'} now in ${version}`);
+    for (const item of skipped) say(`  not stamped (${notShipped(item)}): ${item.summary}`);
+    if (skipped.length) say('Stamp one by hand: npm run tracker -- fixed <id> --version <version>');
     return done(next);
   }
 
@@ -277,6 +290,7 @@ async function main() {
       summary: summary || undefined,
       reason: typeof flags.reason === 'string' ? flags.reason : undefined,
       version: typeof flags.version === 'string' ? flags.version : undefined,
+      branch: typeof flags.branch === 'string' ? flags.branch : undefined,
     };
     if (!old) {
       item.channel = channelNames[target.channelId] ?? 'unknown';
