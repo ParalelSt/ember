@@ -52,17 +52,25 @@ same Google-supplied template. What an app supplies is content and capabilities:
   meta-data.
 
 **Who may connect.** The service is exported (the car binds to it from its
-own process), so `ControllerPolicy` decides who gets in: Ember itself, the
+own process), so `ControllerPolicy` decides who gets the whole player
+(library, search, likes, a queue of its own): Ember itself, the
 system, anything signed with the platform key (SystemUI's media controls,
 Bluetooth, the Automotive media centre), Android Auto, the Google app
 (Assistant), Assistant on Automotive and Wear OS when signed with Google's
 keys (from UAMP's `allowed_media_browser_callers.xml`), those same media
 packages when preinstalled, and apps Android already trusts for media
-control (notification listeners the user enabled). Any other app is refused
-in `onConnect` and gets no library root; logcat shows
-`connect from <package> uid=<uid> -> UNKNOWN`. If a real car or watch is
-refused, that line names the package: add it (with its key) to
-`KNOWN_APPS`. Tests: `ControllerPolicyTest`, `ServiceControllerGateTest`.
+control (notification listeners the user enabled, when Ember can see them).
+Any other app still connects, with the transport controls only
+(`ControllerPolicy.CONTROLS_ONLY`: play, pause, next, previous, seek, shuffle,
+repeat on what is playing) and no library root. That is what head-unit
+mirroring apps such as JLink and SPlay are: refusing them outright
+(2026-09-25 to 2026-12-04) left Ember and its song on the car screen while
+Media3 dropped every button pressed there. logcat shows
+`connect from <package> uid=<uid> -> UNKNOWN` for such an app (the native
+log's `controller.connect` has `access: controls`). If a real car or watch
+should browse too, that line names the package: add it (with its key) to
+`KNOWN_APPS`. Tests: `ControllerPolicyTest`, `ServiceControllerGateTest`,
+`ServiceStrangerControlsTest`.
 
 The APK also ships the offline downloads plugin (`EmberOffline` +
 `OfflineDownloadService`) and the capgo `MediaSession` plugin, both registered

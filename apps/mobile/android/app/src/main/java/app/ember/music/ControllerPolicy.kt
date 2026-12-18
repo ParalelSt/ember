@@ -7,6 +7,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import androidx.media3.common.Player
 import java.security.MessageDigest
 
 /** Who may connect to [EmberPlaybackService] (security audit 2026-09-25, M4).
@@ -15,7 +16,8 @@ import java.security.MessageDigest
  *  system media controls and the Assistant bind to it from their own
  *  processes. Exported also means any app on the phone could bind, then
  *  browse the member's playlists, likes and history, run searches, and drive
- *  playback. So a controller is let in only when it is one of:
+ *  playback. So the whole player (library, search, likes, a queue of its
+ *  own) is open to a controller only when it is one of:
  *
  *  - Ember itself (same uid), or the system (uid 1000);
  *  - signed with the platform key, like the "android" package: SystemUI's
@@ -28,13 +30,28 @@ import java.security.MessageDigest
  *    media centre, or a key rotated after this list was written);
  *  - trusted by Android for media control (Media3's `ControllerInfo.isTrusted`:
  *    it holds MEDIA_CONTENT_CONTROL, or is a notification listener the user
- *    enabled, which can already control every media session anyway);
+ *    enabled, which can already control every media session anyway; Media3
+ *    asks the package manager first, so on Android 11+ an app hidden from
+ *    Ember by package visibility is not trusted even with notification
+ *    access);
  *  - on Android 8.1 and older, an unidentifiable legacy controller: the
  *    platform does not say who sent a transport command there, so refusing
  *    it would break lock-screen and headset controls. Browsing is never
  *    unidentified (a MediaBrowser always names its package).
  *
- *  Everything else is refused. The same shape as UAMP's PackageValidator. */
+ *  The same shape as UAMP's PackageValidator.
+ *
+ *  Everything else still connects, with the transport controls only
+ *  ([CONTROLS_ONLY]): play, pause, next, previous, seek, shuffle and repeat
+ *  on whatever Ember is playing. No library, no search, no likes, no setting
+ *  a queue of its own. Refusing them outright (2026-09-25 to 2026-12-04)
+ *  broke every head-unit and mirroring app that is not Google's own (JLink,
+ *  SPlay, Bluetooth-less car launchers, generic media-control widgets): the
+ *  platform session publishes what is playing to them anyway, so the car
+ *  showed Ember and the song, and Media3 silently dropped every button they
+ *  sent, because a rejected controller's commands are ignored. Any app can
+ *  already send the same play/pause/next as a media key, so the controls
+ *  give a stranger nothing new; the library stays behind the checks above. */
 object ControllerPolicy {
     const val SYSTEM_UID = 1000
 
@@ -106,6 +123,7 @@ object ControllerPolicy {
         val trustedForMediaControl: Boolean,
     )
 
+    /** [allowed]: the whole player. Not allowed: [CONTROLS_ONLY]. */
     enum class Verdict(val allowed: Boolean) {
         OWN_APP(true),
         SYSTEM(true),
@@ -143,6 +161,35 @@ object ControllerPolicy {
         if (caller.trustedForMediaControl) return Verdict.TRUSTED_FOR_MEDIA
         return Verdict.UNKNOWN
     }
+
+    /** What a controller [decide] did not let in may still do: the buttons
+     *  of a now-playing screen, on the queue Ember already has. Deliberately
+     *  without COMMAND_SET_MEDIA_ITEM / COMMAND_CHANGE_MEDIA_ITEMS (a stranger
+     *  must not hand the player a URL or a queue of its own) and without the
+     *  library commands (browsing, search: the member's playlists, likes and
+     *  history). */
+    val CONTROLS_ONLY: Player.Commands by lazy { Player.Commands.Builder().addAll(
+        Player.COMMAND_PLAY_PAUSE,
+        Player.COMMAND_PREPARE,
+        Player.COMMAND_STOP,
+        Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        Player.COMMAND_SEEK_TO_PREVIOUS,
+        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        Player.COMMAND_SEEK_TO_NEXT,
+        Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+        Player.COMMAND_SEEK_BACK,
+        Player.COMMAND_SEEK_FORWARD,
+        Player.COMMAND_SET_SHUFFLE_MODE,
+        Player.COMMAND_SET_REPEAT_MODE,
+        Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+        Player.COMMAND_GET_TIMELINE,
+        Player.COMMAND_GET_METADATA,
+        Player.COMMAND_GET_AUDIO_ATTRIBUTES,
+        Player.COMMAND_GET_VOLUME,
+        Player.COMMAND_GET_DEVICE_VOLUME,
+    ).build() }
 
     fun sha256(cert: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(cert).joinToString(":") { "%02x".format(it) }

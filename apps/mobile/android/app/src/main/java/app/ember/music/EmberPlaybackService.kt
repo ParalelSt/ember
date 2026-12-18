@@ -1251,12 +1251,17 @@ class EmberPlaybackService : MediaLibraryService() {
             val verdict = allowed(controller)
             Log.i(TAG, "connect from ${controller.packageName} uid=${controller.uid} (legacy=${controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION}) -> $verdict")
             // Any app on the phone can bind to an exported service; only the
-            // system, the car, the Assistant and Ember itself get in.
+            // system, the car, the Assistant and Ember itself get the whole
+            // player. Everyone else (a mirroring app such as JLink or SPlay,
+            // a head unit's own launcher, a widget) gets the now-playing
+            // buttons only: refusing them dropped every tap from the car
+            // screen while the song still showed there (2026-12-04).
             if (controller.packageName != packageName) {
                 playbackLog.info("controller.connect", "${controller.packageName} connected: $verdict",
-                    org.json.JSONObject().put("caller", controller.packageName).put("verdict", verdict.name))
+                    org.json.JSONObject().put("caller", controller.packageName).put("verdict", verdict.name)
+                        .put("access", if (verdict.allowed) "full" else "controls"))
             }
-            if (!verdict.allowed) return MediaSession.ConnectionResult.reject()
+            if (!verdict.allowed) return controlsOnly(session)
             if (controller.packageName in CAR_PACKAGES) {
                 carControllers.add(controller.packageName)
                 handler.post { publishPresence() }
@@ -1289,6 +1294,20 @@ class EmberPlaybackService : MediaLibraryService() {
             if (controller.packageName in CAR_PACKAGES) loadLikes()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
         }
+
+        /** A controller [ControllerPolicy] did not let in: play, pause,
+         *  next, previous, seek, shuffle and repeat on what is playing, and
+         *  nothing that reads the library or sets a queue. */
+        private fun controlsOnly(session: MediaSession): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailablePlayerCommands(ControllerPolicy.CONTROLS_ONLY)
+                .setAvailableSessionCommands(
+                    androidx.media3.session.SessionCommands.Builder()
+                        .add(SessionCommand(COMMAND_SHUFFLE, Bundle.EMPTY))
+                        .add(SessionCommand(COMMAND_REPEAT, Bundle.EMPTY))
+                        .build(),
+                )
+                .build()
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
             if (controller.packageName in CAR_PACKAGES) {
@@ -1427,7 +1446,8 @@ class EmberPlaybackService : MediaLibraryService() {
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
             Log.i(TAG, "root for ${browser.packageName} recent=${params?.isRecent} suggested=${params?.isSuggested}")
-            // onConnect already refused strangers; the library is the part
+            // Strangers connect with the transport controls only (onConnect),
+            // which leave out every library command; the library is the part
             // worth a second look, so check again before handing out the root.
             if (!allowed(browser).allowed) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
             // How many tabs the car shows (Android Auto: 4).
@@ -1444,16 +1464,19 @@ class EmberPlaybackService : MediaLibraryService() {
         }
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             Log.i(TAG, "children of $parentId (page $page of $pageSize) for ${browser.packageName}")
+            if (!allowed(browser).allowed) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
             return onIo(page, pageSize) { tree.children(parentId, rootLimit) }
         }
         /** A song or list the car has been shown, by id (a voice request or
          *  the car reopening where it was). */
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
+            if (!allowed(browser).allowed) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
             val track = tree.trackById(mediaId)
                 ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
             return Futures.immediateFuture(LibraryResult.ofItem(TrackItems.toMediaItem(track, api.baseUrl, artAuthority).buildUpon().setMediaId(mediaId).build(), null))
         }
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+            if (!allowed(browser).allowed) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
             io.execute {
                 val n = runCatching { tree.search(query).size }.getOrElse { Log.w(TAG, "search: ${it.message}"); 0 }
                 Log.i(TAG, "search \"$query\" for ${browser.packageName} -> $n")
@@ -1463,6 +1486,7 @@ class EmberPlaybackService : MediaLibraryService() {
         }
         override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             Log.i(TAG, "search results \"$query\" for ${browser.packageName}")
+            if (!allowed(browser).allowed) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
             return onIo(page, pageSize) { tree.search(query) }
         }
         /** The car tapped a track inside a list. A legacy browser sends ONE item
