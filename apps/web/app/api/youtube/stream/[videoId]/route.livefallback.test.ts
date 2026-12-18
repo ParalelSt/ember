@@ -93,7 +93,7 @@ vi.mock('@/lib/auth', () => ({
 
 /** googlevideo: answers every request at once with an endless body, and
  *  remembers the ranges asked for and the bodies cancelled. */
-const upstream = { ranges: [] as (string | null)[], cancelled: 0 };
+const upstream = { ranges: [] as (string | null)[], cancelled: 0, status: 200 };
 function fakeGooglevideo(_url: string, init: RequestInit) {
   const range = new Headers(init.headers).get('range');
   upstream.ranges.push(range);
@@ -108,7 +108,7 @@ function fakeGooglevideo(_url: string, init: RequestInit) {
   const start = Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? 0);
   const total = 5_000_000;
   return Promise.resolve(new Response(body, {
-    status: range ? 206 : 200,
+    status: upstream.status === 200 && range ? 206 : upstream.status,
     headers: {
       'content-type': 'audio/mp4',
       ...(range ? { 'content-range': `bytes ${start}-${total - 1}/${total}` } : {}),
@@ -159,6 +159,8 @@ beforeEach(() => {
   fake.runs.length = 0;
   upstream.ranges.length = 0;
   upstream.cancelled = 0;
+  upstream.status = 200;
+  process.env.STREAM_MODE = 'cache';
   logs.warn.mockClear();
   invalidateStreamUrl(LIVE_ID);
   _resetFailureMemo();
@@ -179,6 +181,15 @@ afterEach(async () => {
 });
 
 describe('a song the host is relaying live because its download failed', () => {
+  it('does not hand a failed upstream response body to the audio decoder', async () => {
+    process.env.STREAM_MODE = 'proxy';
+    upstream.status = 503;
+    const res = await stream(null);
+    expect(downloads()).toBe(1);
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain('upstream error');
+  });
+
   it('is served live, and says so', async () => {
     const first = await playLive();
     expect(first.headers.get('x-ember-source')).toBe('live');
