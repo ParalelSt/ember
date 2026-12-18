@@ -9,7 +9,7 @@ import { artworkUrl, notFound, ownerOnly, peopleById, playlistAccess } from '@/l
 /** The playlist and its songs, for its owner or (while it is
  *  collaborative) a member. A collaborative playlist's songs carry
  *  `addedBy`, and the playlist says who owns it. */
-export const GET = withRequestLog('playlists/[id]', async (_req: NextRequest, ctx: RouteContext<'/api/playlists/[id]'>) => {
+export const GET = withRequestLog('playlists/[id]', async (req: NextRequest, ctx: RouteContext<'/api/playlists/[id]'>) => {
   try {
     const { pb, user } = await requireUser();
     const { id } = await ctx.params;
@@ -17,13 +17,21 @@ export const GET = withRequestLog('playlists/[id]', async (_req: NextRequest, ct
     if (!access) return notFound();
     const { playlist: playlistRec, db, admin, role } = access;
 
-    const items = await db.collection('playlist_tracks').getFullList({
+    const params = req?.nextUrl?.searchParams;
+    const paged = !!params?.has('page');
+    const page = Math.max(1, Number(params?.get('page')) || 1);
+    const perPage = Math.min(100, Math.max(1, Number(params?.get('perPage')) || 50));
+    const options = {
       filter: `playlist = "${id}"`,
       // Two members adding at once can share a position: `created` breaks
       // the tie the same way the move route does.
       sort: 'position,created',
       expand: 'track',
-    });
+    };
+    const result = paged
+      ? await db.collection('playlist_tracks').getList(page, perPage, options)
+      : { items: await db.collection('playlist_tracks').getFullList(options), totalItems: -1 };
+    const items = result.items;
 
     const collaborative = playlistRec.collaborative === true;
     const people = collaborative
@@ -56,6 +64,7 @@ export const GET = withRequestLog('playlists/[id]', async (_req: NextRequest, ct
         owner_avatar_url: role === 'member' ? (people.get(String(playlistRec.user))?.avatarUrl ?? null) : null,
       },
       tracks,
+      ...(paged ? { totalItems: result.totalItems, page, perPage } : {}),
     });
   } catch (e) {
     if (e instanceof UnauthorizedError) return unauthorizedResponse();
