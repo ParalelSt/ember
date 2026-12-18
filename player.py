@@ -7,14 +7,26 @@ import shutil
 import atexit
 import tempfile
 import argparse
+import io
+import traceback
 import contextlib
 import concurrent.futures
 from pathlib import Path
-import requests
 from ytmusicapi import YTMusic
-import yt_dlp
 from ffmpeg_path import ffmpeg_exe
-import loudness
+
+# yt_dlp (about half a second to import), loudness and requests are imported
+# inside the commands that use them, so a search or an album page does not
+# pay for yt-dlp. `player.yt_dlp` (and the other two) still resolve, for the
+# tests that patch them.
+_LAZY_MODULES = ("yt_dlp", "loudness", "requests")
+
+
+def __getattr__(name):
+    if name in _LAZY_MODULES:
+        import importlib
+        return importlib.import_module(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # ============= CONFIG =============
 # MUSIC_DIR resolves relative to this script (not cwd) so the web app can
@@ -83,12 +95,14 @@ def seed_visitor_id(client, path=None, now=None):
 
 def _save_fetched_visitor_id(client, path=None, now=None):
     """After a run that fetched its own visitor id, keep it for the next."""
+    global _visitor_seeded
     if _visitor_seeded:
         return
     try:
         vid = client.__dict__.get("base_headers", {}).get("X-Goog-Visitor-Id")
         if isinstance(vid, str) and vid:
             _save_visitor_id(vid, path, now)
+            _visitor_seeded = True  # saved once; a long-lived `serve` need not save it again
     except Exception:
         pass
 
@@ -154,10 +168,22 @@ def _cookie_copy(cookie_file: str) -> str:
     except OSError:
         _remove_quietly(copy)
         return cookie_file
-    atexit.register(_remove_quietly, copy)
     _cookie_copy_path = copy
     _cookie_copy_source = (Path(cookie_file).resolve(), started_from)
     return copy
+
+
+def _drop_cookie_copy():
+    """Remove this run's copy and forget it, so the next run (the next
+    request of `player.py serve`) starts from the original again."""
+    global _cookie_copy_path, _cookie_copy_source
+    if _cookie_copy_path:
+        _remove_quietly(_cookie_copy_path)
+    _cookie_copy_path = None
+    _cookie_copy_source = None
+
+
+atexit.register(_drop_cookie_copy)
 
 
 def _looks_like_cookie_jar(data: bytes) -> bool:
@@ -346,6 +372,7 @@ def ytdlp_search(query: str, limit: int):
         **_cookie_opts(),
         **_ffmpeg_opts(),
     }
+    import yt_dlp
     with contextlib.redirect_stdout(sys.stderr):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
@@ -378,6 +405,7 @@ def _download_with_403_retry(run, cleanup):
     call gets newly-signed URLs, so one retry after cleaning up any partial
     file usually succeeds. Only a DownloadError whose message shows a 403 is
     retried, and only once: any other error, or a second 403, propagates."""
+    import yt_dlp
     try:
         return run()
     except yt_dlp.utils.DownloadError as e:
@@ -467,6 +495,7 @@ def download_by_id(video_id: str) -> Path:
     # Belt-and-suspenders: redirect any stray prints from yt-dlp/postprocessors
     # to stderr so stdout stays pure JSON for the Node parent to read.
     def _attempt():
+        import yt_dlp
         with contextlib.redirect_stdout(sys.stderr):
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url)
@@ -716,6 +745,7 @@ def cmd_info(args):
         **_ffmpeg_opts(),
         **_js_runtime_opts(),
     }
+    import yt_dlp
     with contextlib.redirect_stdout(sys.stderr):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -1247,6 +1277,7 @@ def ytdlp_playlist(playlist_id):
         **_ffmpeg_opts(),
     }
     url = f"https://www.youtube.com/playlist?list={playlist_id}"
+    import yt_dlp
     with contextlib.redirect_stdout(sys.stderr):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -1631,6 +1662,7 @@ def _ytdlp_playlist(playlist_id):
         **_cookie_opts(),
         **_ffmpeg_opts(),
     }
+    import yt_dlp
     with contextlib.redirect_stdout(sys.stderr):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(
@@ -1738,6 +1770,7 @@ def _search_retryable(e):
     response, where a "503" or "544" is just a number."""
     if isinstance(e, PARSER_ERRORS):
         return False
+    import requests
     if isinstance(e, (requests.exceptions.RequestException, json.JSONDecodeError)):
         return True
     return bool(BUSY_RE.search(str(e)) or re.search(r"HTTP 5\d\d|timed out|connection", str(e), re.I))
@@ -1786,7 +1819,7 @@ def cmd_classify(args):
     json.dump({"results": results, "failed": failed, "busy": busy}, sys.stdout)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Ember music player / YouTube Music helper.")
     sub = parser.add_subparsers(dest="cmd")
 
@@ -1856,7 +1889,9 @@ def main():
     p_classify = sub.add_parser("classify", help="YouTube Music's type (ATV, OMV, UGC or null) per videoId. Prints JSON.")
     p_classify.add_argument("video_ids", nargs="+")
 
-    args = parser.parse_args()
+    sub.add_parser("serve", help="Stay running: one JSON request per stdin line, one JSON answer per stdout line.")
+
+    args = parser.parse_args(argv)
 
     if args.cmd == "search":
         cmd_search(args)
@@ -1891,9 +1926,157 @@ def main():
     elif args.cmd == "classify":
         cmd_classify(args)
     elif args.cmd == "loudness":
+        import loudness
         sys.exit(loudness.main([args.video_id] if args.video_id else []))
+    elif args.cmd == "serve":
+        serve()
     else:
         parser.print_help()
+
+
+# ============= SERVE =============
+# `player.py serve` keeps one helper running for the web app
+# (apps/web/lib/sources/pythonWorker.ts), so a search does not pay for a new
+# interpreter, the imports and a YTMusic client every time. The protocol is
+# NDJSON both ways, one request at a time:
+#
+#   in:  {"id": 7, "args": ["search", "--limit", "30", "--", "query"]}
+#   out: {"id": 7, "code": 0, "stdout": "<what the command printed>", "stderr": "<its log tail>"}
+#
+# `args` are exactly a one-shot run's command line, and `code`, `stdout` and
+# `stderr` are what that run would have exited with and printed, so the web
+# app reads an answer the way it reads a finished process. With
+# "stream": true (the streamed search), each line the command prints is sent
+# at once as {"id": 7, "line": "<the line>"}, and the final answer's stdout
+# holds only what followed the last newline. A line it cannot read gets
+# {"id": <id or null>, "error": "..."} and the loop goes on. Logs still go to
+# the real stderr as they happen. End of stdin ends the loop.
+
+SERVE_STDERR_TAIL = 16_000
+
+
+class _Tee(io.TextIOBase):
+    """Writes to every stream it was given: a request's stderr is both kept
+    for its answer and logged live."""
+
+    encoding = "utf-8"
+
+    def __init__(self, *streams):
+        super().__init__()
+        self._streams = streams
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        for stream in self._streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self):
+        for stream in self._streams:
+            with contextlib.suppress(Exception):
+                stream.flush()
+
+
+class _LineStream(io.TextIOBase):
+    """A request's stdout in stream mode: each finished line goes to `send`
+    right away; the unfinished tail is kept for the final answer."""
+
+    encoding = "utf-8"
+
+    def __init__(self, send):
+        super().__init__()
+        self._send = send
+        self.tail = ""
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        self.tail += text
+        *lines, self.tail = self.tail.split("\n")
+        for line in lines:
+            self._send(line)
+        return len(text)
+
+
+def _exit_code(code):
+    """The process exit code `sys.exit(code)` would have given."""
+    if code is None:
+        return 0
+    if isinstance(code, int):
+        return code
+    print(code, file=sys.stderr)
+    return 1
+
+
+def serve_one(line, log=None, send=None):
+    """Answer one request line of `serve` (see above). Never raises for a
+    command that fails: the failure is the answer. `send` delivers a
+    message before the answer (a streamed line)."""
+    log = log or sys.stderr
+    try:
+        req = json.loads(line)
+    except ValueError:
+        return {"id": None, "error": "bad request: not JSON"}
+    if not isinstance(req, dict):
+        return {"id": None, "error": "bad request: not an object"}
+    rid = req.get("id")
+    args = req.get("args")
+    if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args):
+        return {"id": rid, "error": "bad request: args must be a list of strings"}
+    if args[0] == "serve":
+        return {"id": rid, "error": "bad request: already serving"}
+    if req.get("stream") and send:
+        out = _LineStream(lambda text: send({"id": rid, "line": text}))
+    else:
+        out = io.StringIO()
+    err = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(_Tee(err, log)):
+        try:
+            main(args)
+            code = 0
+        except SystemExit as e:
+            code = _exit_code(e.code)
+        except Exception:
+            traceback.print_exc()
+            code = 1
+        # What a one-shot run does on its way out (run() and atexit): keep
+        # rotated cookies after a run that ended well, then start the next
+        # request from a fresh copy; keep a fetched visitor id.
+        if code == 0:
+            _save_cookie_copy()
+        _drop_cookie_copy()
+        _save_fetched_visitor_id(yt)
+    stdout = out.tail if isinstance(out, _LineStream) else out.getvalue()
+    return {"id": rid, "code": code, "stdout": stdout, "stderr": err.getvalue()[-SERVE_STDERR_TAIL:]}
+
+
+def serve(stdin=None):
+    """The request loop. The answers get a private copy of stdout, and fd 1
+    itself is pointed at stderr, so nothing else (a library, a child
+    process) can ever write into the protocol."""
+    if stdin is None:
+        sys.stdin.reconfigure(encoding="utf-8")
+        stdin = sys.stdin
+    sys.stdout.flush()
+    proto = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+
+    def send(message):
+        proto.write(json.dumps(message) + "\n")
+        proto.flush()
+
+    print(f"[serve] ready (pid {os.getpid()})", file=sys.stderr, flush=True)
+    while True:
+        line = stdin.readline()
+        if not line:
+            break
+        if not line.strip():
+            continue
+        send(serve_one(line, send=send))
+
 
 def run():
     """main, then the cookie save only a run that ended well makes (a
