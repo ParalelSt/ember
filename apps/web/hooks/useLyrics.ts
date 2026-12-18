@@ -5,12 +5,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { isLiveTrack } from '@/lib/radio/station';
 import type { Track } from '@/types/track';
-import { fetchLyrics, hasLyrics, type LyricsResult } from '@/lib/lyrics/fetch';
+import { fetchLyrics, hasLyrics, LyricsNotSavedError, type LyricsResult } from '@/lib/lyrics/fetch';
 import { readSavedLyrics, saveLyrics } from '@/lib/offline/lyrics';
 import { isOnlineNow } from '@/stores/useConnectivity';
-import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 
-export { LYRICS_BUSY_MESSAGE, type LyricsLine, type LyricsResult } from '@/lib/lyrics/fetch';
+export { LYRICS_BUSY_MESSAGE, LYRICS_NOT_SAVED_MESSAGE, type LyricsLine, type LyricsResult } from '@/lib/lyrics/fetch';
 
 const LYRICS_STALE_MS = 60 * 60 * 1000;
 
@@ -27,9 +26,9 @@ export async function lyricsFor(track: Track): Promise<LyricsResult> {
   const saved = await readSavedLyrics(track.id);
   const online = isOnlineNow();
   if (saved && (hasLyrics(saved) || !online)) return saved;
-  // Nothing saved and no connection: the view's "can't reach Ember" line,
-  // without a request that cannot succeed.
-  if (!online) throw new Error(NO_ANSWER_MESSAGE);
+  // Nothing saved and no connection: a calm note in the view, without a
+  // request that cannot succeed.
+  if (!online) throw new LyricsNotSavedError();
   const fresh = await fetchLyrics(track.title, track.artist, track.durationSec ?? 0);
   if (saved && hasLyrics(fresh)) void saveLyrics(track.id, fresh).catch(() => {});
   return fresh;

@@ -20,6 +20,21 @@ export interface LyricsResult {
 /** The server's per-member limit, in words for the lyrics view. */
 export const LYRICS_BUSY_MESSAGE = 'Lyrics unavailable for now';
 
+/** Offline, for a song with no saved lyrics: a calm note, not an error. */
+export const LYRICS_NOT_SAVED_MESSAGE = "Lyrics aren't saved for this song yet. They'll show when you're back online.";
+
+/** Thrown with no connection and no saved copy. The lyrics view shows its
+ *  message as a quiet note; the query fetches again when the connection
+ *  comes back. */
+export class LyricsNotSavedError extends Error {
+  constructor() {
+    super(LYRICS_NOT_SAVED_MESSAGE);
+    this.name = 'LyricsNotSavedError';
+  }
+}
+
+export const isLyricsNotSaved = (e: unknown): boolean => e instanceof Error && e.name === 'LyricsNotSavedError';
+
 /** Whether an answer has anything to show. */
 export const hasLyrics = (r: LyricsResult | null | undefined): boolean =>
   !!r && (!!r.lyrics || (Array.isArray(r.synced) && r.synced.length > 0));

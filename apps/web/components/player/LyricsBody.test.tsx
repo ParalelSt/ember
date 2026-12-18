@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LyricsBody } from './LyricsBody';
 import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
+import { LyricsNotSavedError, LYRICS_NOT_SAVED_MESSAGE } from '@/lib/lyrics/fetch';
 import { contrast } from '@/lib/theme/oklch';
 
 // Synced lyrics, one line every 10 s: line N (1-based) is active from (N-1)*10.
@@ -16,14 +17,14 @@ const player = vi.hoisted(() => ({
   position: 25,
   seek: vi.fn(),
 }));
-const lyrics = vi.hoisted(() => ({ synced: [] as Array<{ time: number; text: string }> }));
+const lyrics = vi.hoisted(() => ({ synced: [] as Array<{ time: number; text: string }>, error: null as Error | null }));
 
 vi.mock('@/components/player/PlayerProvider', () => ({ usePlayer: () => player, usePlayerPosition: () => player.position }));
 vi.mock('@/hooks/useLyrics', () => ({
   useQueryLyrics: (track: { id: string } | null) => ({
-    data: { lyrics: track?.id === 'b' ? 'B words' : 'x', synced: lyrics.synced, source: 'lrclib' },
+    data: lyrics.error ? undefined : { lyrics: track?.id === 'b' ? 'B words' : 'x', synced: lyrics.synced, source: 'lrclib' },
     isLoading: false,
-    error: null,
+    error: lyrics.error,
   }),
 }));
 const cover = vi.hoisted(() => ({ color: null as string | null, asked: [] as Array<string | null | undefined> }));
@@ -60,6 +61,7 @@ function stubProto<K extends keyof HTMLElement>(key: K, value: number) {
 }
 
 beforeEach(() => {
+  lyrics.error = null;
   player.current = { id: 'a', title: 'Song A', artist: 'Artist' };
   player.position = 25;
   player.seek.mockClear();
@@ -338,5 +340,21 @@ describe('LyricsBody: colour backdrop', () => {
     lyrics.synced = [];
     render(<LyricsBody active />);
     expect(screen.getByText('x')).toHaveClass('text-xl', 'font-bold', 'text-foreground');
+  });
+});
+
+describe('LyricsBody: no lyrics to show', () => {
+  it('offline with no saved copy: a calm note, not an error', () => {
+    lyrics.error = new LyricsNotSavedError();
+    render(<LyricsBody active />);
+    expect(screen.getByText(LYRICS_NOT_SAVED_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn.t fetch lyrics/)).toBeNull();
+  });
+
+  it('an online failure keeps the error line', () => {
+    lyrics.error = new Error(NO_ANSWER_MESSAGE);
+    render(<LyricsBody active />);
+    expect(screen.getByText(`Couldn't fetch lyrics: ${NO_ANSWER_MESSAGE}`)).toBeInTheDocument();
+    expect(screen.queryByText(LYRICS_NOT_SAVED_MESSAGE)).toBeNull();
   });
 });

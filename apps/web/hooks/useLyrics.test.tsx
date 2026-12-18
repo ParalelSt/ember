@@ -7,6 +7,7 @@ import { useQueryLyrics, type LyricsResult } from './useLyrics';
 import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { FakeDir } from '@/test-utils/fakeOpfs';
 import { readSavedLyrics, saveLyrics } from '@/lib/offline/lyrics';
+import { isLyricsNotSaved, LYRICS_NOT_SAVED_MESSAGE } from '@/lib/lyrics/fetch';
 import { resetConnectivityForTests } from '@/stores/useConnectivity';
 
 /** The lyrics request carries the track's length (bughunt X9). */
@@ -108,11 +109,12 @@ describe('useQueryLyrics: saved copies and the next song', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('offline with nothing saved: the "cannot reach Ember" line, no request', async () => {
+  it('offline with nothing saved: the calm "not saved yet" note, no request', async () => {
     resetConnectivityForTests('offline');
     const { result } = renderHook(() => useQueryLyrics(makeTrack({ id: 'youtube:s3' }), true), { wrapper: own });
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect((result.current.error as Error).message).toBe(NO_ANSWER_MESSAGE);
+    expect(isLyricsNotSaved(result.current.error)).toBe(true);
+    expect((result.current.error as Error).message).toBe(LYRICS_NOT_SAVED_MESSAGE);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

@@ -10,6 +10,7 @@ import { Artwork } from '@/components/primitives/Artwork';
 import { usePlayer, usePlayerPosition } from '@/components/player/PlayerProvider';
 import { useCoverColor } from '@/hooks/useCoverColor';
 import { useQueryLyrics, type LyricsLine } from '@/hooks/useLyrics';
+import { isLyricsNotSaved, LYRICS_NOT_SAVED_MESSAGE } from '@/lib/lyrics/fetch';
 import { centerLine, useLyricsFollow, type FollowDirection } from '@/hooks/useLyricsFollow';
 import { cn } from '@/lib/utils';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
@@ -149,7 +150,13 @@ export function LyricsBody({ active, onClose, showHeader = true, reportOpen: rep
           </div>
         )}
 
-        {current && error && (
+        {current && error && isLyricsNotSaved(error) && (
+          <div className="text-sidebar-foreground/55 text-sm py-12 text-center">
+            {LYRICS_NOT_SAVED_MESSAGE}
+          </div>
+        )}
+
+        {current && error && !isLyricsNotSaved(error) && (
           <div className="text-destructive text-sm py-12 text-center">
             Couldn&apos;t fetch lyrics: {(error as Error).message}
           </div>
