@@ -8,6 +8,7 @@ import { makeFakeBackend, makeTrack, type FakeBackend } from '@/test-utils/fakeB
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { CacheAdapter, CacheEntry } from '@/lib/autoCache/adapter';
 import type { FetchResult } from '@/lib/autoCache/policy';
 import type { Track } from '@/types/track';
@@ -94,6 +95,24 @@ afterEach(() => {
 });
 
 describe('useAutoCache', () => {
+  it('a song downloaded here drops its auto cache copy, and is not fetched again', async () => {
+    useOfflineStore.setState({ webFiles: {}, trackFiles: {} });
+    adapter.cached.set(C.id, { bytes: 100, lastUsedAt: 1 });
+    const hook = await mount();
+    expect(adapter.evict).not.toHaveBeenCalled();
+
+    await act(async () => { useOfflineStore.setState({ webFiles: { [C.id]: 'blob:dl/c', [A.id]: 'blob:dl/a' } }); });
+
+    expect(adapter.evict).toHaveBeenCalledWith([C.id]);
+    expect(adapter.cached.has(C.id)).toBe(false);
+    backend.currentTime = 16;
+    await advance(TICK_MS);
+    // A (playing) and C are downloaded: B is the first song to fetch.
+    expect(adapter.started()).toEqual([B.id]);
+    hook.unmount();
+    useOfflineStore.setState({ webFiles: {} });
+  });
+
   it('waits for 15 s of a fully buffered song, then downloads one at a time in window order', async () => {
     const hook = await mount();
     backend.currentTime = 10;

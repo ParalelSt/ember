@@ -7,6 +7,7 @@ import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useRemoteStore } from '@/stores/useRemoteStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useOfflineStore } from '@/stores/useOfflineStore';
 import { logger } from '@/lib/logger/client';
 import type { CacheAdapter } from '@/lib/autoCache/adapter';
 import { watchConditions, type Conditions } from '@/lib/autoCache/conditions';
@@ -46,6 +47,13 @@ interface Options {
   /** The host answered a prefetch 410: the song is gone. Read at call time,
    *  so a new function never rebuilds the cache. */
   onGone?: (id: string) => void;
+}
+
+/** A downloaded copy of the song is on this device (browser storage or the
+ *  Android app's files): the auto cache never keeps a second one. */
+export function downloadedHere(id: string): boolean {
+  const { webFiles, trackFiles } = useOfflineStore.getState();
+  return id in webFiles || id in trackFiles;
 }
 
 /** Engines that come with an app shell: when their adapter is not ready, the
@@ -174,6 +182,7 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
         onInFlight: (id) => useAutoCacheStore.getState().setInFlight(id),
         onGone: (id) => onGoneRef.current?.(id),
         log: (event, data) => logger.breadcrumb('cache', `prefetch ${event}`, data),
+        isLocal: downloadedHere,
       });
       driverRef.current = driver;
       useAutoCacheStore.setState({ cancelInFlight: () => driver.cancel() });
@@ -194,7 +203,12 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
           if (s.autoCacheGb !== prev.autoCacheGb) resize();
           if (s.autoCacheEnabled !== prev.autoCacheEnabled) driver.tick();
         }),
+        // A song just downloaded drops its auto cache copy.
+        useOfflineStore.subscribe((s, prev) => {
+          if (s.webFiles !== prev.webFiles || s.trackFiles !== prev.trackFiles) void driver.dropDownloaded().catch(() => {});
+        }),
       ];
+      void driver.dropDownloaded().catch(() => {});
       if (adapter.subscribe) unsubscribe.push(adapter.subscribe(() => useAutoCacheStore.getState().refresh()));
       syncTimer(usePlayerStore.getState().isPlaying);
       const st = usePlayerStore.getState();

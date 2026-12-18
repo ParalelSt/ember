@@ -828,6 +828,7 @@ class EmberPlaybackService : MediaLibraryService() {
         )
         // On by default, mobile data included (AutoCachePrefs).
         describeSong(player.currentMediaItem)
+        dropDownloadedCopies()
         autoCacher.setEnabled(AutoCachePrefs.load(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE)))
         net = NetworkWatch(this) {
             health.onNetworkChanged()
@@ -855,6 +856,7 @@ class EmberPlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 describeSong(item)
+                dropDownloadedCopies()
                 cacheTick()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) = cacheTick()
@@ -918,6 +920,20 @@ class EmberPlaybackService : MediaLibraryService() {
             batterySaver = (getSystemService(POWER_SERVICE) as PowerManager?)?.isPowerSaveMode == true,
             isLocal = { offline.audioFileFor(it).exists() },
         )
+    }
+
+    /** A downloaded song keeps no copy in the auto cache (MediaCache.dropDownloaded):
+     *  one cached before it was downloaded, or streamed while its download
+     *  finished. The song playing keeps its entry until the next one starts. */
+    private fun dropDownloadedCopies() {
+        val keep = player.currentMediaItem?.mediaId
+        MediaCache.playing = keep
+        runCatching {
+            cacheIo.execute {
+                val dropped = runCatching { MediaCache.dropDownloaded(cache, { offline.audioFileFor(it).exists() }, keep) }.getOrDefault(emptyList())
+                if (dropped.isNotEmpty()) Log.i(AutoCacher.TAG, "dropped ${dropped.size} cached copies of downloaded songs")
+            }
+        }
     }
 
     private fun describeSong(item: MediaItem?) {

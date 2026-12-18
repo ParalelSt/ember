@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -25,7 +26,9 @@ import java.io.File
  *  Ember track id (TrackItems sets it as the item's custom cache key), so the
  *  prefetch marker `?prefetch=1` in the URL never splits an entry. Pinned
  *  downloads stay in OfflineStore, which this never touches; a pinned song is
- *  read from its file before this cache is asked (OfflineAudio).
+ *  read from its file before this cache is asked (OfflineAudio), and a song
+ *  that gets downloaded loses its copy here (dropDownloaded), so no song is
+ *  kept twice.
  *
  *  LRU is enough to honour "never evict the current track or the window":
  *  these songs are always the most recently written or read entries, and a
@@ -150,6 +153,47 @@ object MediaCache {
     /** Keys whose whole song is on disk. */
     fun fullyCached(cache: Cache): Set<String> =
         runCatching { cache.keys.filterTo(HashSet()) { isFullyCached(cache, it) } }.getOrDefault(emptySet())
+
+    /** The song the player is on (set by EmberPlaybackService). Its entry
+     *  is never dropped as a double copy: the player may be reading it. */
+    @Volatile var playing: String? = null
+
+    /** Drops the cached copy of every downloaded song: a song saved for
+     *  offline is read from its own file (OfflineAudio), so a second copy
+     *  here only takes space. The song playing keeps its entry until the
+     *  next song starts. Returns the keys dropped. */
+    fun dropDownloaded(cache: Cache, isDownloaded: (String) -> Boolean, keep: String? = playing): List<String> {
+        val keys = runCatching { cache.keys.toList() }.getOrDefault(emptyList())
+        val dropped = keys.filter { it != keep && runCatching { isDownloaded(it) }.getOrDefault(false) }
+        for (key in dropped) runCatching { cache.removeResource(key) }
+        return dropped
+    }
+
+    /** Copies a whole cached song to [dest], from the phone only (no
+     *  network). False, with [dest] deleted, when the song is not whole here
+     *  or a read fails: the caller downloads it instead. */
+    fun copyWhole(cache: Cache, key: String, dest: File): Boolean {
+        if (!isFullyCached(cache, key)) return false
+        val source = CacheDataSource(cache, null)
+        val ok = runCatching {
+            try {
+                source.open(DataSpec.Builder().setUri("cache://song").setKey(key).build())
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = source.read(buf, 0, buf.size)
+                        if (n == C.RESULT_END_OF_INPUT) break
+                        out.write(buf, 0, n)
+                    }
+                }
+            } finally {
+                source.close()
+            }
+            dest.length() > 0
+        }.getOrDefault(false)
+        if (!ok) dest.delete()
+        return ok
+    }
 
     /** Empties the cache except `keep` (the song playing, whose spans the
      *  player may hold open). */

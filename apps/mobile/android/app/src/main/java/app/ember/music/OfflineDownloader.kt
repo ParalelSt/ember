@@ -35,6 +35,12 @@ class OfflineDownloader(
      *  stop, see OfflineDownloadService.onTimeout). What is left stays
      *  pending for the next start. */
     private val keepGoing: () -> Boolean = { true },
+    /** Copies the song out of the auto cache into the file given, when it is
+     *  whole there: a download then costs no data. False means fetch it. */
+    private val fromCache: (trackId: String, dest: File) -> Boolean = { _, _ -> false },
+    /** The song is saved for offline: drop its auto cache copy, so it is
+     *  not kept twice (MediaCache.dropDownloaded). */
+    private val saved: (trackId: String) -> Unit = {},
 ) {
     private val failed get() = OfflineDownloadService.failed
     private val failedReason get() = OfflineDownloadService.failedReason
@@ -89,7 +95,8 @@ class OfflineDownloader(
         val url = if (stream.startsWith("http")) stream else baseUrl + stream
         val tmp = File(cacheDir, "dl-" + store.safeId(id) + ".part")
         try {
-            clientFor(url).newCall(Request.Builder().url(url).build()).execute().use { res ->
+            val reused = runCatching { fromCache(id, tmp) }.getOrDefault(false)
+            if (!reused) clientFor(url).newCall(Request.Builder().url(url).build()).execute().use { res ->
                 if (!res.isSuccessful) {
                     Log.w(OfflineDownloadService.TAG, "$id: HTTP ${res.code}")
                     // 401 survived ServerApi's one retry with a fresh cookie, so
@@ -113,6 +120,7 @@ class OfflineDownloader(
             // committing a download nobody asked for any more.
             if (isCancelled(pinId)) { tmp.delete(); return CancelledSentinel }
             store.commitAudio(id, tmp)
+            if (store.audioFileFor(id).exists()) runCatching { saved(id) }
             // Uploads carry a relative artwork URL (/api/uploads/<id>/art),
             // the same shape as their streamUrl, so resolve it against the
             // server the same way. YouTube and Jamendo art stays absolute.

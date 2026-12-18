@@ -4,6 +4,7 @@ import { isLiveTrack } from '../radio/station';
 import type { Conditions } from './conditions';
 import {
   POLICY,
+  desiredIds,
   evictToFit,
   nextAction,
   onResult,
@@ -57,6 +58,10 @@ export interface DriverDeps {
    *  player greys it in the queue before it is reached. */
   onGone?: (id: string) => void;
   log?: (event: string, data: Record<string, unknown>) => void;
+  /** A downloaded copy of this song is on the device: it is never
+   *  prefetched, and its auto cache copy is dropped (`dropDownloaded`), so
+   *  no song is stored twice. Same rule as Android's `isLocal`. */
+  isLocal?: (id: string) => boolean;
 }
 
 export interface AutoCacheDriver {
@@ -66,6 +71,10 @@ export interface AutoCacheDriver {
   trackStarted(id: string): void;
   /** Stop the download in flight, if any, without costing it an attempt. */
   cancel(): void;
+  /** Evicts the auto cache copy of every downloaded song (`isLocal`),
+   *  except the song playing and the one downloading. Resolves the ids
+   *  dropped. */
+  dropDownloaded(): Promise<string[]>;
   /** The last decision, for tests and logs. */
   lastAction(): PolicyAction | null;
   dispose(): void;
@@ -116,7 +125,7 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
       if (e !== undefined) expectedBytes.set(t.id, e);
     }
     const stats = adapter.stats();
-    return {
+    const input: PolicyInput = {
       // A live station is never downloaded ahead: it has no end. Without an
       // address the policy passes it over.
       queue: p.queue.some(isLiveTrack) ? p.queue.map((t) => (isLiveTrack(t) ? { ...t, streamUrl: '' } : t)) : p.queue,
@@ -146,6 +155,12 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
       attempts,
       nowMs: now(),
     };
+    // Downloaded songs count as already on the device: never fetched again.
+    // Asked only for the window, so a long queue costs nothing.
+    const isLocal = deps.isLocal;
+    if (!isLocal) return input;
+    const local = desiredIds(input).filter((id) => !input.cached.has(id) && isLocal(id));
+    return local.length === 0 ? input : { ...input, cached: new Set([...input.cached, ...local]) };
   }
 
   function lastUsedMap(): Map<string, number> {
@@ -237,11 +252,27 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
     void run(action.id, track, controller, plan.evict);
   }
 
+  async function dropDownloaded(): Promise<string[]> {
+    const isLocal = deps.isLocal;
+    if (!isLocal || disposed) return [];
+    const p = deps.player();
+    const keep = new Set([p.queue[p.index]?.id, inFlight?.id]);
+    const ids = [...adapter.entries().keys()].filter((id) => !keep.has(id) && isLocal(id));
+    if (ids.length === 0) return [];
+    log('drop-downloaded', { ids });
+    await adapter.evict(ids);
+    deps.onCacheChange?.();
+    return ids;
+  }
+
   return {
     tick,
+    dropDownloaded,
     trackStarted(id) {
       if (adapter.has(id)) adapter.touch(id);
       tick();
+      // The song before may have been downloaded while it played.
+      void dropDownloaded().catch(() => {});
     },
     cancel,
     lastAction: () => last,

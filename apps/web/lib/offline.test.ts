@@ -8,6 +8,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTrack } from '@/test-utils/fakeBackend';
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { noneAdapter, type CacheAdapter } from '@/lib/autoCache/adapter';
 
 vi.mock('@/lib/api', () => ({ apiUrl: (u: string) => u }));
 
@@ -254,6 +256,54 @@ describe('downloadPlaylist (browser storage)', () => {
 
     expect(await manifestIds()).toEqual(['youtube:a1']);
     expect(useOfflineStore.getState().downloaded).toContain('pl1');
+  });
+
+  it('a song two playlists share is stored once, and stays until neither lists it', async () => {
+    const PL2 = { id: 'pl2', name: 'Other', created_at: '', artwork_url: null };
+    const sharedFiles = async () => [...(await root.getDirectoryHandle('tracks')).children.keys()];
+
+    await downloadPlaylist(PL, [YT, UP]);
+    await downloadPlaylist(PL2, [YT]);
+
+    expect(await sharedFiles()).toEqual(['youtube%3Aa1.m4a', 'upload%3Au1.m4a']);
+    expect(useOfflineStore.getState().totalBytes).toBe(8);
+
+    await removeDownload(PL.id);
+    expect(await sharedFiles()).toEqual(['youtube%3Aa1.m4a']);
+    expect(useOfflineStore.getState().webFiles[YT.id]).toBeTruthy();
+    expect(useOfflineStore.getState().totalBytes).toBe(4);
+
+    await removeDownload(PL2.id);
+    expect(await sharedFiles()).toEqual([]);
+    expect(useOfflineStore.getState().totalBytes).toBe(0);
+  });
+
+  it('a song the auto cache holds is copied from it, not fetched from the server', async () => {
+    const cache = { ...noneAdapter, localSrcFor: (id: string) => (id === YT.id ? 'blob:cache/a1' : null) } as CacheAdapter;
+    useAutoCacheStore.setState({ adapter: cache });
+    try {
+      await downloadPlaylist(PL, [YT, UP]);
+    } finally {
+      useAutoCacheStore.setState({ adapter: noneAdapter });
+    }
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['blob:cache/a1', '/api/uploads/u1/stream']);
+    expect(await manifestIds()).toEqual([YT.id, UP.id]);
+  });
+
+  it('a download saved before shared audio (its own copy in its folder) still plays', async () => {
+    const dir = await (await root.getDirectoryHandle('playlists', { create: true })).getDirectoryHandle('old', { create: true });
+    const audioDir = await dir.getDirectoryHandle('audio', { create: true });
+    (await audioDir.getFileHandle('youtube:a1.m4a', { create: true })).data = new Uint8Array(4);
+    const manifest = {
+      schemaVersion: 1, playlistId: 'old', name: 'Old', artworkFile: null, downloadedAt: '',
+      tracks: [{ id: YT.id, sourceId: 'a1', title: 'Song A', artist: '', artistId: null, album: null, durationSec: 1, audioFile: 'audio/youtube:a1.m4a', artFile: null, bytesAudio: 4, bytesArt: 0 }],
+    };
+    (await dir.getFileHandle('manifest.json', { create: true })).data = new TextEncoder().encode(JSON.stringify(manifest));
+
+    await hydrateOfflineStore();
+
+    expect(Object.keys(useOfflineStore.getState().webFiles)).toEqual([YT.id]);
   });
 
   it('forgets the local URLs of a removed download', async () => {

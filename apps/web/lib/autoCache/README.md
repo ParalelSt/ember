@@ -192,6 +192,19 @@ other cached songs ordered by last access.
 The smaller player state events describe the current queue only. Home
 filters plays by current pins and whole cache entries before taking 50.
 
+A song is kept once per device. The driver's `isLocal` (a downloaded copy
+exists: `webFiles` or the Android app's `trackFiles`) counts as cached, so a
+downloaded song is never prefetched, the one playing included; and
+`dropDownloaded()` evicts the auto cache copy of every downloaded song except
+the one playing and the one downloading (run at start, when the downloads
+change, and on each track start). A browser-storage download copies a song
+the auto cache holds instead of fetching it, and stores one file per song
+under `tracks/` however many playlists list it (`lib/offline.ts`). Android
+does the same natively: `MediaCache.dropDownloaded` on each song change, and
+the download service copies a whole cached song (`MediaCache.copyWhole`)
+instead of fetching it. A downloaded song plays from its file, which never
+goes through the cache (`OfflineAudio`).
+
 The driver downloads at most one id at a time, evicts with `evictToFit`
 before each write (the expected size is `durationSec` x 20 kB/s, else the
 policy default), trims again by the real size after a download, cancels the

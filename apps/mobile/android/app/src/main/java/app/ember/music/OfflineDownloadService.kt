@@ -168,6 +168,10 @@ class OfflineDownloadService : Service() {
                 },
                 onDone = { listener?.invoke(null) },
                 keepGoing = { !stopping },
+                // A song already whole in the auto cache is copied from there
+                // (no data used), and its cache copy goes once it is saved.
+                fromCache = { id, dest -> MediaCache.copyWhole(MediaCache.shared(this), id, dest) },
+                saved = { id -> MediaCache.dropDownloaded(MediaCache.shared(this), { it == id }) },
             ).drain()
         } finally {
             locks.release()
