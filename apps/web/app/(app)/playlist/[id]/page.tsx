@@ -403,7 +403,7 @@ function NewPlaylistPage({ params }: { params: Promise<{ id: string }> }) {
       />
 
       {canEdit && (
-        <section className="mt-10 max-w-3xl">
+        <section className="mt-10">
           <SectionHeader title="Add songs" className="mb-3" />
           <TrackSearchPicker added={tracks} seeds={tracks} onAdd={handleAdd} />
         </section>
