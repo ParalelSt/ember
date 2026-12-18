@@ -13,6 +13,7 @@ import { scrubText } from '@/lib/logger/sanitize';
 import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { loadDeviceInfo } from '@/lib/versions/device';
 import { AttachmentPicker } from '@/components/AttachmentPicker';
+import { addDroppedFiles, addPastedImage } from '@/lib/dialogAttachments';
 import {
   ATTACHMENT_FIELD,
   attachmentProblem,
@@ -28,6 +29,7 @@ export function BugReportDialog() {
   const [note, setNote] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   // Snapshot is recomputed every render the dialog is open so the counts shown
   // reflect activity right up to the moment the user opens it.
@@ -103,7 +105,7 @@ export function BugReportDialog() {
     <Popup
       open={open}
       onOpenChange={onOpenChange}
-      className="sm:max-w-md"
+      className={`sm:max-w-md ${dragging ? 'ring-2 ring-ember ring-offset-2' : ''}`}
       title="Report a bug"
       description={<>Sends diagnostic logs to the host&apos;s Discord channel along with your note.</>}
       actionLabel="Send report"
@@ -111,6 +113,12 @@ export function BugReportDialog() {
       busy={busy}
       actionDisabled={attachmentProblem(files) !== null}
       onSubmit={submit}
+      onDragEnter={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragOver={(e) => e.preventDefault()}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={(e) => { setDragging(false); addDroppedFiles(e, (incoming) => setFiles((current) => [...current, ...incoming])); }}
+      onPaste={(e) => addPastedImage(e, (incoming) => setFiles((current) => [...current, ...incoming]))}
+      data-dragging={dragging || undefined}
     >
       <div className="mt-2 flex flex-col gap-4">
           <Textarea

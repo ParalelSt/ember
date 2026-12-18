@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger/client';
 import { NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
 import { loadDeviceInfo } from '@/lib/versions/device';
 import { AttachmentPicker } from '@/components/AttachmentPicker';
+import { addDroppedFiles, addPastedImage } from '@/lib/dialogAttachments';
 import {
   ATTACHMENT_FIELD,
   attachmentProblem,
@@ -64,6 +65,7 @@ export function RequestDialog({ open, onOpenChange, initialKind = 'feature' }: R
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const copy = COPY[kind];
   const canSend =
@@ -135,7 +137,7 @@ export function RequestDialog({ open, onOpenChange, initialKind = 'feature' }: R
     <Popup
       open={open}
       onOpenChange={close}
-      className="sm:max-w-md"
+      className={`sm:max-w-md ${dragging ? 'ring-2 ring-ember ring-offset-2' : ''}`}
       title="Send a request"
       description={<>New features and fixes go to the project&apos;s Discord, each to its own channel.</>}
       actionLabel="Send"
@@ -143,6 +145,13 @@ export function RequestDialog({ open, onOpenChange, initialKind = 'feature' }: R
       busy={busy}
       actionDisabled={!canSend}
       onSubmit={submit}
+      onDragEnter={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragOver={(e) => e.preventDefault()}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={(e) => { setDragging(false); addDroppedFiles(e, (incoming) => setFiles((current) => [...current, ...incoming])); }}
+      onPaste={(e) => addPastedImage(e, (incoming) => setFiles((current) => [...current, ...incoming]))}
+      data-dragging={dragging || undefined}
+      aria-label="Send a request"
     >
       <div className="mt-2 flex flex-col gap-4">
           <Tabs value={kind} onValueChange={(v) => setKind(v as Kind)}>
