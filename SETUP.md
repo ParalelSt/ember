@@ -326,6 +326,9 @@ Ember can update itself: twice a day, at 12:00 and 19:00 server time (and 2
 minutes after the machine boots), it checks GitHub, and when `main` has new commits it runs `./update.sh` for you.
 Needs Ember to run under systemd (see above) or tmux, so it can be started again
 afterwards. No sudo, except maybe once to let it run while you are logged out.
+Even with no new commits, each check also upgrades yt-dlp and ytmusicapi in
+`.venv` when a newer release exists (no restart needed, one line in
+`logs/auto-update.log`); set `SKIP_YTDLP_UPGRADE=1` to opt out.
 
 ```bash
 ./install-auto-update.sh          # turn on (safe to run again)
