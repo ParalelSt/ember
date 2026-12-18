@@ -215,36 +215,80 @@ function runPython<T = unknown>(
 }
 
 /** How many `player.py serve` helpers may run at once: PYTHON_WORKERS,
- *  default 2 and never more; 0 turns them off (every call one-shot). */
+ *  default 1, never more than 2; 0 turns them off (every call one-shot). */
 function workerCap(): number {
   const raw = process.env.PYTHON_WORKERS;
-  if (raw === undefined || raw.trim() === '') return 2;
+  if (raw === undefined || raw.trim() === '') return 1;
   const n = Number(raw);
-  return Number.isInteger(n) && n >= 0 ? Math.min(n, 2) : 2;
+  return Number.isInteger(n) && n >= 0 ? Math.min(n, 2) : 1;
 }
 
 /** One pool per server PROCESS, like the lanes above. */
 const POOL_KEY = Symbol.for('ember.pythonPool');
 
-/** player.py's modification time, so a helper started before an edit (or an
- *  update that did not restart the server) is replaced, not kept running
- *  the old code. Null when it cannot be read. */
-function playerMtime(): number | null {
-  try {
-    return fs.statSync(PLAYER_SCRIPT).mtimeMs;
-  } catch {
-    return null;
+/** How often the helpers' code is looked at again (see helperCodeVersion). */
+const CODE_CHECK_MS = 5_000;
+
+/** yt-dlp's version file in the venv, wherever its python version put it. */
+function ytdlpVersionFile(): string | null {
+  const venv = path.dirname(VENV_BIN);
+  for (const lib of ['lib', 'Lib']) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(venv, lib));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const file = path.join(venv, lib, name, 'site-packages', 'yt_dlp', 'version.py');
+      if (fs.existsSync(file)) return file;
+    }
+    const flat = path.join(venv, lib, 'site-packages', 'yt_dlp', 'version.py');
+    if (fs.existsSync(flat)) return flat;
   }
+  return null;
+}
+
+/** What code a helper would run: player.py's modification time and the
+ *  installed yt-dlp's version file. A helper started before either changed
+ *  (an edit, update.sh, a yt-dlp upgrade for 403s) is replaced instead of
+ *  running the old code until it retires. */
+function helperCodeVersion(): string {
+  let player = '?';
+  try {
+    player = String(fs.statSync(PLAYER_SCRIPT).mtimeMs);
+  } catch {
+    // unreadable: compared as '?'
+  }
+  let ytdlp = '?';
+  try {
+    const file = ytdlpVersionFile();
+    if (file) ytdlp = fs.readFileSync(file, 'utf8');
+  } catch {
+    // unreadable: compared as '?'
+  }
+  return `${player}|${ytdlp}`;
+}
+
+interface PoolRecord {
+  pool: PythonPool;
+  version: string;
+  checkedAt: number;
 }
 
 function pythonPool(): PythonPool | null {
   const g = globalThis as Record<symbol, unknown>;
-  const existing = g[POOL_KEY] as { pool: PythonPool; mtime: number | null } | undefined;
+  const existing = g[POOL_KEY] as PoolRecord | undefined;
   if (existing) {
-    const mtime = playerMtime();
-    if (mtime !== existing.mtime) {
-      existing.pool.refresh();
-      existing.mtime = mtime;
+    // At most one look every few seconds, however busy the server is.
+    if (Date.now() - existing.checkedAt >= CODE_CHECK_MS) {
+      existing.checkedAt = Date.now();
+      const version = helperCodeVersion();
+      if (version !== existing.version) {
+        serverLogger.info('python', 'player.py or yt-dlp changed; replacing the python helpers');
+        existing.pool.refresh();
+        existing.version = version;
+      }
     }
     return existing.pool;
   }
@@ -258,7 +302,7 @@ function pythonPool(): PythonPool | null {
     onStderr: (text) => process.stderr.write(redactSecrets(text)),
     log: (message, detail) => serverLogger.warn('python', message, detail),
   });
-  g[POOL_KEY] = { pool, mtime: playerMtime() };
+  g[POOL_KEY] = { pool, version: helperCodeVersion(), checkedAt: Date.now() } satisfies PoolRecord;
   return pool;
 }
 
@@ -347,13 +391,26 @@ function parseOutput<T>(args: string[], stdout: string, lines: ReturnType<typeof
 }
 
 /** The same run as spawnPython, on a kept-running helper. Rejects with
- *  WorkerUnavailableError (unlogged) when no helper could take it, so the
- *  caller runs it one-shot instead. */
+ *  WorkerUnavailableError (logged as info only) when the caller should run
+ *  it one-shot instead: no helper could take it, or the helper failed it
+ *  (a non-zero exit, a crash, output that does not parse) before handing
+ *  over any streamed line. A helper in a bad state (a stale session, an old
+ *  yt-dlp) then never shows the listener an error a one-shot run would not;
+ *  a real failure fails the one-shot run too, which reports it. A timeout
+ *  is not retried: that would double the wait. */
 async function workerPython<T>(pool: PythonPool, args: string[], timeoutMs: number, onLine?: (value: unknown) => void): Promise<T> {
   const lines = onLine ? lineReader(onLine) : null;
+  let delivered = 0;
+  const take = lines ? (line: string) => { delivered += 1; lines.take(line); } : undefined;
+  const retryOneShot = (why: string, stderr = '') => {
+    serverLogger.info('python', 'helper failed a request; running it one-shot', {
+      helper: args[0], why, stderr: stderr.slice(-200),
+    });
+    return new WorkerUnavailableError(`helper failed: ${why}`);
+  };
   let answer: WorkerAnswer;
   try {
-    answer = await pool.run(args, timeoutMs, lines ? lines.take : undefined);
+    answer = await pool.run(args, timeoutMs, take);
   } catch (e) {
     if (e instanceof WorkerUnavailableError) throw e;
     if (e instanceof WorkerTimeoutError) {
@@ -361,6 +418,7 @@ async function workerPython<T>(pool: PythonPool, args: string[], timeoutMs: numb
       logPythonFailure(err, args, timeoutMs, '', timeoutLogMessage(args, timeoutMs));
       throw err;
     }
+    if (delivered === 0) throw retryOneShot('it stopped unexpectedly');
     const err: PythonError = new Error('the media helper stopped unexpectedly');
     err.status = 502;
     logPythonFailure(err, args, timeoutMs, '');
@@ -368,6 +426,7 @@ async function workerPython<T>(pool: PythonPool, args: string[], timeoutMs: numb
   }
   const stderr = redactSecrets(answer.stderr);
   if (answer.code !== 0) {
+    if (delivered === 0) throw retryOneShot(`exit ${answer.code}`, stderr);
     const e = exitError(stderr, answer.code);
     logPythonFailure(e, args, timeoutMs, stderr);
     throw e;
@@ -375,6 +434,7 @@ async function workerPython<T>(pool: PythonPool, args: string[], timeoutMs: numb
   try {
     return parseOutput<T>(args, answer.stdout, lines);
   } catch (e) {
+    if (delivered === 0) throw retryOneShot('bad output', stderr);
     logPythonFailure(e as PythonError, args, timeoutMs, stderr);
     throw e;
   }
