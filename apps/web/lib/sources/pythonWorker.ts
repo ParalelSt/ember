@@ -12,10 +12,11 @@
  *  The answer is exactly what a one-shot run would have exited with and
  *  printed, so the caller reads it the same way.
  *
- *  Resources stay small on purpose: at most `maxWorkers` (2) processes, each
+ *  Resources stay small on purpose: at most `maxWorkers` processes (1 by default), each
  *  serving one request at a time; a worker nobody used for `idleMs`
- *  (10 minutes) exits, and so does one that has served `maxRequests`
- *  (fresh memory). Nothing polls: timers only.
+ *  (10 minutes) exits, and so does one that has served `maxRequests` or
+ *  lived `maxAgeMs` (1 hour: fresh memory, and a YouTube Music session or
+ *  cookies that cannot go stale). Nothing polls: timers only.
  *
  *  When no worker can take a request right now (all busy, one failed to
  *  start, or the pool is resting after repeated crashes), `run` rejects with
@@ -50,6 +51,8 @@ export interface PythonPoolOptions {
   maxWorkers?: number;
   idleMs?: number;
   maxRequests?: number;
+  /** A worker this old is replaced after its current request. */
+  maxAgeMs?: number;
   /** This many crashes or failed starts within `crashWindowMs` rest the
    *  pool for `restMs` (every request goes one-shot meanwhile). */
   crashLimit?: number;
@@ -92,6 +95,7 @@ interface Worker {
   retiring: boolean;
   /** Exit after the request it is answering (see refresh). */
   stale: boolean;
+  startedAt: number;
 }
 
 function unref(timer: ReturnType<typeof setTimeout>) {
@@ -100,9 +104,10 @@ function unref(timer: ReturnType<typeof setTimeout>) {
 
 export function createPythonPool({
   start,
-  maxWorkers = 2,
+  maxWorkers = 1,
   idleMs = 10 * 60_000,
   maxRequests = 500,
+  maxAgeMs = 60 * 60_000,
   crashLimit = 3,
   crashWindowMs = 60_000,
   restMs = 60_000,
@@ -160,9 +165,14 @@ export function createPythonPool({
     return p;
   }
 
+  /** Due for a fresh process: replaced, used up, or too old. */
+  function worn(w: Worker): boolean {
+    return w.stale || w.served >= maxRequests || now() - w.startedAt >= maxAgeMs;
+  }
+
   function becomeIdle(w: Worker) {
     if (w.gone) return;
-    if (w.stale || w.served >= maxRequests) return retire(w);
+    if (worn(w)) return retire(w);
     w.idleTimer = setTimeout(() => retire(w), idleMs);
     unref(w.idleTimer);
   }
@@ -205,7 +215,7 @@ export function createPythonPool({
       noteFailure(e instanceof Error ? e.message : String(e));
       return null;
     }
-    const w: Worker = { child, pending: null, buffer: '', served: 0, idleTimer: null, gone: false, retiring: false, stale: false };
+    const w: Worker = { child, pending: null, buffer: '', served: 0, idleTimer: null, gone: false, retiring: false, stale: false, startedAt: now() };
     child.stdout?.setEncoding?.('utf8');
     child.stdout?.on('data', (chunk: Buffer | string) => {
       w.buffer += chunk.toString();
@@ -253,6 +263,8 @@ export function createPythonPool({
         if (now() < restUntil) return reject(new WorkerUnavailableError('python workers are resting after crashes'));
         // The first idle worker in order, so under light load the second
         // one stays unused and its idle timer lets it go.
+        // An idle worker that got too old while waiting goes now.
+        for (const x of [...workers]) if (!x.pending && worn(x)) retire(x);
         let w = workers.find((x) => !x.pending && !x.gone) ?? null;
         if (!w && workers.length < maxWorkers) w = spawnWorker();
         if (!w) return reject(new WorkerUnavailableError('no python worker free'));

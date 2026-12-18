@@ -55,6 +55,7 @@ function pool(options: Partial<PythonPoolOptions> = {}) {
       return w;
     },
     log,
+    maxWorkers: 2,
     ...options,
   });
 }
@@ -190,6 +191,50 @@ describe('python worker pool', () => {
     expect(started).toHaveLength(2);
     started[1].answer('{}');
     await run;
+  });
+
+  it('a worker older than maxAgeMs is replaced after its current request', async () => {
+    vi.useFakeTimers();
+    const p = pool({ maxAgeMs: 60 * 60_000 });
+    const first = p.run(['track', 'a'], 30_000);
+    started[0].answer('{}');
+    await first;
+    // Kept busy just past the hour: it finishes that request, then goes.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const late = p.run(['track', 'b'], 2 * 60 * 60_000);
+    await vi.advanceTimersByTimeAsync(56 * 60_000);
+    expect(started[0].stdin.ended).toBe(false);
+    started[0].answer('{}');
+    await expect(late).resolves.toMatchObject({ code: 0 });
+    expect(started[0].stdin.ended).toBe(true);
+    const next = p.run(['track', 'c'], 30_000);
+    expect(started).toHaveLength(2);
+    started[1].answer('{}');
+    await next;
+  });
+
+  it('an idle worker that passed maxAgeMs is not handed a request', async () => {
+    let t = 0;
+    const p = pool({ maxAgeMs: 1_000, idleMs: 60_000, now: () => t });
+    const first = p.run(['track', 'a'], 30_000);
+    started[0].answer('{}');
+    await first;
+    t = 2_000;
+    const next = p.run(['track', 'b'], 30_000);
+    expect(started[0].stdin.ended).toBe(true);
+    expect(started).toHaveLength(2);
+    expect(started[1].stdin.lines[0].args).toEqual(['track', 'b']);
+    started[1].answer('{}');
+    await next;
+  });
+
+  it('runs one worker unless told otherwise', async () => {
+    const p = createPythonPool({ start: () => { const w = new FakeWorker(); started.push(w); return w; } });
+    const a = p.run(['track', 'a'], 30_000);
+    await expect(p.run(['track', 'b'], 30_000)).rejects.toBeInstanceOf(WorkerUnavailableError);
+    expect(started).toHaveLength(1);
+    started[0].answer('{}');
+    await a;
   });
 
   it('refresh replaces idle workers now and busy ones after their answer', async () => {
