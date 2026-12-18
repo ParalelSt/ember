@@ -77,9 +77,21 @@ describe('createAdminClient token reuse', () => {
   it('a token still well before expiry is kept', async () => {
     const { createAdminClient } = await fresh();
     await run(createAdminClient());
-    vi.setSystemTime(Date.now() + 3600_000 - 120_000);
+    vi.setSystemTime(Date.now() + 9 * 60_000);
     await run(createAdminClient());
     expect(logins).toBe(1);
+  });
+
+  it('a long-lived token is still refreshed after 10 minutes', async () => {
+    lifetime = 14 * 24 * 3600; // PB admin tokens last about 2 weeks
+    const { createAdminClient } = await fresh();
+    await run(createAdminClient());
+    vi.setSystemTime(Date.now() + 9 * 60_000);
+    await run(createAdminClient());
+    expect(logins).toBe(1);
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    await run(createAdminClient());
+    expect(logins).toBe(2);
   });
 
   it('a 401 re-signs in once and retries', async () => {

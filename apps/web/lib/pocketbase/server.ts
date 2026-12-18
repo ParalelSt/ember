@@ -67,6 +67,10 @@ let adminSignIn: Promise<string> | null = null;
 const ADMIN_REFRESH_EARLY_MS = 60_000;
 /** Used when a token's exp cannot be read. */
 const ADMIN_FALLBACK_TTL_MS = 5 * 60_000;
+/** Longest a token is reused even if its exp is later. A token killed by a
+ *  password change or restore reads as a guest (no 401), so this bounds how
+ *  long admin calls could fail that way. */
+const ADMIN_MAX_REUSE_MS = 10 * 60_000;
 
 /** Expiry of a JWT in ms since epoch, or null if it can't be read. */
 function jwtExpiryMs(token: string): number | null {
@@ -88,7 +92,8 @@ function getAdminToken(force = false): Promise<string> {
   }
   adminSignIn ??= signInAdminRaw()
     .then((token) => {
-      adminCache = { token, expiresAt: jwtExpiryMs(token) ?? Date.now() + ADMIN_FALLBACK_TTL_MS };
+      const now = Date.now();
+      adminCache = { token, expiresAt: Math.min(jwtExpiryMs(token) ?? now + ADMIN_FALLBACK_TTL_MS, now + ADMIN_MAX_REUSE_MS + ADMIN_REFRESH_EARLY_MS) };
       return token;
     })
     .finally(() => {
