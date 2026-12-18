@@ -24,15 +24,11 @@ export async function createClient() {
   return pb;
 }
 
-/** Server-side admin client. Re-auths each call, cheap (~30ms) at the
- *  scale of "a handful of /api/auth/check-email hits per login session".
- *  Throws status:503 if creds aren't configured so the caller bubbles a
- *  clear error to the UI.
- *
- *  Supports both PB v0.22 (/api/admins/...) and PB v0.23+
- *  (/api/collections/_superusers/...). Tries modern first; falls back on
- *  404 so the same code works against either binary. */
-export async function createAdminClient() {
+/** Sign in as the PocketBase superuser and return the token. Supports both
+ *  PB v0.22 (/api/admins/...) and PB v0.23+ (/api/collections/_superusers/...).
+ *  Tries modern first; falls back on 404 so the same code works against
+ *  either binary. Throws status:503 if creds aren't configured. */
+async function signInAdminRaw(): Promise<string> {
   const pb = new PocketBase(PB_URL);
   const email = process.env.POCKETBASE_ADMIN_EMAIL;
   const password = process.env.POCKETBASE_ADMIN_PASSWORD;
@@ -60,6 +56,68 @@ export async function createAdminClient() {
     const json = (await res.json()) as { token: string };
     pb.authStore.save(json.token, null);
   }
+  return pb.authStore.token;
+}
+
+// The admin token is reused across requests instead of signing in (a password
+// check, ~250 ms) on each one. It is kept until shortly before its own expiry.
+let adminCache: { token: string; expiresAt: number } | null = null;
+let adminSignIn: Promise<string> | null = null;
+/** Refresh this long before the token's exp. */
+const ADMIN_REFRESH_EARLY_MS = 60_000;
+/** Used when a token's exp cannot be read. */
+const ADMIN_FALLBACK_TTL_MS = 5 * 60_000;
+
+/** Expiry of a JWT in ms since epoch, or null if it can't be read. */
+function jwtExpiryMs(token: string): number | null {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The cached admin token, or a new sign-in when none is cached, it is about
+ *  to expire, or `force` is set. Callers that need a token at the same time
+ *  share one sign-in. */
+function getAdminToken(force = false): Promise<string> {
+  const cached = adminCache;
+  if (!force && cached && cached.expiresAt - ADMIN_REFRESH_EARLY_MS > Date.now()) {
+    return Promise.resolve(cached.token);
+  }
+  adminSignIn ??= signInAdminRaw()
+    .then((token) => {
+      adminCache = { token, expiresAt: jwtExpiryMs(token) ?? Date.now() + ADMIN_FALLBACK_TTL_MS };
+      return token;
+    })
+    .finally(() => {
+      adminSignIn = null;
+    });
+  return adminSignIn;
+}
+
+/** Server-side admin client. Signs in once and reuses the token (see
+ *  getAdminToken). A request refused with 401/403 drops the cached token,
+ *  signs in again and is sent once more. A new PocketBase instance per call,
+ *  so concurrent requests never share an auth store. */
+export async function createAdminClient() {
+  const pb = new PocketBase(PB_URL);
+  pb.authStore.save(await getAdminToken(), null);
+  if (typeof pb.send !== 'function') return pb;
+  const send = pb.send.bind(pb);
+  pb.send = (async (path: string, options: Parameters<typeof send>[1]) => {
+    const used = pb.authStore.token;
+    try {
+      return await send(path, options);
+    } catch (e) {
+      const status = (e as { status?: number } | null)?.status;
+      if (status !== 401 && status !== 403) throw e;
+      if (adminCache?.token === used) adminCache = null;
+      pb.authStore.save(await getAdminToken(adminCache === null), null);
+      return send(path, options);
+    }
+  }) as typeof pb.send;
   return pb;
 }
 
@@ -74,11 +132,11 @@ let catalogSignIn: Promise<string> | null = null;
 
 /** One sign-in for everyone who needs a new catalog token at the same time. */
 function signInCatalog(): Promise<string> {
-  catalogSignIn ??= createAdminClient()
-    .then((pb) => {
+  catalogSignIn ??= getAdminToken(true)
+    .then((token) => {
       const now = Date.now();
-      catalogToken = { token: pb.authStore.token, expires: now + CATALOG_TOKEN_TTL_MS, checkedAt: now };
-      return pb.authStore.token;
+      catalogToken = { token, expires: now + CATALOG_TOKEN_TTL_MS, checkedAt: now };
+      return token;
     })
     .finally(() => {
       catalogSignIn = null;
