@@ -1,61 +1,68 @@
 'use client';
 
+import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { isLiveTrack } from '@/lib/radio/station';
 import type { Track } from '@/types/track';
-import { sessionExpired } from '@/lib/sessionExpired';
-import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE } from '@/lib/connectionBlip';
+import { fetchLyrics, hasLyrics, LyricsNotSavedError, type LyricsResult } from '@/lib/lyrics/fetch';
+import { readSavedLyrics, saveLyrics } from '@/lib/offline/lyrics';
+import { isOnlineNow } from '@/stores/useConnectivity';
 
-export interface LyricsLine {
-  /** Seconds from start of track. */
-  time: number;
-  text: string;
-}
+export { LYRICS_BUSY_MESSAGE, LYRICS_NOT_SAVED_MESSAGE, type LyricsLine, type LyricsResult } from '@/lib/lyrics/fetch';
 
-export interface LyricsResult {
-  lyrics: string | null;
-  source: 'genius' | 'lrclib' | 'none';
-  url: string | null;
-  /** Present when the source provides time-synced lyrics (LRCLib). */
-  synced?: LyricsLine[];
-}
+const LYRICS_STALE_MS = 60 * 60 * 1000;
 
-/** How long a song stays current before its lyrics are looked up on their
- *  own (no one is waiting on them); the lyrics view fetches immediately. */
-export const LYRICS_BUSY_MESSAGE = 'Lyrics unavailable for now';
+// 'v2' marks the LRCLib-synced shape, bumping it invalidates any React
+// Query cache entries from the Genius-only era so users see synced lyrics
+// without having to hard-refresh first.
+export const lyricsQueryKey = (trackId: string | null) => ['lyrics', 'v2', trackId] as const;
 
-async function fetchLyrics(title: string, artist: string, durationSec: number): Promise<LyricsResult> {
-  const qs = new URLSearchParams({ title, artist });
-  // Lets the server pick the synced lyrics of this version, not a live cut.
-  if (durationSec > 0) qs.set('durationSec', String(Math.round(durationSec)));
-  const res = await fetch(`/api/lyrics?${qs.toString()}`, { credentials: 'include' });
-  // Not JSON is not Ember answering (a Wi-Fi sign-in page, the Funnel's
-  // 502 while it restarts): the sheet says so, not "Unexpected token '<'".
-  if (!res.ok) {
-    if (res.status === 401) sessionExpired();
-    // The server's per-member limit: say so plainly; no retry follows.
-    if (res.status === 429) throw new Error(LYRICS_BUSY_MESSAGE);
-    const err = (await res.json().catch(() => null)) as { error?: string } | null;
-    if (!err && GATEWAY_STATUSES.includes(res.status)) throw new Error(NO_ANSWER_MESSAGE);
-    throw new Error(err?.error || res.statusText || `Request failed: ${res.status}`);
-  }
-  return res.json().catch(() => {
-    throw new Error(NO_ANSWER_MESSAGE);
-  });
+/** A song's lyrics: the copy saved with its download first (online or
+ *  not), then the server. A saved "no lyrics" is the answer offline only:
+ *  online the server is asked again, and words it has found since replace
+ *  the saved copy. */
+export async function lyricsFor(track: Track): Promise<LyricsResult> {
+  const saved = await readSavedLyrics(track.id);
+  const online = isOnlineNow();
+  if (saved && (hasLyrics(saved) || !online)) return saved;
+  // Nothing saved and no connection: a calm note in the view, without a
+  // request that cannot succeed.
+  if (!online) throw new LyricsNotSavedError();
+  const fresh = await fetchLyrics(track.title, track.artist, track.durationSec ?? 0);
+  if (saved && hasLyrics(fresh)) void saveLyrics(track.id, fresh).catch(() => {});
+  return fresh;
 }
 
 /** Lazy lyrics fetch. Only fires when `enabled` flips true (e.g. when the
- *  user opens the lyrics sheet). Cached per track for an hour. */
-export function useQueryLyrics(track: Track | null, enabled: boolean) {
-  return useQuery({
-    // 'v2' marks the LRCLib-synced shape, bumping it invalidates any
-    // React Query cache entries from the Genius-only era so users see
-    // synced lyrics without having to hard-refresh first.
-    queryKey: ['lyrics', 'v2', track?.id ?? null],
-    queryFn: () => fetchLyrics(track!.title, track!.artist, track!.durationSec ?? 0),
+ *  user opens the lyrics sheet). Cached per track for an hour.
+ *
+ *  `next`, the song after this one: once this song's lyrics are in, its
+ *  lyrics are fetched into the cache too (online only, one request, never
+ *  for a song already cached), so they show at once when it starts. */
+export function useQueryLyrics(track: Track | null, enabled: boolean, next: Track | null = null) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: lyricsQueryKey(track?.id ?? null),
+    queryFn: () => lyricsFor(track!),
     // A live radio station has no lyrics to look up.
     enabled: enabled && !!track && !isLiveTrack(track),
-    staleTime: 60 * 60 * 1000,
+    staleTime: LYRICS_STALE_MS,
     retry: false,
+    // Runs with no connection too: the saved copy needs no server. (The
+    // default pauses every query while offline.)
+    networkMode: 'always',
   });
+
+  const settled = enabled && !!track && query.status !== 'pending';
+  useEffect(() => {
+    if (!settled || !next || next.id === track?.id || isLiveTrack(next) || !isOnlineNow()) return;
+    const queryKey = lyricsQueryKey(next.id);
+    if (client.getQueryState(queryKey)?.data !== undefined) return;
+    // prefetchQuery never throws; a failure leaves the cache empty and the
+    // lyrics view asks again when it opens.
+    void client.prefetchQuery({ queryKey, queryFn: () => lyricsFor(next), staleTime: LYRICS_STALE_MS, retry: false });
+  }, [settled, next?.id, track?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return query;
 }

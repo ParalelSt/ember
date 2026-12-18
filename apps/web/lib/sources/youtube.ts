@@ -13,6 +13,7 @@ import { exceedsMediaLimits, isTooLargeMessage } from '@/lib/mediaLimits';
 import { gainForMeasurement } from '@/lib/loudnessPolicy';
 import { createTtlMemo } from '@/lib/ttlMemo';
 import { forgetDownloadFailure, forgetFailure, recentFailure, rememberUnavailable } from '@/lib/sources/failureMemo';
+import { createLyricsDiskCache, defaultLyricsCacheDir, type LyricsDiskCache } from '@/lib/lyricsDiskCache';
 
 // apps/web is one level deeper than the old apps/api in workspace layout,
 // but both resolve to the same spotify-clone root.
@@ -1152,6 +1153,22 @@ const LYRICS_TTL_MS = 6 * 60 * 60 * 1000;
 /** Lyrics lookups running now, by cache key, so two askers share one. */
 const LYRICS_INFLIGHT = new Map<string, Promise<LyricsResult>>();
 const LYRICS_CACHE_MAX = 500;
+/** Behind the memo: the answers on disk, so a restart does not look every
+ *  song up again (lib/lyricsDiskCache). Null when there is no dir for it. */
+let lyricsDisk: LyricsDiskCache<LyricsResult> | null | undefined;
+function lyricsDiskCache(): LyricsDiskCache<LyricsResult> | null {
+  if (lyricsDisk === undefined) {
+    const dir = defaultLyricsCacheDir();
+    lyricsDisk = dir ? createLyricsDiskCache<LyricsResult>({ dir }) : null;
+  }
+  return lyricsDisk;
+}
+
+/** Remember one answer in memory and on disk. */
+function rememberLyrics(cacheKey: string, result: LyricsResult): void {
+  capInsert(LYRICS_CACHE, cacheKey, { result, expires: Date.now() + LYRICS_TTL_MS }, LYRICS_CACHE_MAX);
+  void lyricsDiskCache()?.set(cacheKey, result).catch(() => {});
+}
 
 /** Shared with URL_CACHE: both are keyed by an unbounded input (every
  *  videoId or title+artist ever played), so without a cap they grow for the
@@ -1340,12 +1357,19 @@ async function lookupLyrics(
   seconds: number,
   opts: { beforeHelper?: () => void },
 ): Promise<LyricsResult> {
+  const disk = lyricsDiskCache();
+  const saved = disk ? await disk.get(cacheKey).catch(() => null) : null;
+  if (saved) {
+    capInsert(LYRICS_CACHE, cacheKey, { result: saved, expires: Date.now() + LYRICS_TTL_MS }, LYRICS_CACHE_MAX);
+    return saved;
+  }
+
   // Prefer LRCLib because it can give us synced timing. If it has nothing
   // useful, fall back to Genius via the Python scraper for the plain text.
   const lrclib = await fetchLrclib(cleanTitle, cleanArtist, seconds || undefined);
   const fromLrclib = lrclib.result;
   if (fromLrclib) {
-    capInsert(LYRICS_CACHE, cacheKey, { result: fromLrclib, expires: Date.now() + LYRICS_TTL_MS }, LYRICS_CACHE_MAX);
+    rememberLyrics(cacheKey, fromLrclib);
     return fromLrclib;
   }
 
@@ -1363,9 +1387,7 @@ async function lookupLyrics(
   };
   // LRCLib failing is not LRCLib having nothing: an hour of plain (or no)
   // lyrics because of one timeout is the wrong trade, so ask it again.
-  if (!lrclib.failed) {
-    capInsert(LYRICS_CACHE, cacheKey, { result, expires: Date.now() + LYRICS_TTL_MS }, LYRICS_CACHE_MAX);
-  }
+  if (!lrclib.failed) rememberLyrics(cacheKey, result);
   return result;
 }
 
