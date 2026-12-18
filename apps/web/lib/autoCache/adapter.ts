@@ -23,6 +23,7 @@ export function diskSpace(total: unknown, free: unknown) {
 }
 
 export interface CacheStats {
+  appBytes?: number;
   disk?: { total: number; free: number };
   bytes: number;
   count: number;

@@ -1025,12 +1025,27 @@ class EmberPlaybackService : MediaLibraryService() {
         cacheTick()
     }
 
+    private fun cacheStatsAsync(): ListenableFuture<SessionResult> {
+        val future = com.google.common.util.concurrent.SettableFuture.create<SessionResult>()
+        cacheIo.execute {
+            future.set(SessionResult(SessionResult.RESULT_SUCCESS, cacheStats()))
+        }
+        return future
+    }
+
     private fun cacheStats(): Bundle {
         val sizes = MediaCache.sizes(cache)
         return Bundle().apply {
             putLong("bytes", sizes.values.sum())
             putInt("count", MediaCache.fullyCached(cache).size)
             putLong("cap", MediaCache.cap)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                runCatching {
+                    val manager = getSystemService(android.app.usage.StorageStatsManager::class.java) ?: return@runCatching
+                    val stats = manager.queryStatsForUid(android.os.storage.StorageManager.UUID_DEFAULT, android.os.Process.myUid())
+                    putLong("appBytes", stats.appBytes + stats.dataBytes + stats.cacheBytes)
+                }
+            }
             val disk = runCatching { android.os.StatFs(filesDir.absolutePath) }.getOrNull()
             if (disk != null) {
                 putLong("diskTotal", disk.totalBytes)
@@ -1047,9 +1062,10 @@ class EmberPlaybackService : MediaLibraryService() {
         val future = com.google.common.util.concurrent.SettableFuture.create<SessionResult>()
         cacheIo.execute {
             MediaCache.clear(cache, keep)
+            val stats = cacheStats()
             handler.post {
                 cacheTick()
-                future.set(SessionResult(SessionResult.RESULT_SUCCESS, cacheStats()))
+                future.set(SessionResult(SessionResult.RESULT_SUCCESS, stats))
             }
         }
         return future
@@ -1318,7 +1334,7 @@ class EmberPlaybackService : MediaLibraryService() {
                         putBoolean("enabled", autoCacher.enabled)
                     }))
                 }
-                COMMAND_CACHE_STATS -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, cacheStats()))
+                COMMAND_CACHE_STATS -> return cacheStatsAsync()
                 COMMAND_CACHE_CLEAR -> return clearCache()
                 COMMAND_NORMALIZE -> {
                     val on = args.getBoolean("enabled", true)

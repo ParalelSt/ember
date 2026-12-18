@@ -28,12 +28,14 @@ export function useStorageEstimate(enabled: boolean): { quota: number; usage: nu
 export function StorageBar({
   downloadsBytes,
   cacheBytes,
+  appBytes,
   disk,
   canEstimate,
   bare,
 }: {
   downloadsBytes: number;
   cacheBytes: number;
+  appBytes?: number;
   disk?: { total: number; free: number } | null;
   /** False in the native shells, where the estimate is not about the device. */
   canEstimate: boolean;
@@ -44,6 +46,7 @@ export function StorageBar({
   const m = storageBarModel({
     downloadsBytes,
     cacheBytes,
+    appBytes,
     disk,
     quotaBytes: est?.quota ?? null,
     usageBytes: est?.usage ?? null,
@@ -52,6 +55,9 @@ export function StorageBar({
     { id: 'downloads', label: 'Downloads', bytes: downloadsBytes, pct: m.downloadsPct, color: 'bg-ember' },
     { id: 'cache', label: 'Automatic cache', bytes: cacheBytes, pct: m.cachePct, color: 'bg-ember/50' },
   ];
+  if (m.appDataBytes > 0) {
+    parts.push({ id: 'app', label: 'App and its data', bytes: m.appDataBytes, pct: m.appDataPct, color: 'bg-ember/25' });
+  }
   if (m.freeBytes !== null) {
     parts.push(
       { id: 'other', label: disk ? 'Other apps and system' : 'Other site data', bytes: m.otherBytes, pct: m.otherPct, color: 'bg-muted-foreground/60' },

@@ -138,11 +138,11 @@ it('keeps songs outside the queue and discards evicted ids on reload', async () 
   let cachedIds = [song.id];
   const a = createAndroidCacheAdapter({
     ...fakeNative({ cachedIds: ['pinned'] }).deps,
-    stats: async () => ({ bytes: 42, count: cachedIds.length, cap: 100, diskTotal: 500, diskFree: 200, cachedIds, tracks: [song] }),
+    stats: async () => ({ bytes: 42, count: cachedIds.length, cap: 100, appBytes: 120, diskTotal: 500, diskFree: 200, cachedIds, tracks: [song] }),
   });
   await a.ready();
   expect(a.has(song.id)).toBe(true);
-  expect(a.stats()).toEqual({ bytes: 42, count: 1, cap: 100, disk: { total: 500, free: 200 } });
+  expect(a.stats()).toEqual({ bytes: 42, count: 1, cap: 100, appBytes: 120, disk: { total: 500, free: 200 } });
   cachedIds = [];
   await a.reload();
   expect(a.has(song.id)).toBe(false);

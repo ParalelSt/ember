@@ -621,6 +621,7 @@ class EmberPlayerPlugin : Plugin() {
         return JSObject().put("bytes", e.getLong("bytes")).put("count", e.getInt("count")).put("cap", e.getLong("cap"))
             .put("cachedIds", JSONArray(ids))
             .apply {
+                if (e.containsKey("appBytes")) put("appBytes", e.getLong("appBytes"))
                 if (e.containsKey("diskTotal")) {
                     put("diskTotal", e.getLong("diskTotal"))
                     put("diskFree", e.getLong("diskFree"))

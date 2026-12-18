@@ -47,3 +47,13 @@ it('keeps tiny device segments visible and the bar full', () => {
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(1);
   expect(widths.reduce((sum, width) => sum + width)).toBeCloseTo(100);
 });
+
+it('counts only app data outside downloads and cache in the extra segment', () => {
+  const m = storageBarModel({ downloadsBytes: 100, cacheBytes: 50, appBytes: 250, disk: { total: 1000, free: 400 } });
+  expect(m).toMatchObject({ totalBytes: 250, appDataBytes: 100, appDataPct: 10, otherBytes: 350 });
+});
+
+it('ignores an app size smaller than downloads and cache', () => {
+  const m = storageBarModel({ downloadsBytes: 100, cacheBytes: 50, appBytes: 120 });
+  expect(m).toMatchObject({ totalBytes: 150, appDataBytes: 0, appDataPct: 0 });
+});

@@ -1,6 +1,7 @@
 export interface StorageBarInput {
   downloadsBytes: number;
   cacheBytes: number;
+  appBytes?: number;
   disk?: { total: number; free: number } | null;
   quotaBytes?: number | null;
   usageBytes?: number | null;
@@ -19,13 +20,15 @@ function widths(parts: number[]) {
 export function storageBarModel(input: StorageBarInput) {
   const downloads = Math.max(0, input.downloadsBytes || 0);
   const cache = Math.max(0, input.cacheBytes || 0);
-  const totalBytes = downloads + cache;
+  const mediaBytes = downloads + cache;
+  const totalBytes = Math.max(mediaBytes, input.appBytes ?? 0);
+  const appDataBytes = totalBytes - mediaBytes;
   const capacity = input.disk?.total ?? input.quotaBytes ?? 0;
   const used = Math.max(totalBytes, input.usageBytes ?? 0);
   const freeBytes = capacity > 0 ? input.disk?.free ?? Math.max(0, capacity - used) : null;
   const otherBytes = freeBytes === null ? 0 : Math.max(0, capacity - freeBytes - totalBytes);
-  const [downloadsPct, cachePct, otherPct, freePct] = widths([downloads, cache, otherBytes, freeBytes ?? 0]);
-  return { totalBytes, capacity, freeBytes, otherBytes, downloadsPct, cachePct, otherPct, freePct };
+  const [downloadsPct, cachePct, appDataPct, otherPct, freePct] = widths([downloads, cache, appDataBytes, otherBytes, freeBytes ?? 0]);
+  return { totalBytes, appDataBytes, capacity, freeBytes, otherBytes, downloadsPct, cachePct, appDataPct, otherPct, freePct };
 }
 
 export type StorageBarModel = ReturnType<typeof storageBarModel>;

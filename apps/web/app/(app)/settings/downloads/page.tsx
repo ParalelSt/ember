@@ -19,7 +19,7 @@ import { uiSwitch } from '@/components/providers/uiSwitch';
 /** Settings > Downloads on a phone (desktop draws the same as rows, see
  *  components/settings/desktop/DownloadsSection). */
 function NewDownloadsSettingsPage() {
-  const { pins, totalBytes, cacheBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
+  const { pins, totalBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
 
   return (
     <section className="space-y-6">
@@ -29,7 +29,7 @@ function NewDownloadsSettingsPage() {
         </p>
       </header>
 
-      <StorageBar downloadsBytes={totalBytes} cacheBytes={cacheBytes} disk={disk} canEstimate={!native} />
+      <StorageBar downloadsBytes={totalBytes} cacheBytes={cacheBytes} appBytes={appBytes} disk={disk} canEstimate={!native} />
 
       {native && pins.length > 0 && (
         <ul className="space-y-2" data-testid="offline-pins">

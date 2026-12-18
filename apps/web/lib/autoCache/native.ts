@@ -26,6 +26,7 @@ import type { PlaybackContext, Track } from '@/types/track';
  *  - `setQueue` also takes `context: { type } | null` and `baseCount`. */
 
 export interface NativeCacheStats {
+  appBytes?: number;
   diskTotal?: number;
   diskFree?: number;
   cachedIds?: string[];
@@ -87,6 +88,7 @@ function toStats(v: unknown): NativeCacheStats | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const stats: NativeCacheStats = { bytes: num(o.bytes), count: num(o.count), cap: num(o.cap) };
+  if (typeof o.appBytes === 'number' && Number.isFinite(o.appBytes) && o.appBytes >= 0) stats.appBytes = o.appBytes;
   const disk = diskSpace(o.diskTotal, o.diskFree);
   if (disk) {
     stats.diskTotal = disk.total;

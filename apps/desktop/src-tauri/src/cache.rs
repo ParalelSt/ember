@@ -782,7 +782,40 @@ fn disk_space(root: &Path) -> Option<(u64, u64)> {
     Some((bytes(size)?, bytes(free)?))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn disk_space(root: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
+
+    let path: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+    let (mut total, mut free) = (0, 0);
+    // The terminated path and both output buffers live through the call.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut free), Some(&mut total), None) }
+        .ok()?;
+    Some((total, free))
+}
+
+#[cfg(target_os = "linux")]
+fn disk_space(root: &Path) -> Option<(u64, u64)> {
+    use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
+
+    let path = CString::new(root.as_os_str().as_bytes()).ok()?;
+    let mut stats = MaybeUninit::uninit();
+    // statvfs initializes the output on success.
+    let stats = unsafe {
+        if libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) != 0 {
+            return None;
+        }
+        stats.assume_init()
+    };
+    let unit = stats.f_frsize as u64;
+    Some((
+        (stats.f_blocks as u64).checked_mul(unit)?,
+        (stats.f_bavail as u64).checked_mul(unit)?,
+    ))
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn disk_space(_root: &Path) -> Option<(u64, u64)> {
     None
 }

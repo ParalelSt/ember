@@ -82,6 +82,7 @@ export function createAndroidCacheAdapter(deps: AndroidCacheDeps = {}): AndroidC
     }
     snapshot = {
       bytes: s.bytes, count: s.count, cap: s.cap > 0 ? s.cap : ANDROID_CACHE_CAP_BYTES,
+      appBytes: s.appBytes,
       disk: diskSpace(s.diskTotal, s.diskFree),
     };
   };

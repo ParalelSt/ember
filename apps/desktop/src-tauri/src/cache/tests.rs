@@ -642,10 +642,11 @@ fn cap_accepts_only_whole_gib_in_range() {
     assert!(!valid_cap(101 * gib));
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 #[test]
 fn disk_space_is_for_the_cache_volume() {
     let dir = TempDir::new("disk");
     let (total, free) = disk_space(&dir.0).expect("volume stats");
     assert!(total > 0 && free <= total);
+    assert_eq!(disk_space(&dir.0.join("missing")), None);
 }
