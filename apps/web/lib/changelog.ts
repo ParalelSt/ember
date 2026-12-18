@@ -26,6 +26,18 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'cache-size-slider',
+    version: '0.7.58',
+    date: '2026-12-18',
+    title: 'Choose your cache size',
+    summary: 'Set exactly how much space saved songs can use, and see where your storage goes.',
+    bullets: [
+      'In Settings > Downloads, drag the slider or type a number of GB for the cache.',
+      'A storage bar shows what Ember uses (downloads, cache and the app itself) next to other apps and free space.',
+      'Update the Android app to get this on your phone, along with offline play for songs Ember saved ahead of time.',
+    ],
+  },
+  {
     id: '0-7-57',
     version: '0.7.57',
     date: '2026-12-17',

@@ -1,3 +1,10 @@
+# 0.7.58: Choose your cache size (android 0.4.38, ios 0.4.27, windows, macos, linux 0.4.31)
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).** New apps: Android 0.4.38 (versionCode 43), iOS 0.4.27,
+Windows 0.4.31, macOS 0.4.31, Linux 0.4.31. Tags: `android-v0.4.38`,
+`ios-v0.4.27`, `windows-v0.4.31`, `macos-v0.4.31`, `linux-v0.4.31`.
+
 # 0.7.56: Snappier search and song lists (windows, macos, linux 0.4.30)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in
