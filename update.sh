@@ -545,14 +545,14 @@ fi
 # It has bitten this project more than once, so keep it current on every update.
 if [ "${SKIP_YTDLP_UPGRADE:-0}" != "1" ] && [ -x "$ROOT/.venv/bin/pip" ]; then
   echo "▶ updating yt-dlp + ytmusicapi…"
-  BEFORE="$("$ROOT/.venv/bin/python" -m yt_dlp --version 2>/dev/null || echo none)"
-  "$ROOT/.venv/bin/pip" install -q --upgrade yt-dlp ytmusicapi || \
+  # shellcheck source=scripts/upgrade-ytdlp.sh
+  . "$ROOT/scripts/upgrade-ytdlp.sh"
+  upgrade_ytdlp "$ROOT" || \
     echo "  ⚠ upgrade failed, carrying on, but 403s on downloads usually mean a stale yt-dlp"
-  AFTER="$("$ROOT/.venv/bin/python" -m yt_dlp --version 2>/dev/null || echo none)"
-  if [ "$BEFORE" = "$AFTER" ]; then
-    echo "  yt-dlp $AFTER (already current)"
+  if [ "$YTDLP_BEFORE" = "$YTDLP_AFTER" ]; then
+    echo "  yt-dlp $YTDLP_AFTER (already current)"
   else
-    echo "  yt-dlp $BEFORE → $AFTER"
+    echo "  yt-dlp $YTDLP_BEFORE → $YTDLP_AFTER"
   fi
 fi
 

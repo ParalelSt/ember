@@ -62,7 +62,7 @@ new_world() {
   git init -q -b main "$SEED"
   mkdir -p "$SEED/scripts"
   cp "$REPO/auto-update.sh" "$SEED/"
-  cp "$REPO/scripts/crash-report.mjs" "$SEED/scripts/"
+  cp "$REPO/scripts/crash-report.mjs" "$REPO/scripts/upgrade-ytdlp.sh" "$SEED/scripts/"
   printf '/logs/\n' >"$SEED/.gitignore"
   echo '{}' >"$SEED/package-lock.json"
   echo a >"$SEED/a.txt"
@@ -238,6 +238,59 @@ run_install
 check "installer: idempotent" test "$RC" = 0
 run_install --off
 check "installer --off: files removed" bash -c '! [ -e "'"$U"'/ember-auto-update.timer" ] && ! [ -e "'"$U"'/ember-auto-update.service" ]'
+
+# 12 yt-dlp upgrade on a run with nothing new. A fake .venv: python reports the
+# version in a file, pip "installs" whatever FAKE_LATEST says (or fails).
+fake_venv() {
+  mkdir -p "$HOST/.venv/bin"
+  echo "$1" >"$HOST/.venv/ver"
+  cat >"$HOST/.venv/bin/python" <<PY
+#!/bin/sh
+cat "$HOST/.venv/ver"
+PY
+  cat >"$HOST/.venv/bin/pip" <<PIP
+#!/bin/sh
+echo pip >>"$HOST/.venv/pip.calls"
+if [ -n "\$FAKE_PIP_FAIL" ]; then echo "ERROR: \$FAKE_PIP_FAIL" >&2; exit 1; fi
+echo "\${FAKE_LATEST:-}" >"$HOST/.venv/ver"
+PIP
+  chmod +x "$HOST/.venv/bin/python" "$HOST/.venv/bin/pip"
+}
+pipcalls() { [ -f "$HOST/.venv/pip.calls" ] && wc -l <"$HOST/.venv/pip.calls" | tr -d ' ' || echo 0; }
+export -f pipcalls ran; export HOST RAN
+
+new_world; fake_venv 2025.1.1; FAKE_LATEST=2025.2.2 run_auto
+check "yt-dlp newer, no commits: upgraded" grep -qx 2025.2.2 "$HOST/.venv/ver"
+check "yt-dlp newer: logged as A -> B" grep -q "yt-dlp 2025.1.1 -> 2025.2.2" "$HOST/logs/auto-update.log"
+check "yt-dlp newer: exit 0, update.sh not run, no Discord" bash -c '[ "'"$RC"'" = 0 ] && ! [ -s "'"$RAN"'" ] && [ "$(wc -l <"'"$POSTS"'" | tr -d " ")" = 0 ]'
+FAKE_LATEST=2025.2.2 run_auto
+check "yt-dlp already current: quiet" bash -c '[ "'"$RC"'" = 0 ] && [ -z "'"$OUT"'" ] && [ ! -s "'"$HOST"'/logs/auto-update.log" ]'
+check "yt-dlp already current: no Discord" posts_are 0
+
+new_world; fake_venv 2025.1.1; FAKE_PIP_FAIL="no network secretpw" run_auto
+check "pip fails: exit 1, logged" bash -c '[ "'"$RC"'" = 1 ]' 
+check "pip fails: log says so, with version before, error tail, no secret in the report" bash -c 'grep -q "yt-dlp upgrade failed" "'"$HOST"'/logs/auto-update.log" && grep -q "stays at 2025.1.1" "'"$HOST"'/logs/auto-update.log" && grep -q "no network" "'"$HOST"'/logs/auto-update.log"'
+check "pip fails: reported to Discord once" posts_are 1
+FAKE_PIP_FAIL="no network" run_auto
+check "pip fails again: not reported again" posts_are 1
+FAKE_LATEST=2025.3.3 run_auto
+check "pip works again: upgraded, exit 0" bash -c '[ "'"$RC"'" = 0 ] && grep -qx 2025.3.3 "'"$HOST"'/.venv/ver"'
+
+new_world; fake_venv 2025.1.1; SKIP_YTDLP_UPGRADE=1 FAKE_LATEST=2025.2.2 run_auto
+check "SKIP_YTDLP_UPGRADE=1: pip not called" bash -c '[ "$(pipcalls)" = 0 ] && grep -qx 2025.1.1 "'"$HOST"'/.venv/ver"' 
+check "SKIP_YTDLP_UPGRADE=1: quiet" bash -c '[ "'"$RC"'" = 0 ] && [ -z "'"$OUT"'" ]'
+
+new_world; fake_venv 2025.1.1
+mkdir -p "$HOST/logs/.update.lock"; sleep 60 & HOLDER=$!; echo "$HOLDER" >"$HOST/logs/.update.lock/pid"
+FAKE_LATEST=2025.2.2 run_auto
+check "lock held: yt-dlp not upgraded" bash -c '[ "$(pipcalls)" = 0 ] && grep -qx 2025.1.1 "'"$HOST"'/.venv/ver"'
+kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
+
+new_world; run_auto
+check "no .venv: quiet, exit 0" bash -c '[ "'"$RC"'" = 0 ] && [ -z "'"$OUT"'" ]'
+
+new_world; fake_venv 2025.1.1; push_new; FAKE_LATEST=2025.2.2 run_auto
+check "new commits: update.sh handles it, auto-update does not call pip" bash -c 'ran && [ "$(pipcalls)" = 0 ]'
 
 echo
 if [ "$FAILED" = 0 ]; then echo "all checks passed"; else echo "$FAILED check(s) FAILED"; exit 1; fi

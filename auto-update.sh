@@ -18,6 +18,11 @@
 # and commit (scripts/crash-report.mjs, the webhook the host already has for
 # crash reports), not at every check. Output of the last run: logs/auto-update.log.
 #
+# On a run with nothing new for Ember it still upgrades yt-dlp + ytmusicapi in
+# .venv (scripts/upgrade-ytdlp.sh, also used by update.sh), logging one line
+# when the version changes; SKIP_YTDLP_UPGRADE=1 turns that off. A pip failure
+# is reported once like a refusal.
+#
 # Test-only overrides: EMBER_UPDATE_CMD (instead of ./update.sh),
 # EMBER_PUBLIC_URL, EMBER_AUTO_UPDATE_SKIP_RELAUNCH_CHECK=1.
 
@@ -100,6 +105,21 @@ fi
 
 local_rev="$(git rev-parse HEAD)"
 if [ "$local_rev" = "$remote_rev" ] && [ "$RESUME" != 1 ]; then
+  # Nothing new for Ember, but yt-dlp ships on its own schedule and a stale
+  # one means 403s on downloads. Only reached with no update running (the lock
+  # check above exits first).
+  if [ "${SKIP_YTDLP_UPGRADE:-0}" != "1" ] && [ -f "$ROOT/scripts/upgrade-ytdlp.sh" ]; then
+    # shellcheck source=scripts/upgrade-ytdlp.sh
+    . "$ROOT/scripts/upgrade-ytdlp.sh"
+    upgrade_ytdlp "$ROOT"; yrc=$?
+    if [ "$yrc" -eq 1 ]; then
+      say "yt-dlp upgrade failed (pip), yt-dlp stays at $YTDLP_BEFORE:"
+      echo "$YTDLP_ERR" | tee -a "$LOG"
+      refuse "yt-dlp upgrade failed (pip)" "$remote_rev"
+    elif [ "$yrc" -eq 0 ] && [ "$YTDLP_BEFORE" != "$YTDLP_AFTER" ]; then
+      say "yt-dlp $YTDLP_BEFORE -> $YTDLP_AFTER"
+    fi
+  fi
   rm -f "$STATE"
   exit 0
 fi
