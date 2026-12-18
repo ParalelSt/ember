@@ -1,6 +1,7 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';
 import type { Track } from '@/types/track';

@@ -1,6 +1,7 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { api } from '@/lib/api';
 import { QK } from '@/hooks/useLibrary';
 import type { CollabState } from '@/lib/collab';

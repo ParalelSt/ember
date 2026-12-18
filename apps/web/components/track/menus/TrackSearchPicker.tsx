@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { api } from '@/lib/api';
 import { QK } from '@/hooks/useLibrary';
 import { Input } from '@/components/ui/input';

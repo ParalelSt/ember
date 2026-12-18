@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { api } from '@/lib/api';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { QK } from '@/hooks/useLibrary';

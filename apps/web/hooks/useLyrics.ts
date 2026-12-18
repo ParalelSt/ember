@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { isLiveTrack } from '@/lib/radio/station';
 import type { Track } from '@/types/track';
 import { sessionExpired } from '@/lib/sessionExpired';

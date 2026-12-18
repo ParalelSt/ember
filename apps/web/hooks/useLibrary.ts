@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { skipToken, useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { skipToken, useMutation, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@/hooks/useHydrationSafeQuery';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';

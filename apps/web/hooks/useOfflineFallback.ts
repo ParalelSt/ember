@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { offlineSource, type OfflineCollection } from '@/lib/offline/source';
 import { useOnline } from '@/lib/useOnline';
 import { useOfflineStore } from '@/stores/useOfflineStore';

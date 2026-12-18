@@ -1,7 +1,8 @@
 'use client';
 
 import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
-import { experimental_streamedQuery as streamedQuery, skipToken, useQuery } from '@tanstack/react-query';
+import { experimental_streamedQuery as streamedQuery, skipToken } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { QK } from '@/hooks/useLibrary';

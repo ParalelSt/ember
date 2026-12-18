@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { toast } from 'sonner';
 import { Popup } from '@/components/ui/popup';
 import { Artwork } from '@/components/primitives/Artwork';
