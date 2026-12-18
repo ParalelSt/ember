@@ -5,17 +5,15 @@ import { fromError } from '@/lib/upsertTrack';
 import { withRequestLog } from '@/lib/logger/withRequestLog';
 import { publicName } from '@/lib/collab';
 
-/** How far back a play still counts as "listening now". */
-const WINDOW_MS = 30 * 60 * 1000;
 /** Plays are read newest first, a page at a time, until there are enough
- *  people. Every song start is a play, so one member skipping through songs
+ *  sharing members. Every song start is a play, so one member skipping through songs
  *  can fill a page on their own. Bounded: at most PAGES * PER_PAGE plays. */
 const PER_PAGE = 200;
 const PAGES = 5;
 const MAX_ITEMS = 12;
 
-/** What other members are listening to: each OTHER user's most recent play
- *  within the window. Admin client, the `plays` collection is per-user for
+/** What other members are listening to: each OTHER user's most recent play.
+ *  Admin client, the `plays` collection is per-user for
  *  normal reads; this is the one deliberate cross-user surface.
  *
  *  Only members who opted in (`share_listening`) appear, filtered HERE,
@@ -29,12 +27,11 @@ export const GET = withRequestLog('listening', async () => {
     // The reused admin login: Home asks every 30 s, and a fresh one is a
     // password check each time.
     const pb = await createCatalogClient();
-    const since = new Date(Date.now() - WINDOW_MS).toISOString().replace('T', ' ');
     const seenUsers = new Set<string>();
     const items = [];
     for (let page = 1; page <= PAGES && items.length < MAX_ITEMS; page++) {
       const records = await pb.collection('plays').getList(page, PER_PAGE, {
-        filter: `played_at >= "${since}" && user != "${user.id}"`,
+        filter: `user != "${user.id}"`,
         sort: '-played_at',
         expand: 'track,user',
         skipTotal: true,
@@ -45,7 +42,7 @@ export const GET = withRequestLog('listening', async () => {
         if (seenUsers.has(userId)) continue; // newest play per user only
         seenUsers.add(userId);
         const who = (r.expand?.user ?? null) as
-          | { name?: string; share_listening?: boolean }
+          | { name?: string; username?: string; share_listening?: boolean }
           | null;
         // Opted out of being seen. `seenUsers` already has them, so their older
         // plays can't slip through further down the list either.
@@ -55,7 +52,9 @@ export const GET = withRequestLog('listening', async () => {
         if (!track) continue;
         items.push({
           // A name, never the email: a member without one is "Unnamed member".
-          userName: publicName(who),
+          userName: publicName(who) === 'Unnamed member' && typeof who.username === 'string' && who.username.trim()
+            ? who.username.trim()
+            : publicName(who),
           playedAt: String(r.played_at),
           track,
         });
