@@ -8,6 +8,8 @@ import { useOfflineStore } from '@/stores/useOfflineStore';
 
 const online = vi.hoisted(() => ({ value: false }));
 const playlist = vi.hoisted(() => ({ data: undefined as unknown }));
+// The paged view (online, big playlists): what it was asked for and holds.
+const paged = vi.hoisted(() => ({ data: undefined as unknown, fullEnabled: [] as boolean[], pageEnabled: [] as boolean[] }));
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: ComponentProps<'a'>) => <a href={href} {...rest}>{children}</a>,
@@ -57,21 +59,30 @@ vi.mock('@/hooks/usePlaylistCollab', () => ({ useQueryPlaylistCollab: () => ({ d
 vi.mock('@/hooks/useCollaborateSheet', () => ({ useCollaborateSheet: () => ({}) }));
 vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => ({}) }));
 vi.mock('@/hooks/useCollectionPlayback', () => ({ useCollectionPlayback: () => ({}) }));
-vi.mock('@/hooks/useCollectionSort', () => ({ useCollectionSort: () => ['position', vi.fn()] }));
+vi.mock('@/hooks/usePlaylistPlayback', () => ({ usePlaylistPlayback: () => ({ playFrom: vi.fn() }) }));
+// The playlist's own order (the default sort), so paging is allowed.
+vi.mock('@/hooks/useCollectionSort', () => ({ useCollectionSort: () => [{ key: 'added', dir: 'asc' }, vi.fn()] }));
 vi.mock('@/hooks/useTrackSelection', () => ({ useTrackSelection: () => ({}) }));
 vi.mock('@/hooks/useOfflinePin', () => ({ useOfflinePin: () => null }));
 vi.mock('@/hooks/useLibrary', () => {
   const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn() });
   return {
-    QK: { playlist: (id: string) => ['playlist', id] },
+    QK: { playlist: (id: string) => ['playlist', id], playlistPage: (id: string, n: number, per: number) => ['playlist', id, 'page', n, per] },
     isPlaylistGone: () => false,
-    useQueryPlaylist: () => ({ data: playlist.data, isLoading: false, error: null, refetch: vi.fn() }),
+    useQueryPlaylist: (_id: string, enabled = true) => {
+      paged.fullEnabled.push(enabled);
+      return { data: playlist.data, isLoading: false, error: null, refetch: vi.fn() };
+    },
+    useQueryPlaylistPage: (_id: string, _n: number, enabled: boolean) => {
+      paged.pageEnabled.push(enabled);
+      return { data: paged.data, isLoading: false, error: null, refetch: vi.fn() };
+    },
     useExecuteAddToPlaylist: m, useExecuteDeletePlaylist: m, useExecuteRemoveFromPlaylist: m,
     useExecuteReorderPlaylist: m, useExecuteRenamePlaylist: m, useExecuteReplaceInPlaylist: m,
     useExecuteUpdatePlaylistArtwork: m,
   };
 });
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), prefetchQuery: vi.fn() }) }));
 
 const { default: PlaylistPage } = await import('./page');
 
@@ -86,6 +97,9 @@ async function open(id = 'p1') {
 beforeEach(() => {
   online.value = false;
   playlist.data = undefined;
+  paged.data = undefined;
+  paged.fullEnabled = [];
+  paged.pageEnabled = [];
   useOfflineStore.setState({ pins: [], downloaded: [] });
 });
 afterEach(() => useOfflineStore.setState({ pins: [], downloaded: [] }));
@@ -124,7 +138,12 @@ describe('/playlist/[id] offline', () => {
 
   it('online, the owner has them all', async () => {
     online.value = true;
-    playlist.data = { playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null, role: 'owner' }, tracks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] };
+    // Online and not downloaded, the playlist opens on its first page.
+    paged.data = {
+      playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null, role: 'owner' },
+      tracks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }],
+      totalItems: 2, page: 1, perPage: 50,
+    };
     await open();
     const controls = screen.getByTestId('controls');
     expect(controls.dataset.cover).toBe('Change playlist cover');
@@ -149,5 +168,52 @@ describe('/playlist/[id] offline', () => {
     online.value = true;
     await open();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
+  });
+
+  it('online, a playlist on the device opens from its whole list, not pages', async () => {
+    online.value = true;
+    useOfflineStore.setState({ downloaded: ['p1'] });
+    playlist.data = { playlist: { id: 'p1', name: 'Road trip', created_at: '', artwork_url: null }, tracks: [{ id: 'a', title: 'A' }] };
+    await open();
+    expect(paged.fullEnabled.at(-1)).toBe(true);
+    expect(paged.pageEnabled.at(-1)).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Road trip: 1' })).toBeInTheDocument();
+  });
+});
+
+describe('/playlist/[id] paging and offline', () => {
+  const page = (n: number) => ({
+    playlist: { id: 'p1', name: 'Big one', created_at: '', artwork_url: null },
+    tracks: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, title: `S${i}` })),
+    totalItems: 500,
+    page: 1,
+    perPage: 50,
+  });
+
+  it('online and not downloaded: the first page, the whole list held back', async () => {
+    online.value = true;
+    paged.data = page(50);
+    await open();
+    expect(paged.pageEnabled.at(-1)).toBe(true);
+    expect(paged.fullEnabled.at(-1)).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Big one: 50' })).toBeInTheDocument();
+  });
+
+  it('offline and downloaded: the whole list (the device copy), never a page fetch', async () => {
+    useOfflineStore.setState({ pins: [{ id: 'p1', name: 'Big one', total: 2, done: 2, failed: 0, downloading: false, trackIds: ['a', 'b'] }] });
+    paged.data = page(50); // a page saved from an online visit is not used
+    playlist.data = { playlist: { id: 'p1', name: 'Big one', created_at: '', artwork_url: null }, tracks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] };
+    await open();
+    expect(paged.fullEnabled.every(Boolean)).toBe(true);
+    expect(paged.pageEnabled.some(Boolean)).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Big one: 2' })).toBeInTheDocument();
+  });
+
+  it('offline, not downloaded, only a page saved from the last visit: that page', async () => {
+    paged.data = page(50);
+    await open();
+    expect(paged.pageEnabled.some(Boolean)).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Not downloaded' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Big one: 50' })).toBeInTheDocument();
   });
 });

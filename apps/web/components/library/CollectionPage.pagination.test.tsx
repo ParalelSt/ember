@@ -119,3 +119,46 @@ describe('CollectionPage pagination', () => {
     expect(pageItems(9, 9)).toEqual([1, null, 8, 9]);
   });
 });
+
+describe('CollectionPage with a remote page (a big playlist loaded one page at a time)', () => {
+  const remoteProps = (page: number, total: number, extra: Partial<NonNullable<CollectionPageProps['remote']>> = {}) => ({
+    ...props(Array.from({ length: Math.min(50, total - (page - 1) * 50) }, (_, i) => song((page - 1) * 50 + i + 1))),
+    remote: { page, total, onPage: vi.fn(), onNeedAll: vi.fn(), onPlayRow: vi.fn(), ...extra },
+  });
+
+  it('shows the page it is given with the real total and asks for another page by number', () => {
+    const p = remoteProps(1, 3000);
+    render(<CollectionPage {...p} />);
+    expect(rows()).toHaveLength(50);
+    expect(screen.getByTestId('pager-range')).toHaveTextContent('Songs 1 to 50 of 3000');
+    fireEvent.click(screen.getByRole('button', { name: 'Page 60' }));
+    expect(p.remote.onPage).toHaveBeenCalledWith(60);
+  });
+
+  it('numbers page 40 from its place in the whole playlist', () => {
+    render(<CollectionPage {...remoteProps(40, 3000)} />);
+    expect(ranks()[0]).toBe('1951');
+    expect(screen.getByTestId('pager-range')).toHaveTextContent('Songs 1951 to 2000 of 3000');
+  });
+
+  it('tapping a row asks for the whole playlist to play from that song', () => {
+    const p = remoteProps(2, 3000);
+    render(<CollectionPage {...p} />);
+    fireEvent.click(rows()[0]);
+    expect((p.remote.onPlayRow as ReturnType<typeof vi.fn>).mock.calls[0][0].title).toBe('Song 51');
+  });
+
+  it('searching asks for every song and waits instead of searching the page', () => {
+    const p = remoteProps(1, 3000);
+    render(<CollectionPage {...p} />);
+    fireEvent.change(screen.getByLabelText('Search in this list', { selector: 'input' }), { target: { value: 'Song 1990' } });
+    expect(p.remote.onNeedAll).toHaveBeenCalled();
+    expect(screen.getByText(/Searching all songs/)).toBeInTheDocument();
+  });
+
+  it('once the whole list is in, a song that was on page 40 is found', () => {
+    render(<CollectionPage {...props(songs(3000))} />);
+    fireEvent.change(screen.getByLabelText('Search in this list', { selector: 'input' }), { target: { value: 'Song 1990' } });
+    expect(rows().map((r) => r.textContent).join(' ')).toContain('Song 1990');
+  });
+});

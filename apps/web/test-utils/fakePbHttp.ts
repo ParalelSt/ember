@@ -98,6 +98,11 @@ export function createHttpWorld() {
         items,
       });
     }
+    const one = /^\/api\/collections\/([\w]+)\/records\/([\w]+)$/.exec(url.pathname);
+    if (one && method === 'GET') {
+      const row = (db[one[1]] ?? []).find((r) => r.id === one[2]);
+      if (row) return json(expand(one[1], row, url.searchParams.get('expand')));
+    }
     return json({ code: 404, message: 'not found', data: {} }, 404);
   }
 
@@ -114,7 +119,7 @@ export function createHttpWorld() {
       return row;
     },
     addPlaylist: (user: string, name: string, extra: Record<string, unknown> = {}) => insert('playlists', { user, name, ...extra }),
-    addTrack: (artwork: string) => insert('tracks', { artwork_url: artwork }),
+    addTrack: (artwork: string, extra: Record<string, unknown> = {}) => insert('tracks', { artwork_url: artwork, ...extra }),
     addRow: (playlist: string, track: string, position: number) => insert('playlist_tracks', { playlist, track, position }),
     addMember: (playlist: string, user: string) => insert('playlist_members', { playlist, user }),
   };

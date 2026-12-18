@@ -436,6 +436,17 @@ export const api = {
   // 404 is an answer (deleted, or no longer shared with you), not a fault.
   getPlaylist: (id: string) =>
     req<{ playlist: Playlist; tracks: CollectionTrack[] }>(`/playlists/${encodeURIComponent(id)}`, { expected: [404] }),
+  /** One slice of the playlist's songs (position order) plus how many it has
+   *  in all, so a big playlist opens on its first page. */
+  getPlaylistPage: (id: string, page: number, perPage: number) =>
+    req<{ playlist: Playlist; tracks: CollectionTrack[]; totalItems: number; page: number; perPage: number }>(
+      `/playlists/${encodeURIComponent(id)}?page=${page}&perPage=${perPage}`,
+      { expected: [404] },
+    ),
+  /** The whole playlist's songs in order, as ids with title and artist only:
+   *  play-all, shuffle and search work from it. */
+  getPlaylistIds: (id: string) =>
+    req<{ tracks: { id: string; title: string; artist: string }[] }>(`/playlists/${encodeURIComponent(id)}/ids`, { expected: [404] }),
   renamePlaylist: (id: string, name: string) =>
     req<{ playlist: { id: string; name: string } }>(`/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name }, expected: [403, 404] }),
   /** Move one song to a new 0-based place in the playlist's own order. */
