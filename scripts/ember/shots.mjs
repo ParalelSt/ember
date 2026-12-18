@@ -75,6 +75,14 @@ try {
     for (const route of routes) {
       await page.goto(base + route, { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => {});
       await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' }).catch(() => {});
+      // A first-run intro (the new look, What's new) would cover the page.
+      // Skip jumps to its last card, which ends with Start listening.
+      for (let i = 0; i < 3; i++) {
+        const btn = page.getByRole('button', { name: /^(Skip|Close|Got it|Start listening)$/ }).first();
+        if (!(await btn.isVisible({ timeout: 1500 }).catch(() => false))) break;
+        await btn.click().catch(() => {});
+        await page.waitForTimeout(400);
+      }
       await page.waitForTimeout(1200);
       const name = `${route.replace(/^\/|\/$/g, '').replace(/[^a-z0-9]+/gi, '-') || 'home'}-${label}.png`;
       await page.screenshot({ path: path.join(out, name), fullPage: !!flags.full });
