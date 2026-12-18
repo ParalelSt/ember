@@ -204,6 +204,27 @@ post() {
   fi
 }
 
+# Persist a bounded incident before restart. Both writer and notification are
+# best effort; neither participates in the restart decision.
+record_crash() {
+  local service="$1" kind="$2" status="$3" logfile="$4" attempt="$5" incident="${6:-}" id="" result_file writer_pid tries=0
+  result_file="$(mktemp "${TMPDIR:-/tmp}/ember-crash.XXXXXX" 2>/dev/null)" || { printf ''; return 0; }
+  EMBER_LOG_DIR="$LOG_DIR" node "$ROOT/scripts/crash-record.mjs" "$service" "$kind" "$status" "$logfile" "$attempt" "" "$incident" >"$result_file" 2>/dev/null &
+  writer_pid=$!
+  while kill -0 "$writer_pid" 2>/dev/null && [ "$tries" -lt 20 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  if kill -0 "$writer_pid" 2>/dev/null; then kill -KILL "$writer_pid" 2>/dev/null; fi
+  wait "$writer_pid" 2>/dev/null || true
+  id="$(cat "$result_file" 2>/dev/null)"
+  rm -f "$result_file"
+  if [ -n "$id" ] && [ "$kind" != process_exit ]; then
+    ( exec_detached node "$ROOT/scripts/crash-report.mjs" --event "$kind" --incident-id "$id" --title "Ember: $service $kind" --text "$status (attempt $attempt)" ) </dev/null >>"$WATCHDOG_LOG" 2>&1 &
+  fi
+  printf '%s' "$id"
+}
+
 # await_exit PID SECONDS: true once the process is gone, false on timeout.
 # Polling, not `wait`: after a trap interrupts a `wait`, bash can forget the
 # job, and a second `wait` on it then returns at once although it is alive.
@@ -299,12 +320,19 @@ describe_exit() {
   fi
 }
 
+cgroup_oom_kill_count() {
+  local events="/sys/fs/cgroup/memory.events" value
+  [ -r "$events" ] || return 0
+  value="$(awk '$1 == "oom_kill" { print $2; found=1 } END { if (!found) print 0 }' "$events" 2>/dev/null)"
+  case "$value" in ''|*[!0-9]*) echo 0 ;; *) echo "$value" ;; esac
+}
+
 # supervise NAME LABEL LOGFILE, run as a background subshell (one per
 # service). State lives in plain globals: each subshell is its own process,
 # and the TERM trap must see the same variables whatever function it lands in.
 supervise() {
   SUP_NAME="$1"; SUP_LABEL="$2"; SUP_LOG="$3"
-  SUP_CHILD=""; SUP_SLEEPER=""; SUP_STOPPING=0; SUP_CRASHES=""
+  SUP_CHILD=""; SUP_SLEEPER=""; SUP_STOPPING=0; SUP_CRASHES=""; SUP_INCIDENT_ID=""
   # After giving up: count of quiet retries, and whether the "still retrying"
   # log line has been written yet.
   SUP_GAVE_UP=0; SUP_ATTEMPTS=0; SUP_RETRY_LOGGED=0
@@ -323,6 +351,8 @@ supervise() {
     rotate_log "$SUP_LOG"
     # Output to the log file and to the terminal. $! is the service itself:
     # the process substitution is created inside the forked child.
+    local oom_before
+    oom_before="$(cgroup_oom_kill_count)"
     run_service "$SUP_NAME" > >(tee -a "$SUP_LOG") 2>&1 &
     SUP_CHILD=$!
     # For the next start, in case this watchdog is killed outright and the
@@ -334,7 +364,7 @@ supervise() {
     [ "$SUP_STOPPING" = 1 ] && kill -TERM "$SUP_CHILD" 2>/dev/null
     say "▶ $SUP_LABEL started (pid $SUP_CHILD)"
 
-    if [ "$SUP_GAVE_UP" = 1 ]; then
+    if [ "$SUP_GAVE_UP" = 1 ] || [ -n "$SUP_INCIDENT_ID" ]; then
       sup_watch_recovery
     fi
 
@@ -359,9 +389,13 @@ supervise() {
 
     local reason
     reason="$(describe_exit "$rc")"
-
+    local oom_after
+    oom_after="$(cgroup_oom_kill_count)"
+    if [ "$oom_after" -gt "$oom_before" ] 2>/dev/null; then reason="OOM kill confirmed by cgroup memory.events (oom_kill increased)"; fi
     # Given up already: no posts and no crash counting, just try again later.
     if [ "$SUP_GAVE_UP" = 1 ]; then
+      incident_id="$(record_crash "$SUP_NAME" process_exit "$reason" "$SUP_LOG" "$((SUP_ATTEMPTS + 1))" "$SUP_INCIDENT_ID")"
+      [ -n "$incident_id" ] && SUP_INCIDENT_ID="$incident_id"
       if [ "$SUP_RETRY_LOGGED" = 0 ]; then
         say "↻ $SUP_LABEL is still down ($reason); still retrying every $(( (WATCHDOG_RETRY + 59) / 60 )) min without posting"
         SUP_RETRY_LOGGED=1
@@ -380,15 +414,16 @@ supervise() {
     done
     SUP_CRASHES="$kept $now"
     count=$((count + 1))
+    local incident_id
+    incident_id="$(record_crash "$SUP_NAME" process_exit "$reason" "$SUP_LOG" "$count")"
+    [ -n "$incident_id" ] && SUP_INCIDENT_ID="$incident_id"
 
     local window_min
     window_min=$(( (WATCHDOG_WINDOW + 59) / 60 ))
 
     if [ "$count" -ge "$WATCHDOG_MAX_CRASHES" ]; then
       say "✗ $SUP_LABEL crashed ($reason), $count crashes within ${window_min} min: giving up on it"
-      post "Ember: giving up on $SUP_LABEL" \
-        "$SUP_LABEL crashed $count times within ${window_min} min (last: $reason), so the watchdog stopped restarting it right away. It retries quietly every $(( (WATCHDOG_RETRY + 59) / 60 )) min and posts once it stays up. The rest of Ember keeps running." \
-        "$SUP_LOG"
+      record_crash "$SUP_NAME" give_up "$reason after $count attempts" "$SUP_LOG" "$count" "$incident_id" >/dev/null
       # Keep retrying instead of leaving it down for good: a crash caused by
       # something outside Ember (a full disk, PocketBase briefly gone) should
       # not need someone to log in once it clears.
@@ -402,9 +437,11 @@ supervise() {
     local delay
     delay="$(backoff_for "$count")"
     say "✗ $SUP_LABEL crashed ($reason), crash $count of $WATCHDOG_MAX_CRASHES within ${window_min} min; restarting in ${delay}s"
-    post "Ember: $SUP_LABEL crashed" \
-      "$SUP_LABEL exited unexpectedly ($reason). Restarting in ${delay}s (crash $count of $WATCHDOG_MAX_CRASHES allowed within ${window_min} min)." \
-      "$SUP_LOG"
+    if [ -n "$incident_id" ]; then
+      local report_event=repeat
+      [ "$count" = 1 ] && report_event=opening
+      ( exec_detached node "$ROOT/scripts/crash-report.mjs" --event "$report_event" --incident-id "$incident_id" --title "Ember: $SUP_LABEL crash" --text "$reason; restart attempt $count after ${delay}s." ) </dev/null >>"$WATCHDOG_LOG" 2>&1 &
+    fi
 
     sup_sleep "$delay"
     [ "$SUP_STOPPING" = 1 ] && exit 0
@@ -417,14 +454,18 @@ supervise() {
 # supervision) or exits (then the caller's wait collects it at once). Polling,
 # because bash 3.2 has no `wait -n` to wait on the service and a timer together.
 sup_watch_recovery() {
-  local started
+  local started recovered_attempts="$SUP_ATTEMPTS" t
+  if [ "$recovered_attempts" -eq 0 ]; then
+    for t in $SUP_CRASHES; do recovered_attempts=$((recovered_attempts + 1)); done
+  fi
   started="$(date +%s)"
   while kill -0 "$SUP_CHILD" 2>/dev/null; do
     if [ $(( $(date +%s) - started )) -ge "$WATCHDOG_RECOVERED_AFTER" ]; then
       local word=attempts
-      [ "$SUP_ATTEMPTS" = 1 ] && word=attempt
-      say "✓ $SUP_LABEL is back up after $SUP_ATTEMPTS $word"
-      post "Ember: $SUP_LABEL is back up" "$SUP_LABEL is back up after $SUP_ATTEMPTS $word."
+      [ "$recovered_attempts" = 1 ] && word=attempt
+      say "✓ $SUP_LABEL is back up after $recovered_attempts $word"
+      record_crash "$SUP_NAME" recovery "recovered after $recovered_attempts $word" "$SUP_LOG" "$recovered_attempts" "$SUP_INCIDENT_ID" >/dev/null
+      SUP_INCIDENT_ID=""
       SUP_GAVE_UP=0; SUP_ATTEMPTS=0; SUP_RETRY_LOGGED=0; SUP_CRASHES=""
       return 0
     fi

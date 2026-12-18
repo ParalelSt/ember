@@ -129,7 +129,7 @@ new_root() {
   rm -rf "$ROOT_DIR"
   mkdir -p "$ROOT_DIR/scripts"
   cp "$REPO/start-static.sh" "$REPO/update.sh" "$ROOT_DIR/"
-  cp "$REPO/scripts/crash-report.mjs" "$REPO/scripts/read-env.mjs" "$ROOT_DIR/scripts/"
+  cp "$REPO/scripts/crash-report.mjs" "$REPO/scripts/crash-record.mjs" "$REPO/scripts/read-env.mjs" "$ROOT_DIR/scripts/"
   : >"$POSTS"
 }
 
@@ -171,12 +171,15 @@ LOGS="$ROOT_DIR/logs"
 
 check "watchdog.pid holds the watchdog's pid" wait_until 5 file_has "$LOGS/watchdog.pid" "^$WD\$"
 check "ember.lock written with pid and start time" file_has "$LOGS/ember.lock" "^pid=$WD\$"
-check "the crashing service gives up after 3 crashes, posting once" wait_until 20 has_posts "giving up on PocketBase" 1
+check "the crashing service gives up after 3 crashes, posting once" wait_until 20 has_posts "pocketbase give_up" 1
 sleep 2
-check "each earlier crash posted (2 crash posts)" [ "$(posts_matching 'Ember: PocketBase crashed')" = 2 ]
-check "exactly one give-up post" [ "$(posts_matching 'giving up on PocketBase')" = 1 ]
+check "crash record exists before the restart loop gives up" compgen -G "$LOGS/crashes-*.jsonl" >/dev/null
+check "repeat count is recorded in the crash journal" grep -q '"repeatCount":3' "$LOGS"/crashes-*.jsonl
+check "one opening and one give-up notification per incident" [ "$(posts_matching 'restart attempt 1 ')" -eq 1 ] && [ "$(posts_matching 'pocketbase give_up')" -eq 1 ]
+check "the repeat is grouped: opening plus one update, not a post per crash" [ "$(posts_matching 'Ember: PocketBase crash')" -eq 2 ]
 check "it was started 3 times and not again after giving up" [ "$(count_in "$LOGS/pocketbase.log" 'fake-crash started')" = 3 ]
-check "crash posts attach the service's log tail" has_posts 'fake-crash exiting with 1' 3
+check "the log tail is kept in the local journal" grep -q 'fake-crash exiting with 1' "$LOGS"/crashes-*.jsonl
+check "crash posts carry no raw log tail" [ "$(posts_matching 'fake-crash exiting with 1')" -eq 0 ]
 check "crash post says how it exited" has_posts 'exit code 1' 3
 check "the healthy service keeps running" port_up "$HEALTHY_PORT"
 check "next.log has the healthy service's output" file_has "$LOGS/next.log" "fake-healthy up on $HEALTHY_PORT"
@@ -188,6 +191,7 @@ STOP_STARTED="$(date +%s)"
 check "SIGTERM stops the watchdog" stop_and_wait TERM
 check "a stop of healthy services is prompt, not the full grace period" [ $(( $(date +%s) - STOP_STARTED )) -le 4 ]
 check "and the healthy service with it" wait_until 5 port_down "$HEALTHY_PORT"
+check "planned stop leaves the crash journal unchanged" [ "$(wc -l <"$LOGS"/crashes-*.jsonl | tr -d ' ')" = 4 ]
 sleep 1.5
 check "no crash post for a planned stop" [ "$(wc -l <"$POSTS")" = "$BEFORE" ]
 check "watchdog.pid removed on clean exit" file_missing "$LOGS/watchdog.pid"
@@ -345,11 +349,11 @@ export WATCHDOG_CMD_PB="exec bash '$TMP/flaky.sh' '$TMP/flaky.count' '$TMP/stay.
 export WATCHDOG_CMD_NEXT="exec node '$TMP/healthy.mjs' $HEALTHY_PORT"
 rm -f "$TMP/flaky.count"
 WATCHDOG_RETRY=1 WATCHDOG_RECOVERED_AFTER=2 start_watchdog
-check "gives up after 3 crashes" wait_until 20 has_posts "giving up on PocketBase" 1
-check "posts once when the service stays up again" wait_until 30 has_posts "PocketBase is back up after 2 attempts" 1
+check "gives up after 3 crashes" wait_until 20 has_posts "pocketbase give_up" 1
+check "posts once when the service stays up again" wait_until 30 has_posts "recovered after 2 attempts" 1
 sleep 1
-check "the failed retry in between posted nothing (2 crash posts only)" [ "$(posts_matching 'Ember: PocketBase crashed')" = 2 ]
-check "exactly one recovery post" [ "$(posts_matching 'is back up')" = 1 ]
+check "the failed retry in between posted nothing (2 crash posts only)" [ "$(posts_matching 'Ember: PocketBase crash')" = 2 ]
+check "exactly one recovery post" [ "$(posts_matching 'pocketbase recovery')" = 1 ]
 check "one 'still retrying' line in the log" [ "$(count_in "$ROOT_DIR/logs/watchdog.log" 'still retrying every 1 min')" = 1 ]
 check "started 5 times: 3 crashes, 1 failed retry, 1 that stayed up" [ "$(cat "$TMP/flaky.count")" = 5 ]
 check "the other service kept running throughout" port_up "$HEALTHY_PORT"

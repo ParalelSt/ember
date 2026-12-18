@@ -16,6 +16,7 @@ import type { TabSummary } from '@/lib/tabSources';
 import type { RadioStation, StationSong } from '@/lib/radio/station';
 import type { NativeDevice } from '@/lib/logger/nativeLog';
 import type { NativeSurface } from '@/lib/logger/types';
+import type { PublicAdminHealthPayload, HealthRange } from '@/lib/health/publicPayload';
 import type { DevicePlatform } from '@/lib/versions/label';
 import type { TabTiming } from '@/lib/tabSync';
 import type { ChartPayload, ChartsPayload } from '@/lib/chartsView';
@@ -855,6 +856,7 @@ export const api = {
   },
 
   admin: {
+    health: (range: HealthRange = '24h', service = 'all', kind = 'all') => req<PublicAdminHealthPayload>(`/admin/health?range=${range}&service=${service}&kind=${kind}`),
     listUsers: () => req<{ users: AdminUser[] }>('/admin/users'),
     updateUser: (id: string, patch: { name?: string; isAdmin?: boolean }) =>
       req<{ ok: true; user: AdminUser }>(

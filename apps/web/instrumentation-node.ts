@@ -3,6 +3,16 @@
  *  the daily cache/DB cleanup, the daily error digest, the nightly genre
  *  mix build, the perf channel and the prank tick. */
 export async function registerNode() {
+  // Low frequency host health sampling is best effort and starts once with the
+  // other background jobs. Its collector degrades to Node-only metrics off Linux.
+  try {
+    const { logDir } = await import('@/lib/logger/server');
+    const { startHealthSampler } = await import('@/lib/health/sampler');
+    startHealthSampler(logDir());
+  } catch (e) {
+    console.warn('[health] sampler could not start', e);
+  }
+
   // Before the cleanup opt-out below: a server with cleanup disabled still
   // needs its crashes logged and reported.
   const { installCrashHandlers, spawnCrashReport } = await import('@/lib/crashHandlers');

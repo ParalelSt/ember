@@ -187,7 +187,7 @@ new_host() {
   : >"$FAKE_LOG"; : >"$FAKE_TMUX_OUT"; : >"$POSTS"
   mkdir -p "$TMP/seed/scripts" "$TMP/seed/apps/web"
   cp "$REPO/start-static.sh" "$REPO/update.sh" "$TMP/seed/"
-  cp "$REPO/scripts/crash-report.mjs" "$TMP/seed/scripts/"
+  cp "$REPO/scripts/crash-report.mjs" "$REPO/scripts/crash-record.mjs" "$TMP/seed/scripts/"
   cp "$REPO/scripts/updating-server.mjs" "$TMP/seed/scripts/"
   [ -f "$REPO/scripts/read-env.mjs" ] && cp "$REPO/scripts/read-env.mjs" "$TMP/seed/scripts/"
   echo '{"name":"web","version":"0.0.1"}' >"$TMP/seed/apps/web/package.json"
@@ -502,6 +502,7 @@ check "without the half-installed files" [ ! -e "$HOST/node_modules/partial" ]
 check "the install stamp is the previous one" file_is "$HOST/.node_modules.stamp" "$V1_LOCK"
 check "the site is up again on the previous version" wait_until 20 served "$WEB_PORT" "$V1_SHORT"
 check "PocketBase is up again" port_up "$PB_PORT"
+check "failed update record includes rollback result" grep -q '"kind":"failed_update"' "$HOST"/logs/crashes-*.jsonl && grep -q 'restarting the previous version' "$HOST"/logs/crashes-*.jsonl
 check "the rolled-back Ember runs in tmux" watchdog_up
 check "nothing set aside is left behind" no_aside_left
 check "the checkout is clean" clean_checkout

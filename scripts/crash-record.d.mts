@@ -1,0 +1,26 @@
+export type CrashRecord = {
+  schemaVersion: 1;
+  id: string;
+  incidentId: string;
+  groupingKey: string;
+  occurredAt: string;
+  startedAt: string;
+  endedAt: string | null;
+  kind: string;
+  severity: string;
+  service: string;
+  status: string;
+  message: string;
+  restartAttempt: number | null;
+  repeatCount: number;
+  recovered: boolean | null;
+  rollbackOutcome: string | null;
+  detectionSource: string;
+  confidence: string;
+  lastLogLines: string[];
+};
+export function safeParseCrashLines(text: string): CrashRecord[];
+export function scrubText(text: string): string;
+export function boundedTail(text: string, maxLines?: number): string[];
+export function readTail(file: string, maxLines?: number): string[];
+export function writeCrashEvent(input: Record<string, unknown>, options?: { logDir?: string; now?: Date }): CrashRecord | null;

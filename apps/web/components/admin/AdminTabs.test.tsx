@@ -21,7 +21,7 @@ describe('Admin desktop subnav', () => {
     expect(container.querySelector('ul')).toHaveClass('flex-col');
     const links = screen.getAllByRole('link');
     expect(links.map(a => a.getAttribute('href'))).toEqual([
-      '/admin/users', '/admin/invites', '/admin/tracks', '/admin/pranks', '/admin/backups', '/admin/car',
+      '/admin/users', '/admin/invites', '/admin/tracks', '/admin/pranks', '/admin/backups', '/admin/car', '/admin/health',
     ]);
     expect(links.every(a => a.querySelector('svg'))).toBe(true);
     expect(links[0]).toHaveTextContent('Users2');

@@ -17,7 +17,6 @@ process.on('SIGHUP', () => {});
 process.on('SIGINT', () => {});
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +95,45 @@ export function resolveWebhook({
   return extractDefaultWebhook(routeFile);
 }
 
+export function resolveCrashDestination(options = {}) {
+  const env = options.env ?? process.env;
+  const fileEnv = readEnvFile(options.envFile ?? path.join(ROOT, 'apps/web/.env.local'));
+  const webhook = resolveWebhook(options);
+  if (!webhook || env.DISCORD_CRASH_WEBHOOK_URL || fileEnv.DISCORD_CRASH_WEBHOOK_URL) return webhook;
+  try { const url = new URL(webhook); url.searchParams.set('thread_id', env.DISCORD_PERF_THREAD_ID || fileEnv.DISCORD_PERF_THREAD_ID || '1574541246045618378'); return url.toString(); }
+  catch { return webhook; }
+}
+
+export function shouldNotifyIncident(state, event) {
+  if (event === 'opening') return !state.opening;
+  if (event === 'give_up') return !state.giveUp;
+  if (event === 'recovery') return !state.recovery;
+  if (event === 'repeat') return (state.repeats || 0) < 2;
+  return false;
+}
+
+function takeIncidentSlot(logDir, incidentId, event) {
+  const stateFile = path.join(logDir, `crash-notified-${incidentId}.json`);
+  const lockFile = `${stateFile}.lock`;
+  if (!acquireLock(lockFile)) return 'silent';
+  try {
+    let state = {};
+    try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first event */ }
+    if (!shouldNotifyIncident(state, event)) return 'silent';
+    const decision = takeRateSlot(path.join(logDir, 'crash-report.state'));
+    if (decision === 'silent') return decision;
+    if (event === 'opening') state.opening = true;
+    if (event === 'give_up') state.giveUp = true;
+    if (event === 'recovery') state.recovery = true;
+    if (event === 'repeat') state.repeats = (state.repeats || 0) + 1;
+    fs.mkdirSync(logDir, { recursive: true });
+    const temporary = `${stateFile}.${process.pid}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(state));
+    fs.renameSync(temporary, stateFile);
+    return decision;
+  } finally { fs.rmSync(lockFile, { force: true }); }
+}
+
 // ── scrubbing ─────────────────────────────────────────────────────────────
 
 // Duplicated from scrubText in apps/web/lib/logger/sanitize.ts (this script
@@ -129,6 +167,10 @@ const SCRUB_PATTERNS = [
   [/([?&][^\s?&]*?[A-Za-z0-9_]+=)[^\s&]+/g, '$1[scrubbed]'],
   [/\b[0-9a-f]{32,}\b/gi, '[scrubbed]'],
   [/\b(?=[A-Za-z0-9+/]{40,}(?:=|\b))[A-Za-z0-9+/]{40,}={0,2}\b/g, '[scrubbed]'],
+  [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email]'],
+  [/\/(?:Users|home)\/[^/\s]+/g, '/[user]'],
+  [/https?:\/\/[^\s]+/gi, '[url]'],
+  [/<@!?\d+>|<@&\d+>|@everyone|@here/gi, '[mention removed]'],
 ];
 
 export function scrubText(text) {
@@ -241,7 +283,7 @@ export function buildForm({ title, text, logTail, logName = 'log.txt', now = new
     title: scrubText(title).slice(0, TITLE_MAX),
     description: scrubText(text).slice(0, DESCRIPTION_MAX),
     color: 0xef4444,
-    footer: { text: `${os.hostname()} · ${gitShortSha()} · ${now.toISOString()}` },
+    footer: { text: `Ember host · ${gitShortSha()} · ${now.toISOString()}` },
   };
   const form = new FormData();
   // Nothing in a crash message should ever ping anyone.
@@ -253,7 +295,7 @@ export function buildForm({ title, text, logTail, logName = 'log.txt', now = new
 }
 
 export function parseArgs(argv) {
-  const args = { title: '', text: '', log: '', lines: 50 };
+  const args = { title: '', text: '', log: '', lines: 50, event: '', incidentId: '' };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
     const value = argv[i + 1];
@@ -261,6 +303,8 @@ export function parseArgs(argv) {
     else if (key === '--text') args.text = value ?? '';
     else if (key === '--log') args.log = value ?? '';
     else if (key === '--lines') args.lines = Math.max(1, Number.parseInt(value, 10) || 50);
+    else if (key === '--event') args.event = value ?? '';
+    else if (key === '--incident-id') args.incidentId = value ?? '';
     else continue;
     i++;
   }
@@ -270,13 +314,17 @@ export function parseArgs(argv) {
 export async function main(argv = process.argv.slice(2)) {
   try {
     const args = parseArgs(argv);
-    const webhook = resolveWebhook();
+    const webhook = resolveCrashDestination();
     if (!webhook) {
       console.error('crash-report: no Discord webhook configured, not posted');
       return;
     }
     const logDir = process.env.EMBER_LOG_DIR || path.join(ROOT, 'logs');
-    const decision = takeRateSlot(path.join(logDir, 'crash-report.state'));
+    let decision;
+    if (args.incidentId && args.event) {
+      decision = takeIncidentSlot(logDir, args.incidentId, args.event);
+      if (decision === 'silent') return;
+    } else decision = takeRateSlot(path.join(logDir, 'crash-report.state'));
     if (decision === 'silent') return;
 
     let form;
