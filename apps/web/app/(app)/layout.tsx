@@ -26,6 +26,7 @@ import { ApproveSheetHost } from '@/components/auth/ApproveSheetHost';
 import { RedesignIntroHost } from '@/components/intro/RedesignIntroHost';
 import { OfflineBanner } from '@/components/nav/OfflineBanner';
 import { hydrateOfflineStore } from '@/lib/offline';
+import { startLyricsSync } from '@/lib/offline/lyrics';
 import { useShellRoutes } from '@/hooks/useShellRoutes';
 import { logger } from '@/lib/logger/client';
 import { useUiStore } from '@/stores/useUiStore';
@@ -84,6 +85,8 @@ function NewAppShell({ children }: { children: ReactNode }) {
     void hydrateOfflineStore().catch((e: unknown) =>
       logger.warn('offline', 'hydrate failed', { message: e instanceof Error ? e.message : String(e) }),
     );
+    // Downloaded songs keep their lyrics on the device (lib/offline/lyrics).
+    return startLyricsSync();
   }, []);
 
   // LyricsPanel reads --ember-scroller-h to size itself to one viewport-of-

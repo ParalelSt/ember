@@ -17,7 +17,7 @@ vi.mock('@/hooks/useLibrary', () => ({
   useQueryLikes: () => ({ data: [] }),
   useExecuteRecordPlay: () => ({ mutate: vi.fn() }),
 }));
-const lyrics = vi.hoisted(() => vi.fn((_t: unknown, _e: boolean) => ({ data: undefined })));
+const lyrics = vi.hoisted(() => vi.fn((_t: unknown, _e: boolean, _next?: unknown) => ({ data: undefined })));
 vi.mock('@/hooks/useLyrics', () => ({ useQueryLyrics: lyrics }));
 vi.mock('@/hooks/player/useAvailabilityProbe', () => ({ useAvailabilityProbe: () => vi.fn() }));
 vi.mock('@/hooks/player/useDiscordPresence', () => ({ useDiscordPresence: vi.fn() }));
@@ -52,6 +52,13 @@ describe('PlayerProvider ambient lyrics lookup', () => {
     expect(lookedUp().size).toBe(0);
     act(() => { vi.advanceTimersByTime(200); });
     expect([...lookedUp()]).toEqual([A.id]);
+  });
+
+  it('hands the hook the next queued song with the current one, for its prefetch', () => {
+    render(<PlayerProvider><span /></PlayerProvider>);
+    act(() => { vi.advanceTimersByTime(4100); });
+    const call = lyrics.mock.calls.find((c) => c[0] && c[1]);
+    expect((call?.[2] as { id: string } | null)?.id).toBe(B.id);
   });
 
   it('a song skipped before the delay is never looked up', () => {

@@ -408,7 +408,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setLyricsPrefetchId(id), LYRICS_PREFETCH_DELAY_MS);
     return () => clearTimeout(t);
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useQueryLyrics(current && current.id === lyricsPrefetchId ? current : null, !!user);
+  // The song after it too, once these are in: its lyrics show at once.
+  useQueryLyrics(current && current.id === lyricsPrefetchId ? current : null, !!user, queue[index + 1] ?? null);
 
   const partyVolume = useSettingsStore((s) => s.partyVolume);
   // Party mode is desktop-only (Tauri, or a mouse-driven web browser): see
