@@ -63,6 +63,7 @@ object PolicyCases {
         backoffUntil = longMap(m["backoffUntil"]),
         attempts = intMap(m["attempts"]),
         nowMs = num(m["nowMs"]).toLong(),
+        plays = intMap(m["plays"]),
     )
 
     fun action(a: AutoCachePolicy.Action): Map<String, Any?> = when (a) {

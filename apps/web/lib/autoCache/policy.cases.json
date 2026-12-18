@@ -831,6 +831,30 @@
       "input": { "cached": [] },
       "lastUsed": { "youtube:x": 1 },
       "expected": []
+    },
+    {
+      "name": "a song played often outlives one played once more recently",
+      "input": { "cached": ["youtube:x", "youtube:y", "youtube:z"], "plays": { "youtube:x": 3, "youtube:y": 1 } },
+      "lastUsed": { "youtube:x": 1000, "youtube:y": 864001000, "youtube:z": 1728001000 },
+      "expected": ["youtube:y", "youtube:z", "youtube:x"]
+    },
+    {
+      "name": "plays count up to the cap, then recency decides",
+      "input": { "cached": ["youtube:x", "youtube:y"], "plays": { "youtube:x": 50, "youtube:y": 8 } },
+      "lastUsed": { "youtube:x": 1000, "youtube:y": 2000 },
+      "expected": ["youtube:x", "youtube:y"]
+    },
+    {
+      "name": "no last use is the oldest whatever the plays",
+      "input": { "cached": ["youtube:x", "youtube:y"], "plays": { "youtube:y": 8 } },
+      "lastUsed": { "youtube:x": 1 },
+      "expected": ["youtube:y", "youtube:x"]
+    },
+    {
+      "name": "the current song and the window stay whatever the plays",
+      "input": { "cached": ["youtube:b", "youtube:c", "youtube:f"], "plays": { "youtube:f": 8 } },
+      "lastUsed": { "youtube:b": 1, "youtube:c": 2, "youtube:f": 3 },
+      "expected": ["youtube:f"]
     }
   ],
   "evictToFit": [
@@ -876,6 +900,19 @@
       "lastUsed": { "youtube:x": 1 },
       "incomingBytes": 6000000,
       "expected": { "evict": [], "fits": false }
+    },
+    {
+      "name": "evicts the song heard once before the favourite",
+      "input": {
+        "cached": ["youtube:x", "youtube:y"],
+        "sizes": { "youtube:x": 400, "youtube:y": 400 },
+        "plays": { "youtube:x": 5 },
+        "bytes": 1000,
+        "cap": 1000
+      },
+      "lastUsed": { "youtube:x": 1000, "youtube:y": 259201000 },
+      "incomingBytes": 300,
+      "expected": { "evict": ["youtube:y"], "fits": true }
     }
   ]
 }

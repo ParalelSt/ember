@@ -114,7 +114,20 @@ describe('tauriCacheAdapter: a current shell', () => {
     expect(a.localSrcFor('youtube:a')).toBeNull();
     expect(a.localSrcFor('youtube:b')).toBeNull();
     expect(a.stats()).toEqual({ bytes: 100, count: 1, cap: 524288000 });
-    expect([...a.entries()]).toEqual([['youtube:a', { bytes: 100, lastUsedAt: 1000 }]]);
+    expect([...a.entries()]).toEqual([['youtube:a', { bytes: 100, lastUsedAt: 1000, plays: 0 }]]);
+  });
+
+  it('reads the play counts a newer shell sends, and counts a touch as a play', async () => {
+    const s = shell();
+    const a = createTauriCacheAdapter({
+      invoke: ((cmd: string, args?: Record<string, unknown>) =>
+        cmd === 'cache_entries' ? Promise.resolve([{ key: 'youtube:a', bytes: 100, lastUsedMs: 1000, plays: 4 }]) : s.invoke(cmd, args)) as typeof s.invoke,
+      isTauri: () => true,
+    });
+    await a.ready();
+    expect(a.entries().get('youtube:a')?.plays).toBe(4);
+    a.touch('youtube:a');
+    expect(a.entries().get('youtube:a')?.plays).toBe(5);
   });
 
   it('asks the shell once however often ready() is called', async () => {

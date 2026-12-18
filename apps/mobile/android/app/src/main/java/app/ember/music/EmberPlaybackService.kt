@@ -809,6 +809,7 @@ class EmberPlaybackService : MediaLibraryService() {
             override val cap get() = MediaCache.cap
             override fun fullyCached() = MediaCache.fullyCached(cache)
             override fun sizes() = MediaCache.sizes(cache)
+            override fun protect(ids: Set<String>) { MediaCache.keep = ids }
         }
         autoCacher = AutoCacher(
             store = store,
@@ -856,6 +857,7 @@ class EmberPlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 describeSong(item)
+                countPlay(item)
                 dropDownloadedCopies()
                 cacheTick()
             }
@@ -934,6 +936,14 @@ class EmberPlaybackService : MediaLibraryService() {
                 if (dropped.isNotEmpty()) Log.i(AutoCacher.TAG, "dropped ${dropped.size} cached copies of downloaded songs")
             }
         }
+    }
+
+    /** One more play for the song's eviction score (MediaCache). A downloaded
+     *  or live song has no cache entry to keep. */
+    private fun countPlay(item: MediaItem?) {
+        val id = item?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        if (TrackItems.isLive(TrackItems.trackOf(item)) || offline.audioFileFor(id).exists()) return
+        runCatching { cacheIo.execute { MediaCache.countPlay(cache, id) } }
     }
 
     private fun describeSong(item: MediaItem?) {

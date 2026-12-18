@@ -21,6 +21,8 @@ case in it. Change the TS, this README and the table together.
 | `RETRY_AFTER_CAP_SEC` | 120 | a server Retry-After is clamped to this |
 | `BUSY_DEFAULT_SEC` | 30 | wait after a 503 with no usable Retry-After |
 | `EXPECTED_BYTES_DEFAULT` | 6291456 (6 MiB) | download size assumed when none is known |
+| `PLAY_BONUS_MS` | 604800000 (7 days) | how much later each play makes a cached song look in the eviction score |
+| `PLAY_BONUS_MAX` | 8 | plays counted towards that bonus |
 
 ## Input
 
@@ -47,6 +49,7 @@ Ember track id (`youtube:<videoId>`, `upload:<...>`).
 | `bytes`, `cap` | number | total auto cache bytes, and its cap |
 | `sizes` | map id -> bytes (optional) | on-disk size per cached id; missing = 0 |
 | `expectedBytes` | map id -> bytes (optional) | expected download size; missing = `EXPECTED_BYTES_DEFAULT` |
+| `plays` | map id -> count (optional) | times each cached id was played since it was cached; missing = 0 |
 | `backoffUntil` | map id -> ms | earliest time an id may be tried again |
 | `attempts` | map id -> count | answers used per id this session |
 | `nowMs` | number | the clock (tests use a fake one) |
@@ -100,10 +103,17 @@ new maps; other ids are untouched.
   `backoffUntil = nowMs + wait * 1000`. `drop = k >= 3`.
 - Feeding the maps back in keeps a dropped id out, since its attempts are 3.
 
+**`evictionScore(lastUsed, plays) -> number`**. `lastUsed + min(plays,
+PLAY_BONUS_MAX) * PLAY_BONUS_MS`; a missing `lastUsed` is the lowest score
+whatever the plays. A song played often stays even when not played lately;
+with no plays this is least recently used.
+
 **`evictionOrder(input, lastUsed) -> id[]`**. Cached ids minus the protected
 set (the current track's id, even when it cannot be streamed, plus
-`desiredIds`), sorted by `lastUsed` ascending; a missing `lastUsed` is the
-oldest; ties sort by id (plain string order).
+`desiredIds`), sorted by `evictionScore(lastUsed[id], plays[id])` ascending;
+ties sort by id (plain string order). Only the auto cache is ever evicted:
+downloads the listener chose live elsewhere (`playlists/` and `tracks/` in
+browser storage, `OfflineStore` on Android) and no adapter touches them.
 
 **`evictToFit(input, lastUsed, incomingBytes) -> { evict, fits }`**. If
 `bytes + incomingBytes <= cap`: `{ [], true }`. Else take ids from
@@ -117,8 +127,8 @@ the write).
 
 - `defaults.input`: a complete input. Each case's `input` is shallow-merged over
   it (a key replaces the default whole).
-- `cached` is a JSON array; `sizes`, `expectedBytes`, `backoffUntil`, `attempts`
-  and `lastUsed` are JSON objects keyed by id.
+- `cached` is a JSON array; `sizes`, `expectedBytes`, `backoffUntil`, `attempts`,
+  `plays` and `lastUsed` are JSON objects keyed by id.
 - `policy[]`: `{ name, input, expectedDesired, expectedAction }`.
 - `onResult[]`: `{ name, input, steps[] }`; each step is
   `{ id, result, nowMs?, expected }` and feeds its `backoffUntil` and
@@ -146,7 +156,7 @@ a song plays (the 15 s and "fully buffered" gates are crossed by the clock).
 
 ```ts
 export type CacheAdapterKind = 'opfs' | 'tauri' | 'android-native' | 'none';
-export interface CacheEntry { bytes: number; lastUsedAt: number }
+export interface CacheEntry { bytes: number; lastUsedAt: number; plays?: number }
 export interface CacheStats { bytes: number; count: number; cap: number }
 
 export interface CacheAdapter {
@@ -176,16 +186,21 @@ What each member must do:
 | `has(id)` | sync, from memory: fully on disk |
 | `localSrcFor(id)` | sync: a URL the CURRENT engine can load, else null. OPFS returns a blob: URL; desktop and Android return null |
 | `prefetch(track, signal)` | download `apiUrl(track.streamUrl)` with `?prefetch=1` (`withPrefetchParam`), write it under the id, and resolve the `FetchResult` for `onResult` (`resultForStatus` maps 429/503 with Retry-After, 410 and other errors). Never reject. On abort, clean up and resolve anything: an aborted result is ignored |
-| `touch(id)` | lastUsedAt = now; no-op for an unknown id |
+| `touch(id)` | a play: lastUsedAt = now and plays + 1; no-op for an unknown id |
 | `evict(ids)` | delete these (unknown ids ignored). The driver only asks for what `evictToFit` returned, so never the current track or the window |
-| `entries()` | sync snapshot id -> `{ bytes, lastUsedAt }`; feeds `cached`, `sizes` and the eviction order |
+| `entries()` | sync snapshot id -> `{ bytes, lastUsedAt, plays }`; feeds `cached`, `sizes`, `plays` and the eviction order |
 | `stats()` | totals and the cap (1 to 100 GB per device, default 2 GB; web also respects half the storage quota) |
 | `clear()` | delete everything auto-cached; never pinned downloads |
 | `subscribe` | optional: for adapters whose contents change outside the driver (the native Android cache); the hook refreshes the UI on each call |
 
 The device setting `autoCacheGb` defaults to 2. A change calls `setCap` on
 web and desktop, or sends `capGb` with `setAutoCache` on Android. Each store
-trims old entries when its limit falls. Android's `cacheStats` returns the
+trims the lowest scored entries when its limit falls, with the same
+`evictionScore`: OPFS keeps `plays` in its index, the desktop shell in its own
+(`cache.rs`, counted by `cache_touch`), and Android in the SimpleCache's
+content metadata (`MediaCache.countPlay` on each song start), where the
+evictor drops whole songs and skips the current song and the window
+(`AutoCacher` hands them over each tick). Android's `cacheStats` returns the
 full ID index (`cachedIds`) alongside totals. Offline Home requests
 `cachedTracks({ limit: 50 })` separately for playable recent songs and
 other cached songs ordered by last access.

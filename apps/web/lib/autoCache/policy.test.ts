@@ -30,6 +30,7 @@ function decodeInput(partial: Json): PolicyInput {
     expectedBytes: toMap(raw.expectedBytes),
     backoffUntil: toMap(raw.backoffUntil),
     attempts: toMap(raw.attempts),
+    plays: toMap(raw.plays),
   };
 }
 

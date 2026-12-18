@@ -62,6 +62,9 @@ export interface PolicyInput {
   sizes?: ReadonlyMap<string, number>;
   /** Expected download size per id; missing = POLICY.EXPECTED_BYTES_DEFAULT. */
   expectedBytes?: ReadonlyMap<string, number>;
+  /** Times each cached id was played since it was cached; missing = 0.
+   *  Feeds the eviction score (`evictionScore`). */
+  plays?: ReadonlyMap<string, number>;
   /** Backoff ledger: id -> earliest ms to try again (fake clock in tests). */
   backoffUntil: ReadonlyMap<string, number>;
   attempts: ReadonlyMap<string, number>;
@@ -80,6 +83,11 @@ export const POLICY = {
   BUSY_DEFAULT_SEC: 30,
   /** 6 MiB: a long song at m4a 128 kbps, so an unknown size errs on the big side. */
   EXPECTED_BYTES_DEFAULT: 6 * 1024 * 1024,
+  /** Each play of a cached song keeps it as long as being played this much
+   *  later would (7 days), so a favourite outlives songs heard once. */
+  PLAY_BONUS_MS: 7 * 24 * 60 * 60 * 1000,
+  /** Plays counted towards the bonus: at most 8 weeks of grace. */
+  PLAY_BONUS_MAX: 8,
 } as const;
 
 export type PolicyAction =
@@ -272,14 +280,25 @@ export function onResult(input: PolicyInput, id: string, result: FetchResult): L
   return { backoffUntil, attempts, drop: n >= POLICY.MAX_ATTEMPTS };
 }
 
-/** Cached ids that may be evicted, least recently used first. Never the
- *  current track or the window. An id with no lastUsed entry counts as the
- *  oldest; ties break by id so every platform evicts in the same order. */
+/** How much a cached song is worth keeping: its last use, plus
+ *  `PLAY_BONUS_MS` per play (up to `PLAY_BONUS_MAX` plays). Lowest goes
+ *  first. No last use at all is the lowest, whatever the plays. */
+export function evictionScore(lastUsed: number | undefined, plays: number | undefined): number {
+  if (lastUsed === undefined) return Number.NEGATIVE_INFINITY;
+  const counted = Math.min(Math.max(0, Math.floor(plays ?? 0)), POLICY.PLAY_BONUS_MAX);
+  return lastUsed + counted * POLICY.PLAY_BONUS_MS;
+}
+
+/** Cached ids that may be evicted, lowest `evictionScore` first: songs
+ *  played often stay even when not played lately. Never the current track
+ *  or the window. Ties break by id so every platform evicts in the same
+ *  order. */
 export function evictionOrder(input: PolicyInput, lastUsed: ReadonlyMap<string, number>): string[] {
   const keep = protectedIds(input, desiredIds(input));
   const candidates: string[] = [];
   for (const id of input.cached) if (!keep.has(id)) candidates.push(id);
-  const age = (id: string) => lastUsed.get(id) ?? Number.NEGATIVE_INFINITY;
+  const scores = new Map(candidates.map((id) => [id, evictionScore(lastUsed.get(id), input.plays?.get(id))]));
+  const age = (id: string) => scores.get(id)!;
   return candidates.sort((a, b) => {
     const d = age(a) - age(b);
     if (d !== 0 && !Number.isNaN(d)) return d;

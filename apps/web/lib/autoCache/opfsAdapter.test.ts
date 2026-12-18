@@ -189,6 +189,33 @@ describe('opfsAdapter touch, evict, clear', () => {
     await vi.waitFor(async () => expect((await storedIndex()).entries[A.id].lastUsedAt).toBe(5_000));
   });
 
+  it('touch counts a play and keeps the count on disk', async () => {
+    const a = adapter();
+    await a.ready();
+    await a.prefetch(A, signal());
+    expect(a.entries().get(A.id)?.plays).toBe(0);
+    a.touch(A.id);
+    a.touch(A.id);
+    expect(a.entries().get(A.id)?.plays).toBe(2);
+    await vi.waitFor(async () => expect((await storedIndex()).entries[A.id].plays).toBe(2));
+    const again = adapter();
+    await again.ready();
+    expect(again.entries().get(A.id)?.plays).toBe(2);
+  });
+
+  it('a lower cap keeps a song played often over a newer one heard once', async () => {
+    const a = adapter();
+    await a.ready();
+    fetchMock.mockResolvedValueOnce(audio(100));
+    await a.prefetch(A, signal());
+    for (let i = 0; i < 3; i++) a.touch(A.id);
+    clock += 24 * 60 * 60 * 1000;
+    fetchMock.mockResolvedValueOnce(audio(100));
+    await a.prefetch(B, signal());
+    await a.setCap!(100);
+    expect([...a.entries().keys()]).toEqual([A.id]);
+  });
+
   it('evict deletes the file and entry and revokes its URL', async () => {
     const a = adapter();
     await a.ready();

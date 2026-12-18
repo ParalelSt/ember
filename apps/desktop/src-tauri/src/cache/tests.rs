@@ -40,6 +40,7 @@ fn entry(key: &str, bytes: u64, last_used_ms: u64) -> Entry {
         added_ms: last_used_ms,
         mime: None,
         url: None,
+        plays: 0,
     }
 }
 
@@ -222,6 +223,38 @@ fn touching_moves_a_song_to_the_back_of_the_line() {
     // A clock that steps back never makes a song look older than it is.
     idx.touch("a", 5);
     assert_eq!(idx.get("a").map(|e| e.last_used_ms), Some(30));
+}
+
+#[test]
+fn a_song_played_often_outlives_newer_songs_heard_once() {
+    let day = 24 * 60 * 60 * 1000;
+    let mut idx = index_of(&[entry("x", 40, 1000), entry("y", 40, 1000 + 10 * day), entry("z", 40, 1000 + 20 * day)]);
+    for _ in 0..3 {
+        idx.played("x", 1000);
+    }
+    idx.played("y", 1000 + 10 * day);
+    // The same order as the web policy's case table.
+    let order: Vec<&str> = idx.lru_order(&[]).iter().map(|e| e.key.as_str()).collect();
+    assert_eq!(order, ["y", "z", "x"]);
+    assert_eq!(idx.eviction_plan("new", 50, &[], 150, 100), Some(vec!["y".into()]));
+}
+
+#[test]
+fn plays_count_up_to_the_cap_and_persist() {
+    let dir = TempDir::new("plays");
+    let a = entry("youtube:a", 3, 10);
+    fs::write(dir.0.join(&a.file), b"abc").expect("write");
+    write_index(&dir.0, &index_of(&[a])).expect("index");
+    let cache = AudioCache::open(dir.0.clone()).expect("open");
+    cache.played("youtube:a");
+    cache.played("youtube:a");
+    cache.touch("youtube:a");
+    drop(cache);
+    let again = AudioCache::open(dir.0.clone()).expect("reopen");
+    assert_eq!(again.entries()[0].plays, 2);
+    let mut e = entry("k", 1, 0);
+    e.plays = 50;
+    assert_eq!(eviction_score(&e), u64::from(PLAY_BONUS_MAX) * PLAY_BONUS_MS);
 }
 
 #[test]
@@ -412,8 +445,8 @@ fn evict_clear_path_and_stats() {
     assert_eq!(
         cache.entries(),
         vec![
-            EntrySummary { key: "youtube:a".into(), bytes: 3, last_used_ms: 1 },
-            EntrySummary { key: "youtube:b".into(), bytes: 2, last_used_ms: 2 },
+            EntrySummary { key: "youtube:a".into(), bytes: 3, last_used_ms: 1, plays: 0 },
+            EntrySummary { key: "youtube:b".into(), bytes: 2, last_used_ms: 2, plays: 0 },
         ]
     );
     assert_eq!(cache.path_for("youtube:a"), Some(dir.0.join(&a.file)));

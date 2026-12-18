@@ -33,6 +33,8 @@ class AutoCacher(
         val cap: Long
         fun fullyCached(): Set<String>
         fun sizes(): Map<String, Long>
+        /** The current song and the window: the store must not evict them. */
+        fun protect(ids: Set<String>) {}
     }
 
     /** One prefetch. `run` blocks until the song is on disk (returns its
@@ -125,7 +127,9 @@ class AutoCacher(
             cancel()
             return AutoCachePolicy.Action.Idle("nothing").also { lastAction = it }
         }
-        val action = AutoCachePolicy.nextAction(input(s))
+        val input = input(s)
+        store.protect(AutoCachePolicy.protectedFor(input))
+        val action = AutoCachePolicy.nextAction(input)
         lastAction = action
         when (action) {
             is AutoCachePolicy.Action.Start -> start(action.id, s)

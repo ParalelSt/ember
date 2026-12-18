@@ -118,7 +118,11 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
     const s = deps.settings();
     const entries = adapter.entries();
     const sizes = new Map<string, number>();
-    for (const [id, e] of entries) sizes.set(id, e.bytes);
+    const plays = new Map<string, number>();
+    for (const [id, e] of entries) {
+      sizes.set(id, e.bytes);
+      if (e.plays) plays.set(id, e.plays);
+    }
     const expectedBytes = new Map<string, number>();
     for (const t of p.queue) {
       const e = expectedBytesFor(t);
@@ -151,6 +155,7 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
       cap: stats.cap,
       sizes,
       expectedBytes,
+      plays,
       backoffUntil,
       attempts,
       nowMs: now(),
@@ -213,6 +218,9 @@ export function createAutoCacheDriver(deps: DriverDeps): AutoCacheDriver {
     log('result', { id, result: result.kind, drop: ledger.drop });
     if (result.kind === 'gone') deps.onGone?.(id);
     if (result.kind === 'done') {
+      // The song playing was fetched as it played: that play counts.
+      const p = deps.player();
+      if (p.queue[p.index]?.id === id) adapter.touch(id);
       // The real size can beat the estimate (a long upload): trim back under the cap.
       const trim = evictToFit(buildInput(), lastUsedMap(), 0);
       if (trim.evict.length > 0) await adapter.evict(trim.evict);

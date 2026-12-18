@@ -85,7 +85,7 @@ export function prefetchUrlFor(streamUrl: string): string {
   return withPrefetchParam(toAbsolute(base));
 }
 
-interface RawEntry { key?: unknown; bytes?: unknown; lastUsedMs?: unknown }
+interface RawEntry { key?: unknown; bytes?: unknown; lastUsedMs?: unknown; plays?: unknown }
 
 function toEntries(raw: unknown): Map<string, CacheEntry> {
   const m = new Map<string, CacheEntry>();
@@ -94,7 +94,9 @@ function toEntries(raw: unknown): Map<string, CacheEntry> {
     if (typeof r?.key !== 'string') continue;
     const bytes = typeof r.bytes === 'number' && r.bytes >= 0 ? r.bytes : 0;
     const lastUsedAt = typeof r.lastUsedMs === 'number' ? r.lastUsedMs : 0;
-    m.set(r.key, { bytes, lastUsedAt });
+    // An older shell sends no plays: eviction is then by last use alone.
+    const plays = typeof r.plays === 'number' && r.plays >= 0 ? r.plays : 0;
+    m.set(r.key, { bytes, lastUsedAt, plays });
   }
   return m;
 }
@@ -194,7 +196,7 @@ export function createTauriCacheAdapter(deps: TauriCacheDeps = {}): TauriCacheAd
         });
         const result = mapPrefetchOutcome(raw);
         if (result.kind === 'done') {
-          entries.set(track.id, { bytes: result.bytes, lastUsedAt: Date.now() });
+          entries.set(track.id, { bytes: result.bytes, lastUsedAt: Date.now(), plays: 0 });
           // The shell may have evicted older songs to make room.
           await refreshQuietly();
         }
@@ -210,7 +212,7 @@ export function createTauriCacheAdapter(deps: TauriCacheDeps = {}): TauriCacheAd
       if (!available()) return;
       const e = entries.get(id);
       if (!e) return;
-      entries.set(id, { ...e, lastUsedAt: Date.now() });
+      entries.set(id, { ...e, lastUsedAt: Date.now(), plays: (e.plays ?? 0) + 1 });
       void call('cache_touch', { key: id }).catch(() => {});
     },
 

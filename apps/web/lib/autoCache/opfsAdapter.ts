@@ -11,12 +11,12 @@ import {
   writeStreamToOpfs,
 } from '../opfs';
 import type { Track } from '../../types/track';
-import type { FetchResult } from './policy';
+import { evictionScore, type FetchResult } from './policy';
 import { resultForStatus, withPrefetchParam, type CacheAdapter, type CacheEntry } from './adapter';
 
 /** The browser's auto cache, in the Origin Private File System:
  *
- *    cache/index.json        { v: 1, entries: { [id]: { bytes, mime, lastUsedAt, addedAt } } }
+ *    cache/index.json        { v: 1, entries: { [id]: { bytes, mime, lastUsedAt, addedAt, plays? } } }
  *    cache/audio/<name>.bin  one song per file, <name> = encodeURIComponent(id)
  *
  *  Separate from pinned downloads (playlists/ in lib/offline.ts), which it
@@ -43,6 +43,8 @@ interface IndexEntry {
   mime: string;
   lastUsedAt: number;
   addedAt: number;
+  /** Times played since cached; absent in indexes written before it. */
+  plays?: number;
 }
 
 interface CacheIndex {
@@ -231,6 +233,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
       const entry = index.entries[id];
       if (!entry) return;
       entry.lastUsedAt = now();
+      entry.plays = (entry.plays ?? 0) + 1;
       void persist();
     },
 
@@ -239,7 +242,8 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
       let excess = this.stats().bytes - cap;
       if (excess <= 0) return;
       const remove: string[] = [];
-      for (const [id, entry] of [...this.entries()].sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)) {
+      const score = (e: CacheEntry) => evictionScore(e.lastUsedAt, e.plays);
+      for (const [id, entry] of [...this.entries()].sort((a, b) => score(a[1]) - score(b[1]) || (a[0] < b[0] ? -1 : 1))) {
         remove.push(id);
         excess -= entry.bytes;
         if (excess <= 0) break;
@@ -262,7 +266,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
 
     entries() {
       const out = new Map<string, CacheEntry>();
-      for (const [id, e] of Object.entries(index.entries)) out.set(id, { bytes: e.bytes, lastUsedAt: e.lastUsedAt });
+      for (const [id, e] of Object.entries(index.entries)) out.set(id, { bytes: e.bytes, lastUsedAt: e.lastUsedAt, plays: e.plays ?? 0 });
       return out;
     },
 
