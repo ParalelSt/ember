@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/page/EmptyState';
 import { SearchNoResults } from '@/components/search/SearchNoResults';
 import { PageTitle } from '@/components/page/PageTitle';
 import { SectionHeader } from '@/components/page/SectionHeader';
+import { ClearRecentsButton } from '@/components/search/ClearRecentsButton';
 import { cameBySwipe } from '@/lib/tabSwipe';
 import dynamic from 'next/dynamic';
 import { useScrollMemory } from '@/hooks/useScrollMemory';
@@ -40,6 +41,7 @@ function NewSearchPage() {
     trackActions,
     recentTracks,
     removeRecentTrack,
+    clearRecentTracks,
     voice,
     onMicClick,
     view,
@@ -72,7 +74,11 @@ function NewSearchPage() {
 
   const recents = !debouncedQ && recentTracks.length > 0 ? (
     <div className="mt-8 max-w-xl">
-      <SectionHeader title="Recent searches" className="mb-3" />
+      <SectionHeader
+        title="Recent searches"
+        className="mb-3"
+        action={<ClearRecentsButton onClear={() => clearRecentTracks.mutate()} />}
+      />
       <div className="flex flex-col">
         {recentTracks.map((t) => (
           <TrackRow

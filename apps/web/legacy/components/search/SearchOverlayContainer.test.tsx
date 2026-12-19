@@ -68,6 +68,7 @@ vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: vi.fn() }),
 }));
 
 // A fetch that never resolves by default: proves opening and typing never

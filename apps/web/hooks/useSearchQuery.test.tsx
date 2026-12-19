@@ -29,11 +29,12 @@ const trackActions = vi.hoisted(() => ({
 }));
 vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions }));
 
-const recents = vi.hoisted(() => ({ tracks: [] as Track[], removeMutate: vi.fn(), addMutate: vi.fn() }));
+const recents = vi.hoisted(() => ({ tracks: [] as Track[], removeMutate: vi.fn(), clearMutate: vi.fn(), addMutate: vi.fn() }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // The UI reads the streamed search; here it streams whatever the one-shot

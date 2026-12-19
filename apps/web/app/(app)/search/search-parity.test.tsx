@@ -68,6 +68,7 @@ vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: [] }),
   useExecuteAddRecentSearch: () => ({ mutate: vi.fn() }),
   useExecuteRemoveRecentSearch: () => ({ mutate: vi.fn() }),
+  useExecuteClearRecentSearches: () => ({ mutate: vi.fn() }),
 }));
 
 // The UI reads the streamed search; here it streams whatever the one-shot
