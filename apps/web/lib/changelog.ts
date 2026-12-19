@@ -26,6 +26,28 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-19',
+    version: '0.7.59',
+    date: '2026-12-19',
+    title: 'Smoother start',
+    summary: 'Ember opens straight to your saved lists, searches a bit faster, and downloads take less space.',
+    bullets: [
+      'Your library, likes and Home rows show the moment Ember opens, then update in the background.',
+      'Fixed Home sometimes redrawing itself right after it opened.',
+      'Searches and songs that aren\'t downloaded start a little faster.',
+      'Lyrics are saved with your downloads, so they work offline too. The next song\'s lyrics load while the current one plays.',
+      'Downloads and the automatic cache no longer keep the same song twice, and the cache keeps the songs you play most.',
+      'New Data saver switch in Settings > Downloads (Android): about half the storage, at slightly lower sound quality. It\'s off unless you turn it on.',
+      'Big playlists open fast, 50 songs per page, and play or shuffle the whole list.',
+      'Songs that fail to play now try again, or switch to another upload of the same song.',
+      'The friends row on Home shows everyone sharing what they listen to.',
+      'You can paste or drop images and videos into bug reports and feature requests.',
+      'Car and mirroring apps (JLink, SPlay) can use the play, pause and skip buttons again.',
+      'While Ember\'s server updates, you see an "Ember is updating" screen instead of errors.',
+      'Add songs on a playlist is now as wide as the song list.',
+    ],
+  },
+  {
     id: 'cache-size-slider',
     version: '0.7.58',
     date: '2026-12-18',

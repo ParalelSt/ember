@@ -1,3 +1,10 @@
+# 0.7.59: Smoother start (android 0.4.39, ios 0.4.28, windows, macos, linux 0.4.32)
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).** New apps: Android 0.4.39 (versionCode 44), iOS 0.4.28,
+Windows 0.4.32, macOS 0.4.32, Linux 0.4.32. Tags: `android-v0.4.39`,
+`ios-v0.4.28`, `windows-v0.4.32`, `macos-v0.4.32`, `linux-v0.4.32`.
+
 # 0.7.58: Choose your cache size (android 0.4.38, ios 0.4.27, windows, macos, linux 0.4.31)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in
