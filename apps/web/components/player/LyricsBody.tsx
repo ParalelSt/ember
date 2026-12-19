@@ -150,15 +150,9 @@ export function LyricsBody({ active, onClose, showHeader = true, reportOpen: rep
           </div>
         )}
 
-        {current && error && isLyricsNotSaved(error) && (
-          <div className="text-sidebar-foreground/55 text-sm py-12 text-center">
-            {LYRICS_NOT_SAVED_MESSAGE}
-          </div>
-        )}
-
-        {current && error && !isLyricsNotSaved(error) && (
-          <div className="text-destructive text-sm py-12 text-center">
-            Couldn&apos;t fetch lyrics: {(error as Error).message}
+        {current && error && (
+          <div className={`${isLyricsNotSaved(error) ? 'text-sidebar-foreground/55' : 'text-destructive'} text-sm py-12 text-center`}>
+            {isLyricsNotSaved(error) ? LYRICS_NOT_SAVED_MESSAGE : <>Couldn&apos;t fetch lyrics: {(error as Error).message}</>}
           </div>
         )}
 
