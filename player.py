@@ -1127,6 +1127,12 @@ def cmd_album(args):
     }
     json.dump(out, sys.stdout)
 
+def _strip_genius_preamble(text):
+    """Drop the "<N> Contributors[...]<Title> Lyrics" line Genius puts above
+    lyrics that have no [Verse]/[Chorus] headers to anchor on."""
+    return re.sub(r'^\d+\s*Contributors?.*?Lyrics', '', text, count=1, flags=re.S).strip()
+
+
 def cmd_lyrics(args):
     """Fetch lyrics from Genius by direct search + page scrape, no API
     token required. Hits Genius's public /api/search/multi endpoint
@@ -1231,6 +1237,7 @@ def cmd_lyrics(args):
         )
         if m:
             out = out[m.start():].strip()
+        out = _strip_genius_preamble(out)
         # Strip the "<N>Embed" footer Genius appends.
         out = re.sub(r'\d*Embed\s*$', '', out).strip()
         return out or None
