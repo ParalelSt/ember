@@ -16,6 +16,7 @@ import { isPlayableOffline, isUnavailable, playedWalk } from '@/lib/playback/que
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { useUnplayableStore } from '@/stores/useUnplayableStore';
 import type { Track } from '@/types/track';
+import { useOverlayCrumb } from '@/hooks/useOverlayCrumb';
 
 /** The sheet's section headings: "Played", "Couldn't play", "Next up". */
 const SECTION_LABEL = 'px-3 text-[11px] uppercase tracking-widest text-sidebar-foreground/55 mb-1.5';
@@ -30,6 +31,7 @@ interface Props {
  *  rows. Its own store reads (and the playing bars) still update it. */
 export const QueueSheet = memo(function QueueSheet({ open, onOpenChange }: Props) {
   const isDesktop = useIsDesktop();
+  useOverlayCrumb('queue', open);
   const queue = usePlayerStore((s) => s.queue);
   const index = usePlayerStore((s) => s.index);
   const played = usePlayerStore((s) => s.played);

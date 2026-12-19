@@ -1,10 +1,12 @@
 'use client';
 
-import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { experimental_streamedQuery as streamedQuery, skipToken } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/useHydrationSafeQuery';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { logger } from '@/lib/logger/client';
+import { searchCrumbData } from '@/lib/logger/crumbs';
 import { QK } from '@/hooks/useLibrary';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import {
@@ -148,6 +150,15 @@ export function useSearchQuery(initialQ = '') {
       setPinned({ q: debouncedQ, own: liveOwn });
     }
   }, [settled, pinned, debouncedQ, liveOwn]);
+  // One crumb per settled search (or one that failed): the length and the
+  // counts, never the words. Not for the empty query (the Trending list).
+  const loggedSearch = useRef<string | null>(null);
+  useEffect(() => {
+    if (!debouncedQ || loggedSearch.current === debouncedQ) return;
+    if (!settled && !error) return;
+    loggedSearch.current = debouncedQ;
+    logger.breadcrumb('search', 'search submitted', searchCrumbData(debouncedQ, parts, error ? statusOf(error) ?? 0 : undefined));
+  }, [settled, error, debouncedQ, parts]);
   const own = pinned?.q === debouncedQ ? pinned.own : liveOwn;
   const view = useMemo(() => buildSearchView(debouncedQ, parts ?? EMPTY_SEARCH_PARTS, own), [debouncedQ, parts, own]);
   const data = view.tracks;

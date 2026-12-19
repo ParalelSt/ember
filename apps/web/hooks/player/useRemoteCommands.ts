@@ -6,6 +6,7 @@ import { localArtFor } from '@/lib/offlineNative';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { isLiveTrack } from '@/lib/radio/station';
 import { usePlayerStore } from '@/stores/usePlayerStore';
+import { skipCrumb } from '@/lib/logger/crumbs';
 import type { Track } from '@/types/track';
 
 /** OS / remote transport wiring: the lock screen, the notification, Bluetooth
@@ -53,8 +54,8 @@ export function useRemoteCommands({
     b.setRemoteCommands({
       play: () => backendRef.current?.play(),
       pause: () => backendRef.current?.pause(),
-      next: () => nextRef.current(),
-      prev: () => prevRef.current(),
+      next: () => { skipCrumb('next', 'user', 'media'); nextRef.current(); },
+      prev: () => { skipCrumb('previous', 'user', 'media'); prevRef.current(); },
       // A live station has nowhere to seek to (the lock screen's scrubber).
       seek: (sec) => {
         const st = usePlayerStore.getState();

@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import { useUiStore } from '@/stores/useUiStore';
+import { useOverlayCrumb } from '@/hooks/useOverlayCrumb';
 import { LyricsBody } from './LyricsBody';
 
 /** The panel's width (was `w-md max-w-[40vw]`). The app layout reads it
@@ -29,6 +30,7 @@ const FULL_HEIGHT: CSSProperties = {
 export function LyricsPanel() {
   const open = useUiStore((s) => s.lyricsOpen);
   const setOpen = useUiStore((s) => s.setLyricsOpen);
+  useOverlayCrumb('lyrics', open);
 
   if (!open) return null;
 

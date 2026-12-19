@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCallback, useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { useBackDismiss } from './useBackDismiss';
@@ -181,3 +181,29 @@ describe('useBackDismiss', () => {
     expect(fake.index).toBe(3);
   });
 });
+
+describe('useBackDismiss: overlay breadcrumbs', () => {
+  it('a named overlay logs opening and closing; an unnamed one logs nothing', async () => {
+    const { logger } = await import('@/lib/logger/client');
+    const spy = vi.spyOn(logger, 'breadcrumb');
+    try {
+      const { rerender } = renderHook(({ open, name }: { open: boolean; name?: 'now playing' }) => useBackDismiss(open, noop, name), {
+        initialProps: { open: false, name: 'now playing' },
+      });
+      rerender({ open: true, name: 'now playing' });
+      rerender({ open: false, name: 'now playing' });
+      expect(spy.mock.calls.filter((c) => c[0] === 'overlay')).toEqual([
+        ['overlay', 'open', { name: 'now playing' }],
+        ['overlay', 'close', { name: 'now playing' }],
+      ]);
+      spy.mockClear();
+      const plain = renderHook(({ open }: { open: boolean }) => useBackDismiss(open, noop), { initialProps: { open: false } });
+      plain.rerender({ open: true });
+      expect(spy.mock.calls.filter((c) => c[0] === 'overlay')).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+function noop() {}

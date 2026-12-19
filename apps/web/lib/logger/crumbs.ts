@@ -1,6 +1,7 @@
 'use client';
 
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { usePlayerStore } from '@/stores/usePlayerStore';
 import { connectivityStore, type Connectivity } from '@/stores/useConnectivity';
 import { logger } from './client';
 
@@ -83,6 +84,17 @@ export function connectivityCrumb(from: Connectivity, to: Connectivity, ms: numb
   return { message: `connection ${to}`, data: { from, ms } };
 }
 
+type PlayerModes = Pick<ReturnType<typeof usePlayerStore.getState>, 'shuffle' | 'loopMode'>;
+
+/** Shuffle and loop changing, from any button (the app, the notification,
+ *  the car mirrored into the store). */
+export function playerModeCrumbs(prev: PlayerModes, next: PlayerModes): Crumb[] {
+  const out: Crumb[] = [];
+  if (prev.shuffle !== next.shuffle) out.push({ message: 'shuffle', data: { on: next.shuffle } });
+  if (prev.loopMode !== next.loopMode) out.push({ message: 'loop', data: { mode: next.loopMode } });
+  return out;
+}
+
 let installed = false;
 
 /** Idempotent. Started next to logger.boot() (components/LoggerInit.tsx). */
@@ -93,6 +105,11 @@ export function installStoreCrumbs(now: () => number = Date.now): () => void {
     for (const c of offlineCrumbs(prev, next)) logger.breadcrumb('offline', c.message, c.data);
     const started = Object.keys(next.inFlight).some((id) => !prev.inFlight[id]);
     if (started && prev.hydrated) void logStorageEstimate();
+  });
+  const offPlayer = usePlayerStore.subscribe((next, prev) => {
+    // The saved modes coming back at start are not a change.
+    if (usePlayerStore.persist?.hasHydrated && !usePlayerStore.persist.hasHydrated()) return;
+    for (const c of playerModeCrumbs(prev, next)) logger.breadcrumb('playback', c.message, c.data);
   });
   let status = connectivityStore.getState().status;
   let since = now();
@@ -109,6 +126,7 @@ export function installStoreCrumbs(now: () => number = Date.now): () => void {
   });
   return () => {
     offOffline();
+    offPlayer();
     offConnectivity();
     installed = false;
   };
@@ -126,4 +144,52 @@ async function logStorageEstimate(): Promise<void> {
   } catch {
     // Unsupported or denied: no crumb.
   }
+}
+
+/** Why the player moved on: the listener (a button, a media key, another
+ *  device), the song ending, or a song that could not play. */
+export type SkipReason = 'user' | 'auto' | 'error';
+
+/** A skip, with the song being left (an id, never a title). `via` says
+ *  which control when it was not the app's own button. */
+export function skipCrumb(direction: 'next' | 'previous', reason: SkipReason, via?: 'media' | 'remote'): void {
+  const st = usePlayerStore.getState();
+  logger.breadcrumb('playback', `skip ${direction}`, {
+    reason,
+    ...(via ? { via } : {}),
+    trackId: st.queue[st.index]?.id ?? null,
+  });
+}
+
+/** A new queue: what kind of list it came from and how long it is, never
+ *  its name, the search text or the titles. */
+export function queueCrumb(context: { type: string } | null, length: number, at: number, via?: 'remote'): void {
+  logger.breadcrumb('playback', 'queue replaced', {
+    context: context?.type ?? 'single',
+    length,
+    at,
+    ...(via ? { via } : {}),
+  });
+}
+
+interface SearchCounts {
+  uploads: unknown[] | null;
+  artists: unknown[] | null;
+  songs: unknown[] | null;
+  videos: unknown[] | null;
+  error: { status: number } | null;
+}
+
+/** A search that settled: how long the query was and how much came back,
+ *  never the words. */
+export function searchCrumbData(q: string, parts: SearchCounts | null | undefined, failedStatus?: number): Record<string, unknown> {
+  const n = (list: unknown[] | null | undefined) => list?.length ?? 0;
+  return {
+    length: q.length,
+    uploads: n(parts?.uploads),
+    artists: n(parts?.artists),
+    songs: n(parts?.songs),
+    videos: n(parts?.videos),
+    ...(failedStatus !== undefined ? { failed: failedStatus } : parts?.error ? { failed: parts.error.status } : {}),
+  };
 }

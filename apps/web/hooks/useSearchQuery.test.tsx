@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { logger } from '@/lib/logger/client';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor, act } from '@testing-library/react';
@@ -285,5 +286,25 @@ describe('useSearchQuery: results stay put after playing one', () => {
     const other = renderHook(() => useSearchQuery('two'), { wrapper });
     await waitFor(() => expect(other.result.current.view.tracks.length).toBe(2));
     expect(other.result.current.view.tracks[0].id).toBe('youtube:b');
+  });
+});
+
+describe('useSearchQuery: breadcrumb', () => {
+  it('one crumb per settled search, with the length and counts but never the words', async () => {
+    const spy = vi.spyOn(logger, 'breadcrumb');
+    try {
+      api.search.mockResolvedValue({ tracks: [makeTrack(), makeTrack({ id: 'youtube:b2' })] });
+      const { result, rerender } = renderHook(() => useSearchQuery(), { wrapper });
+      act(() => result.current.setQ('my secret words'));
+      await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === 'search submitted')).toBe(true));
+      rerender();
+      const calls = spy.mock.calls.filter((c) => c[1] === 'search submitted');
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toBe('search');
+      expect(calls[0][2]).toMatchObject({ length: 15 });
+      expect(JSON.stringify(spy.mock.calls)).not.toContain('secret');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

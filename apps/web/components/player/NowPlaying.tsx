@@ -66,7 +66,7 @@ export function NowPlaying() {
   // Android/browser Back closes the full-screen player instead of leaving
   // the site while it's open. setOpen from Zustand is stable, so close is too.
   const close = useCallback(() => setOpen(false), [setOpen]);
-  useBackDismiss(open, close);
+  useBackDismiss(open, close, 'now playing');
   const focus = useUiStore((s) => s.nowPlayingFocus);
   const setFocus = useUiStore((s) => s.setNowPlayingFocus);
   const { current, isPlaying, duration, toggle, next, prev, seek, retry, startRadio } = usePlayer();

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { usePlayerStore } from '@/stores/usePlayerStore';
 import { connectivityStore } from '@/stores/useConnectivity';
 import type { PinStatus } from '@/lib/offlineNative';
 import { logger } from './client';
@@ -106,5 +107,51 @@ describe('installStoreCrumbs', () => {
     expect(mine[1].data).toMatchObject({ reason: 'storage' });
     expect(mine[3].data).toEqual({ from: 'server-down', ms: 60_000 });
     expect(mine.every((e) => e.kind === 'breadcrumb')).toBe(true);
+  });
+});
+
+describe('player crumbs', () => {
+  it('shuffle and loop changes', async () => {
+    const { playerModeCrumbs } = await import('./crumbs');
+    expect(playerModeCrumbs({ shuffle: false, loopMode: 'off' }, { shuffle: true, loopMode: 'all' })).toEqual([
+      { message: 'shuffle', data: { on: true } },
+      { message: 'loop', data: { mode: 'all' } },
+    ]);
+    expect(playerModeCrumbs({ shuffle: true, loopMode: 'one' }, { shuffle: true, loopMode: 'one' })).toEqual([]);
+  });
+
+  it('the installed listener logs a shuffle toggle from the store', () => {
+    const off = installStoreCrumbs();
+    try {
+      usePlayerStore.setState({ shuffle: false, loopMode: 'off' });
+      usePlayerStore.getState().toggleShuffle();
+      usePlayerStore.getState().cycleLoopMode();
+      const last = logger.snapshot().current.filter((e) => e.category === 'playback').slice(-2);
+      expect(last.map((e) => e.message)).toEqual(['shuffle', 'loop']);
+      expect(last[0].data).toEqual({ on: true });
+    } finally {
+      off();
+    }
+  });
+
+  it('queue and skip crumbs carry ids and counts only', async () => {
+    const { queueCrumb, skipCrumb } = await import('./crumbs');
+    usePlayerStore.setState({ queue: [{ id: 'youtube:x', title: 'Hidden title' } as never], index: 0 });
+    queueCrumb({ type: 'search' }, 1, 0);
+    skipCrumb('next', 'error');
+    const [q, s] = logger.snapshot().current.slice(-2);
+    expect(q).toMatchObject({ category: 'playback', message: 'queue replaced', data: { context: 'search', length: 1, at: 0 } });
+    expect(s).toMatchObject({ message: 'skip next', data: { reason: 'error', trackId: 'youtube:x' } });
+    expect(JSON.stringify([q, s])).not.toContain('Hidden');
+  });
+});
+
+describe('searchCrumbData', () => {
+  it('the query length and the counts, never the words', async () => {
+    const { searchCrumbData } = await import('./crumbs');
+    const data = searchCrumbData('secret words', { uploads: [], artists: [1, 2], songs: [1, 2, 3], videos: null, error: null });
+    expect(data).toEqual({ length: 12, uploads: 0, artists: 2, songs: 3, videos: 0 });
+    expect(searchCrumbData('abc', null, 429)).toMatchObject({ length: 3, failed: 429 });
+    expect(JSON.stringify(data)).not.toContain('secret');
   });
 });

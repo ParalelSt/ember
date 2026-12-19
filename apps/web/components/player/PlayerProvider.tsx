@@ -33,6 +33,7 @@ import {
   showUnplayable,
 } from '@/stores/useUnplayableStore';
 import { logger } from '@/lib/logger/client';
+import { queueCrumb, skipCrumb } from '@/lib/logger/crumbs';
 import { onAccountPlaybackCleared } from '@/lib/playback/accountPlayback';
 import { detectShell } from '@/lib/playback/detectShell';
 import { chooseDuration } from '@/lib/playback/chooseDuration';
@@ -637,6 +638,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           backendRef.current?.play();
           return;
         }
+        skipCrumb('next', 'auto');
         nextRef.current();
       },
       // onPlay/onPause fire for every real backend transition: user toggle,
@@ -1595,6 +1597,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const move = nextIndex(navState());
     if (move && nextPlayable(st.queue, move.index, 1, st.loopMode === 'all').index >= 0) {
       announce([notice]);
+      skipCrumb('next', 'error');
       nextRef.current();
       return;
     }
@@ -1618,6 +1621,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     awaitingRadioRef.current = null;
     if (added > 0 && nextPlayable(st.queue, st.index + 1, 1, false).index >= 0) {
       announce([waiting]);
+      skipCrumb('next', 'error');
       nextRef.current();
     } else {
       announce([{ ...waiting, outcome: 'stopped' }]);
@@ -1800,6 +1804,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // Size of the curated list, before radio extends it.
     const baseCount = queue.length;
     loadAndPlay(track, opts?.autoplay ?? true, { list: queue, context, baseCount }, { at: i, ...(opts?.startAt !== undefined ? { startAt: opts.startAt } : {}) });
+    if (!sameList) queueCrumb(context, queue.length, i);
     usePlayerStore.setState({
       queue,
       index: i,
@@ -1897,8 +1902,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const userPlayAt = useCallback((i: number) => { dismissUnplayable(); playAt(i); }, [playAt]);
   const userPlayBack = useCallback((steps: number) => { dismissUnplayable(); playBack(steps); }, [playBack]);
   const userToggle = useCallback(() => { dismissUnplayable(); toggle(); }, [toggle]);
-  const userNext = useCallback(() => { dismissUnplayable(); next(); }, [next]);
-  const userPrev = useCallback(() => { dismissUnplayable(); prev(); }, [prev]);
+  const userNext = useCallback(() => { dismissUnplayable(); skipCrumb('next', 'user'); next(); }, [next]);
+  const userPrev = useCallback(() => { dismissUnplayable(); skipCrumb('previous', 'user'); prev(); }, [prev]);
   const retry = useCallback(() => {
     dismissUnplayable();
     userInteracted.current = true;
@@ -1939,8 +1944,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (st.queue[st.index]) backendRef.current?.play();
       },
       pause: () => backendRef.current?.pause(),
-      next: () => nextRef.current(),
-      prev: () => prevRef.current(),
+      next: () => { skipCrumb('next', 'user', 'remote'); nextRef.current(); },
+      prev: () => { skipCrumb('previous', 'user', 'remote'); prevRef.current(); },
       seek,
       playAt,
       playTrack: (track, list, ctx) => {
@@ -1963,6 +1968,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const context: PlaybackContext = ctx ?? { type: 'single' };
         const baseCount = tracks.length;
         loadAndPlay(track, o.autoplay, { list: tracks, context, baseCount }, { at: index, startAt: o.startAt });
+        queueCrumb(context, tracks.length, index, 'remote');
         // Shuffle stays as it was here; turning it off keeps this order.
         usePlayerStore.setState({ queue: tracks, index, context, baseCount, orderBackup: st.shuffle ? tracks.slice() : null });
       },

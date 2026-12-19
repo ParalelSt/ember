@@ -18,6 +18,7 @@ import {
   initOutputs,
   openCastPicker,
   openSystemPicker,
+  outputCrumb,
   providerFor,
   refreshOutputs,
   setRemoteMoves,
@@ -26,6 +27,7 @@ import { useRemoteStore } from '@/stores/useRemoteStore';
 import { useOutputStore } from '@/stores/useOutputStore';
 import { useCastStore } from '@/stores/useCastStore';
 import type { AudioBackend } from '@/lib/playback/types';
+import type { OutputSnapshot } from './types';
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -298,5 +300,22 @@ describe('your devices', () => {
     await openCastPicker();
     expect(order).toEqual(['moveHere', 'cast']);
     off();
+  });
+});
+
+describe('outputCrumb', () => {
+  const snap = (currentId: string | null, currentKind: OutputSnapshot['currentKind']): OutputSnapshot => ({
+    devices: [], currentId, currentName: 'Private headset name', currentKind, systemPicker: null,
+  });
+
+  it('says the kinds when the output changes, never the name or id', () => {
+    const crumb = outputCrumb({ platform: 'android', currentId: 'a', currentKind: 'phone' }, snap('b', 'bluetooth'));
+    expect(crumb).toEqual({ from: 'phone', to: 'bluetooth', platform: 'android' });
+    expect(JSON.stringify(crumb)).not.toMatch(/Private|"b"/);
+  });
+
+  it('nothing for the first snapshot or the same output again', () => {
+    expect(outputCrumb({ platform: null, currentId: null, currentKind: null }, snap('a', 'phone'))).toBeNull();
+    expect(outputCrumb({ platform: 'web', currentId: 'a', currentKind: 'speaker' }, snap('a', 'speaker'))).toBeNull();
   });
 });
