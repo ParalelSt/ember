@@ -412,3 +412,46 @@ describe('ClientLogger: no tokens or codes in a report', () => {
     expect(previous[2].data).toEqual({ label: 'Join', route: '/playlist/join/:id' });
   });
 });
+
+describe('ClientLogger: lifecycle and network crumbs', () => {
+  const setVisibility = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('hidden then visible with the time away, and the hidden crumb reaches the archive', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    setVisibility('hidden');
+    expect(window.localStorage.getItem('ember.logs.last')).toContain('"hidden"');
+    vi.advanceTimersByTime(42_000);
+    setVisibility('visible');
+    const crumbs = fresh.snapshot().current.filter((e) => e.category === 'lifecycle');
+    expect(crumbs.map((e) => e.message)).toEqual(['hidden', 'visible']);
+    expect(crumbs[1].data).toEqual({ awayMs: 42_000 });
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('online, offline, pause and resume, each at most once a second', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    for (let i = 0; i < 5; i++) {
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    }
+    document.dispatchEvent(new Event('pause'));
+    document.dispatchEvent(new Event('resume'));
+    vi.advanceTimersByTime(1500);
+    window.dispatchEvent(new Event('offline'));
+    const msgs = fresh.snapshot().current
+      .filter((e) => e.category === 'network' || e.category === 'lifecycle')
+      .map((e) => e.message);
+    expect(msgs).toEqual(['browser offline', 'browser online', 'app pause', 'app resume', 'browser offline']);
+    expect(fresh.snapshot().current.every((e) => e.kind !== 'error')).toBe(true);
+  });
+});

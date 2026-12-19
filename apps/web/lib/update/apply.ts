@@ -126,6 +126,7 @@ export async function releaseReload(
   wanted: () => boolean = shellSwWanted,
 ): Promise<void> {
   if (wanted()) await takeOver().catch(() => false);
+  logger.breadcrumb('lifecycle', 'reload for update');
   reload();
 }
 

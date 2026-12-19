@@ -29,6 +29,7 @@ export const CATEGORY_CAPS: Record<string, number> = { console: 100, cache: 60, 
 const STORAGE_KEY = 'ember.logs.last';
 const STORAGE_MAX_BYTES = 256 * 1024; // ~256 KB
 const CONSOLE_DEDUPE_MS = 1000;
+const LIFECYCLE_DEDUPE_MS = 1000;
 /** Most console texts remembered for the dedupe. Only the last second
  *  counts, and messages that carry ids or URLs are each new, so on a long
  *  session the map grew without end. */
@@ -93,9 +94,11 @@ class ClientLogger {
       this.error('js', msg, { reason: safeJson(reason) }, err);
     });
 
-    // Flush ring buffer to localStorage on tab hide / close.
+    // Flush ring buffer to localStorage on tab hide / close. The hidden
+    // crumb goes in first, so the archive ends with it.
     window.addEventListener('pagehide', () => this.flush());
     window.addEventListener('visibilitychange', () => {
+      this.recordVisibility(document.visibilityState === 'hidden');
       if (document.visibilityState === 'hidden') this.flush();
     });
 
@@ -103,7 +106,45 @@ class ClientLogger {
     this.installConsoleBreadcrumbs();
     this.installClickBreadcrumbs();
     this.installRouteBreadcrumbs();
+    this.installLifecycleBreadcrumbs();
     this.refreshStorageEstimate();
+  }
+
+  /** When the page went to the background, for the time away on return. */
+  private hiddenAt: number | null = null;
+  /** message -> ts of its last record, for the lifecycle and network dedupe
+   *  (Android flaps online and offline, and fires pause with hidden). */
+  private lifecycleSeen = new Map<string, number>();
+
+  private recordVisibility(hidden: boolean): void {
+    if (hidden) {
+      if (this.hiddenAt !== null) return;
+      this.hiddenAt = Date.now();
+      this.breadcrumb('lifecycle', 'hidden');
+      return;
+    }
+    if (this.hiddenAt === null) return;
+    const awayMs = Date.now() - this.hiddenAt;
+    this.hiddenAt = null;
+    this.breadcrumb('lifecycle', 'visible', { awayMs });
+  }
+
+  /** The browser's online and offline events, and the Android app's pause
+   *  and resume (Capacitor fires them on document; so does a page coming
+   *  out of a freeze). Each message at most once a second. */
+  private installLifecycleBreadcrumbs(): void {
+    const once = (category: string, message: string) => {
+      const key = `${category}:${message}`;
+      const now = Date.now();
+      const last = this.lifecycleSeen.get(key);
+      if (last !== undefined && now - last < LIFECYCLE_DEDUPE_MS) return;
+      this.lifecycleSeen.set(key, now);
+      this.breadcrumb(category, message);
+    };
+    window.addEventListener('online', () => once('network', 'browser online'));
+    window.addEventListener('offline', () => once('network', 'browser offline'));
+    document.addEventListener('pause', () => once('lifecycle', 'app pause'));
+    document.addEventListener('resume', () => once('lifecycle', 'app resume'));
   }
 
   /** Fields the store layer has no home for (only backendKind today). Merged
