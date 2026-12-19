@@ -102,3 +102,28 @@ describe('scrubServerEntry', () => {
     expect(scrubServerEntry(entry('cookie: pb_auth=abc')).data).toBe('cookie: [scrubbed]');
   });
 });
+
+describe('scrubText: base64url', () => {
+  it('catches a QR sign-in token and an invite code, with or without - and _', () => {
+    for (const secret of [
+      'Ab3_dE-fGh1jK2lMn3oPq4rSt5uVw6xYz7AbCdEfGhI',
+      'Zx9-yW8_vU7tS6rQ5pO4nM3lK2jI1hGf',
+      'Zx9ayW8bvU7tS6rQ5pO4nM3lK2jI1hGf',
+    ]) {
+      const out = scrubText(`GET /link/${secret} 200`);
+      expect(out).not.toContain(secret);
+      expect(out).toContain('/link/[scrubbed]');
+    }
+  });
+
+  it('leaves kebab-case file names and short ids readable', () => {
+    for (const line of [
+      'at fetchServerResponse (node_modules/next/dist/client/components/router-reducer/fetch-server-response.js:12:3)',
+      'chunk /_next/static/chunks/0d3a_next_dist_compiled_react-dom_1e674e59._.js failed',
+      'album MPREb_abc123DEF45 and channel UCabcdefGHIJ1234567890ab',
+      'session 3f0e2c1a-9b8d-4e7f-a6b5-c4d3e2f1a0b9',
+    ]) {
+      expect(scrubText(line)).toBe(line);
+    }
+  });
+});

@@ -317,3 +317,56 @@ describe('ClientLogger: stale chunk load failure', () => {
     expect(fresh.snapshot().current.at(-1)).toMatchObject({ kind: 'error' });
   });
 });
+
+describe('ClientLogger: no tokens or codes in a report', () => {
+  const TOKEN = 'Ab3_dE-fGh1jK2lMn3oPq4rSt5uVw6xYz7AbCdEfGhI';
+  const CODE = 'Zx9-yW8_vU7tS6rQ5pO4nM3lK2jI1hGf';
+
+  it('shapes route crumbs, click routes and the context route; an entity page keeps only its id', () => {
+    logger.boot();
+    const start = window.location.pathname;
+    const btn = document.createElement('button');
+    btn.setAttribute('aria-label', 'Approve');
+    document.body.appendChild(btn);
+    try {
+      history.pushState({}, '', `/link/${TOKEN}`);
+      btn.click();
+      history.pushState({}, '', `/playlist/join/${CODE}`);
+      btn.click();
+      const snap = logger.snapshot();
+      window.dispatchEvent(new Event('pagehide'));
+      const all = JSON.stringify(snap) + (window.localStorage.getItem('ember.logs.last') ?? '');
+      expect(all).not.toContain(TOKEN);
+      expect(all).not.toContain(CODE);
+      const routes = snap.current.filter((e) => e.category === 'route').map((e) => e.message);
+      expect(routes).toEqual(expect.arrayContaining(['/link/:id', '/playlist/join/:id']));
+      expect(snap.context.route).toBe('/playlist/join/:id');
+      const clicks = snap.current.filter((e) => e.category === 'ui' && e.message === 'click');
+      expect(clicks.map((e) => (e.data as { route: string }).route)).toEqual(['/link/:id', '/playlist/join/:id']);
+
+      history.pushState({}, '', '/album/MPREb_abc');
+      const album = logger.snapshot().current.at(-1)!;
+      expect(album).toMatchObject({ category: 'route', message: '/album/:id', data: { id: 'MPREb_abc' } });
+    } finally {
+      document.body.removeChild(btn);
+      history.pushState({}, '', start);
+    }
+  });
+
+  it('shapes the raw routes an older build left in the previous session archive', async () => {
+    window.localStorage.setItem('ember.logs.last', JSON.stringify([
+      { ts: 1, kind: 'breadcrumb', level: 'info', category: 'route', message: `/link/${TOKEN}`, sessionId: 'old' },
+      { ts: 2, kind: 'breadcrumb', level: 'info', category: 'route', message: '/album/MPREb_abc', sessionId: 'old' },
+      { ts: 3, kind: 'breadcrumb', level: 'info', category: 'ui', message: 'click', data: { label: 'Join', route: `/playlist/join/${CODE}` }, sessionId: 'old' },
+    ]));
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    const { previous } = fresh.snapshot();
+    expect(JSON.stringify(previous)).not.toContain(TOKEN);
+    expect(JSON.stringify(previous)).not.toContain(CODE);
+    expect(previous.map((e) => e.message)).toEqual(['/link/:id', '/album/:id', 'click']);
+    expect(previous[1].data).toEqual({ id: 'MPREb_abc' });
+    expect(previous[2].data).toEqual({ label: 'Join', route: '/playlist/join/:id' });
+  });
+});

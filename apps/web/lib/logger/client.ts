@@ -8,6 +8,7 @@ import { scrub } from './sanitize';
 import { maybeAutoReport } from '@/lib/autoReport';
 import { failedChunkUrl, installNavigationIntent, isChunkLoadError, reloadForChunkFailure } from '@/lib/chunkReload';
 import { routeShape } from '@/lib/perf/route';
+import { crumbRoute } from './shape';
 
 /** Hears every route change: the new path, the one before, and whether it
  *  came from pushState or back/forward (lib/perf/client.ts). */
@@ -60,7 +61,7 @@ class ClientLogger {
     // Hydrate previous-session archive.
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) this.previous = JSON.parse(raw) as LogEntry[];
+      if (raw) this.previous = cleanArchive(JSON.parse(raw) as LogEntry[]);
     } catch {
       // Corrupt / quota / disabled storage, start empty.
       this.previous = [];
@@ -155,14 +156,14 @@ class ClientLogger {
           label: navLink.getAttribute('data-nav'),
           to: routeShape(navLink.getAttribute('href') ?? ''),
           ...(area ? { area } : {}),
-          route: window.location.pathname,
+          route: routeShape(window.location.pathname),
         });
         return;
       }
       const el = target?.closest('button[aria-label], a[aria-label]');
       const label = el?.getAttribute('aria-label');
       if (!label) return;
-      this.breadcrumb('ui', 'click', { label, route: window.location.pathname });
+      this.breadcrumb('ui', 'click', { label, route: routeShape(window.location.pathname) });
     }, { capture: true });
   }
 
@@ -183,14 +184,14 @@ class ClientLogger {
    *  from (nothing else should call breadcrumb('route', ...)). */
   private installRouteBreadcrumbs(): void {
     this.lastRoute = window.location.pathname;
-    this.breadcrumb('route', this.lastRoute);
+    this.routeCrumb(this.lastRoute);
 
     const recordIfChanged = (how: 'push' | 'pop') => {
       const path = window.location.pathname;
       if (path === this.lastRoute) return;
       const from = this.lastRoute;
       this.lastRoute = path;
-      this.breadcrumb('route', path);
+      this.routeCrumb(path);
       for (const fn of this.routeListeners) {
         try {
           fn(path, from, how);
@@ -206,6 +207,14 @@ class ClientLogger {
       origPushState(...args);
       recordIfChanged('push');
     }) as History['pushState'];
+  }
+
+  /** The shaped route (`/album/:id`), with the id kept only for an entity
+   *  page: a QR sign-in token or an invite code in the path is never written
+   *  down (lib/logger/shape.ts). */
+  private routeCrumb(path: string): void {
+    const { route, id } = crumbRoute(path);
+    this.breadcrumb('route', route, id ? { id } : undefined);
   }
 
   private refreshStorageEstimate(): void {
@@ -303,7 +312,7 @@ class ClientLogger {
       platform: navigator.platform ?? '',
       language: navigator.language ?? '',
       online: navigator.onLine,
-      route: window.location.pathname,
+      route: routeShape(window.location.pathname),
       viewport: { w: window.innerWidth, h: window.innerHeight },
       track: track ? { id: track.id, source: track.source, title: track.title } : null,
       queue: { index: player.index, length: player.queue.length },
@@ -359,6 +368,28 @@ class ClientLogger {
       // Quota / disabled, skip silently. Current session still works.
     }
   }
+}
+
+/** The previous session's ring as an older build flushed it: its route
+ *  crumbs and click routes were raw paths (a QR sign-in token, an invite
+ *  code). Shaped again on the way in, so no report sends one. */
+function cleanArchive(entries: LogEntry[]): LogEntry[] {
+  if (!Array.isArray(entries)) return [];
+  return entries.map((e) => {
+    if (!e || typeof e !== 'object') return e;
+    let out = e;
+    if (e.category === 'route' && typeof e.message === 'string' && e.message.startsWith('/')) {
+      const { route, id } = crumbRoute(e.message);
+      out = { ...out, message: route };
+      if (id) out.data = { id };
+      else delete out.data;
+    }
+    const data = out.data as Record<string, unknown> | undefined;
+    if (data && typeof data === 'object' && typeof data.route === 'string') {
+      out = { ...out, data: { ...data, route: routeShape(data.route) } };
+    }
+    return out;
+  });
 }
 
 function readAppVersion(): string {

@@ -3,6 +3,7 @@ import type { AddPosition } from '@/lib/carlist';
 import { MAX_BULK, type CopyOutcome } from '@/lib/playlistCopy';
 import type { CandidatePerson, CollabState, InvitePreview } from '@/lib/collab';
 import { logger } from '@/lib/logger/client';
+import { logPath } from '@/lib/logger/shape';
 import { isPublicPage } from '@/lib/publicPaths';
 import { sessionExpired } from '@/lib/sessionExpired';
 import { GATEWAY_STATUSES, NO_ANSWER_MESSAGE, connectionOk } from '@/lib/connectionBlip';
@@ -153,13 +154,15 @@ function httpFailure(res: Response, data: unknown, method: string, path: string,
   // lets triage line up this client-side entry with the matching
   // server-side withRequestLog entry for the same request.
   const reqId = res.headers.get('x-request-id') || undefined;
-  const entry = { method, path, status: res.status, body: err.error, reqId };
+  // Query values (search text) never go into the ring: only their keys.
+  const logged = logPath(path);
+  const entry = { method, path: logged, status: res.status, body: err.error, reqId };
   // A 401 is an answer too (the session is gone), not a fault: as an error
   // it sent an automatic bug report per call (bughunt V5). So is a 429:
   // the route's own limit said no, which the server logs as a warning too
   // (withRequestLog).
-  if (res.status === 401 || res.status === 429 || expected?.includes(res.status)) logger.warn('api', `${method} ${path} → ${res.status}`, entry);
-  else logger.error('api', `${method} ${path} → ${res.status}`, entry);
+  if (res.status === 401 || res.status === 429 || expected?.includes(res.status)) logger.warn('api', `${method} ${logged} → ${res.status}`, entry);
+  else logger.error('api', `${method} ${logged} → ${res.status}`, entry);
   // Attach the HTTP status so callers can branch on it (e.g. 409 = already
   // in the playlist → a friendly toast instead of the raw server text).
   const error = new Error(err.error || `Request failed: ${res.status}`) as Error & { status?: number; body?: unknown };
@@ -232,16 +235,17 @@ async function req<T>(path: string, { method = 'GET', body, signal, expected, ba
     // `network` tells autoReport this is a possible blip, not a fault on its
     // own.
     const aborted = isAbort(failure, signal);
-    const entry = { method, path, network: !aborted, ...failureCause(failure, startedAt) };
+    const logged = logPath(path);
+    const entry = { method, path: logged, network: !aborted, ...failureCause(failure, startedAt) };
     if (!aborted && attempt < retryDelays.length) {
-      logger.warn('api', `${method} ${path} network error, retrying`, { ...entry, attempt: attempt + 1 });
+      logger.warn('api', `${method} ${logged} network error, retrying`, { ...entry, attempt: attempt + 1 });
       await sleep(retryDelays[attempt]);
       continue;
     }
     if (background) {
-      logger.warn('api', `${method} ${path} network error`, entry);
+      logger.warn('api', `${method} ${logged} network error`, entry);
     } else {
-      logger.error('api', `${method} ${path} network error`, entry, failure as Error);
+      logger.error('api', `${method} ${logged} network error`, entry, failure as Error);
     }
     // No answer after the retries: the connectivity store checks whether
     // Ember is down or the device is offline (stores/useConnectivity).
@@ -365,13 +369,14 @@ export async function* searchStream(q: string, signal?: AbortSignal): AsyncGener
       break;
     } catch (e) {
       const aborted = isAbort(e, signal);
-      const entry = { method: 'GET', path, network: true, ...failureCause(e, startedAt) };
+      const logged = logPath(path);
+      const entry = { method: 'GET', path: logged, network: true, ...failureCause(e, startedAt) };
       if (!aborted && attempt < NETWORK_RETRY_DELAYS_MS.length) {
-        logger.warn('api', `GET ${path} network error, retrying`, { ...entry, attempt: attempt + 1 });
+        logger.warn('api', `GET ${logged} network error, retrying`, { ...entry, attempt: attempt + 1 });
         await sleep(NETWORK_RETRY_DELAYS_MS[attempt]);
         continue;
       }
-      if (!aborted) logger.error('api', `GET ${path} network error`, entry, e as Error);
+      if (!aborted) logger.error('api', `GET ${logged} network error`, entry, e as Error);
       throw e;
     }
   }
