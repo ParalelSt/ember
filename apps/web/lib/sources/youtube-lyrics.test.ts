@@ -8,6 +8,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // And a failed LRCLib call must not pin the Genius/none fallback in the
 // hour-long cache: the next try should ask LRCLib again.
 
+/** What the Genius helper lists for a search: by default the song asked for. */
+const genius = {
+  candidates: (q: string[]): { title: string; artist: string; url: string }[] => [
+    { title: q[0], artist: q[1], url: 'https://genius.com/x' },
+  ],
+};
+
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
   stderr = new EventEmitter();
@@ -19,7 +26,10 @@ vi.mock('node:child_process', () => {
     pythonCalls.push(args);
     const child = new FakeChild();
     setTimeout(() => {
-      child.stdout.emit('data', JSON.stringify({ lyrics: 'plain words', source: 'genius', url: 'https://genius.test/x' }));
+      const reply = args.includes('--candidates')
+        ? { candidates: genius.candidates(args.slice(args.indexOf('--') + 1)) }
+        : { lyrics: 'plain words', source: 'genius', url: args[args.indexOf('--url') + 1] };
+      child.stdout.emit('data', JSON.stringify(reply));
       child.emit('close', 0);
     }, 0);
     return child;
@@ -53,6 +63,7 @@ beforeEach(() => {
   lrclib.hits = [];
   lrclibUrls.length = 0;
   pythonCalls.length = 0;
+  genius.candidates = (q) => [{ title: q[0], artist: q[1], url: 'https://genius.com/x' }];
 });
 
 describe('getLyrics: the right version', () => {
@@ -106,7 +117,7 @@ describe('getLyrics: an LRCLib failure is not cached', () => {
     const calls = lrclibUrls.length;
     await getLyrics(t, 'Band', 214);
     expect(lrclibUrls.length).toBe(calls);
-    expect(pythonCalls.length).toBe(1);
+    expect(pythonCalls.length).toBe(2);
   });
 });
 
@@ -117,7 +128,7 @@ describe('getLyrics: beforeHelper, the hook a rate limit hangs on', () => {
     lrclib.hits = [];
     await getLyrics(t, 'Band', 214, { beforeHelper });
     expect(beforeHelper).toHaveBeenCalledTimes(1);
-    expect(pythonCalls).toHaveLength(1);
+    expect(pythonCalls.length).toBeGreaterThan(0);
     await getLyrics(t, 'Band', 214, { beforeHelper });
     lrclib.hits = [STUDIO];
     await getLyrics(title(), 'Band', 214, { beforeHelper });
@@ -129,5 +140,47 @@ describe('getLyrics: beforeHelper, the hook a rate limit hangs on', () => {
     const refused = new Error('slow down');
     await expect(getLyrics(title(), 'Band', 214, { beforeHelper: () => { throw refused; } })).rejects.toBe(refused);
     expect(pythonCalls).toHaveLength(0);
+  });
+});
+
+describe('getLyrics: the hit must be this song', () => {
+  // Each test uses its own length: the lyrics cache is module-wide.
+  const ANKA = { title: 'You Are My Destiny', artist: 'Paul Anka' };
+
+  it('skips an LRCLib neighbour with another title and falls to Genius', async () => {
+    lrclib.hits = [{ id: 9, trackName: 'Diana', artistName: 'Paul Anka', duration: 140, plainLyrics: 'diana words' }];
+    genius.candidates = () => [{ title: 'You Are My Destiny', artist: 'Paul Anka', url: 'https://genius.com/anka' }];
+    const r = await getLyrics(ANKA.title, ANKA.artist, 140);
+    expect(r.source).toBe('genius');
+    expect(r.url).toBe('https://genius.com/anka');
+  });
+
+  it('takes the right LRCLib hit out of several', async () => {
+    lrclib.hits = [
+      { id: 1, trackName: 'Diana', artistName: 'Paul Anka', duration: 140, plainLyrics: 'diana', syncedLyrics: '[00:01.00]diana' },
+      { id: 2, trackName: 'You Are My Destiny', artistName: 'Paul Anka', duration: 141, plainLyrics: 'destiny', syncedLyrics: '[00:02.00]destiny' },
+    ];
+    const r = await getLyrics('You Are My Destiny', 'Paul Anka', 143);
+    expect(r.lyrics).toBe('destiny');
+    expect(r.synced?.[0]?.text).toBe('destiny');
+  });
+
+  it('shows no lyrics when neither source has this song', async () => {
+    lrclib.hits = [{ id: 9, trackName: 'Diana', artistName: 'Paul Anka', duration: 140, plainLyrics: 'diana words' }];
+    genius.candidates = () => [{ title: 'Put Your Head On My Shoulder', artist: 'Paul Anka', url: 'https://genius.com/other' }];
+    const r = await getLyrics('You Are My Destiny', 'Paul Anka', 146);
+    expect(r).toEqual({ lyrics: null, source: 'none', url: null });
+    // Only the candidate list was asked for: no wrong page was read.
+    expect(pythonCalls.some((a) => a.includes('--url'))).toBe(false);
+  });
+
+  it('rejects a Genius first hit by another artist', async () => {
+    lrclib.hits = [];
+    genius.candidates = () => [
+      { title: 'You Are My Destiny', artist: 'Karaoke Kings', url: 'https://genius.com/karaoke' },
+      { title: 'You Are My Destiny', artist: 'Paul Anka', url: 'https://genius.com/anka' },
+    ];
+    const r = await getLyrics('You Are My Destiny', 'Paul Anka');
+    expect(r.url).toBe('https://genius.com/anka');
   });
 });

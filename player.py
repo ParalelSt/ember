@@ -1235,7 +1235,42 @@ def cmd_lyrics(args):
         out = re.sub(r'\d*Embed\s*$', '', out).strip()
         return out or None
 
+    def _candidates(title, artist):
+        """Every song hit (title, artist, url) so the caller can score them
+        instead of trusting the first."""
+        q = quote(f"{title} {artist}".strip())
+        url = f"https://genius.com/api/search/multi?per_page=5&q={q}"
+        data = _json.loads(_fetch(url, accept="application/json"))
+        out = []
+        for s in (data.get("response") or {}).get("sections") or []:
+            if s.get("type") != "song":
+                continue
+            for h in (s.get("hits") or []):
+                r = h.get("result") or {}
+                if not r.get("url"):
+                    continue
+                out.append({
+                    "title": r.get("title") or "",
+                    "artist": (r.get("primary_artist") or {}).get("name") or r.get("artist_names") or "",
+                    "url": r["url"],
+                })
+        return out
+
     try:
+        if getattr(args, "candidates", False):
+            json.dump({"candidates": _candidates(args.title, args.artist)}, sys.stdout)
+            return
+        page_url = getattr(args, "url", None)
+        if page_url:
+            if not page_url.startswith("https://genius.com/"):
+                json.dump({"error": "bad lyrics url"}, sys.stdout)
+                return
+            lyrics = _extract(_fetch(page_url))
+            if not lyrics:
+                json.dump({"lyrics": None, "source": "none"}, sys.stdout)
+                return
+            json.dump({"lyrics": lyrics, "source": "genius", "url": page_url}, sys.stdout)
+            return
         song = _search(args.title, args.artist)
         if not song or not song.get("url"):
             json.dump({"lyrics": None, "source": "none"}, sys.stdout)
@@ -1892,6 +1927,8 @@ def main(argv=None):
     p_album.add_argument("browse_id")
 
     p_lyrics = sub.add_parser("lyrics", help="Genius lyrics for title + artist. Prints JSON.")
+    p_lyrics.add_argument("--candidates", action="store_true", help="List song hits (title, artist, url) without fetching a page.")
+    p_lyrics.add_argument("--url", default=None, help="Fetch the lyrics of this genius.com page.")
     p_lyrics.add_argument("title")
     p_lyrics.add_argument("artist")
 
