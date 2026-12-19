@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { makeTrack } from '@/test-utils/fakeBackend';
-import { CONSOLE_SEEN_MAX, logger } from './client';
+import { CONSOLE_SEEN_MAX, RING_MAX, logger } from './client';
 
 beforeEach(() => {
   usePlayerStore.setState({
@@ -207,11 +207,53 @@ describe('ClientLogger: warn', () => {
 });
 
 describe('ClientLogger: ring buffer', () => {
-  it('holds at most 400 entries, dropping the oldest first', () => {
-    for (let i = 0; i < 450; i++) logger.breadcrumb('test', `entry ${i}`);
+  it('holds at most RING_MAX (500) entries, dropping the oldest first', () => {
+    expect(RING_MAX).toBe(500);
+    for (let i = 0; i < 550; i++) logger.breadcrumb('test', `entry ${i}`);
     const { current } = logger.snapshot();
-    expect(current).toHaveLength(400);
-    expect(current[current.length - 1].message).toBe('entry 449');
+    expect(current).toHaveLength(500);
+    expect(current[0].message).toBe('entry 50');
+    expect(current[current.length - 1].message).toBe('entry 549');
+  });
+
+  it('a flood of 1,000 console warnings keeps only its share; the playback steps survive', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 20; i++) fresh.breadcrumb('playback', `step ${i}`);
+    for (let i = 0; i < 1000; i++) fresh.breadcrumb('console', `noise ${i}`, { level: 'warn' });
+    const { current } = fresh.snapshot();
+    expect(current.filter((e) => e.category === 'playback')).toHaveLength(20);
+    const consoleEntries = current.filter((e) => e.category === 'console');
+    expect(consoleEntries).toHaveLength(caps.console);
+    // The newest of the flood are the ones kept.
+    expect(consoleEntries.at(-1)!.message).toBe('noise 999');
+    expect(consoleEntries[0].message).toBe(`noise ${1000 - caps.console}`);
+  });
+
+  it('caps cache and click crumbs on their own, but never nav crumbs or errors', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 300; i++) {
+      fresh.breadcrumb('cache', `prefetch ${i}`);
+      fresh.breadcrumb('ui', 'click', { label: `b${i}` });
+    }
+    for (let i = 0; i < 150; i++) fresh.breadcrumb('ui', 'nav', { label: `n${i}` });
+    const { current } = fresh.snapshot();
+    expect(current.filter((e) => e.category === 'cache')).toHaveLength(caps.cache);
+    expect(current.filter((e) => e.message === 'click')).toHaveLength(caps.click);
+    expect(current.filter((e) => e.message === 'nav')).toHaveLength(150);
+  });
+
+  it('keeps the counts right when the ring itself drops capped entries', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 50; i++) fresh.breadcrumb('cache', `old ${i}`);
+    // Pushes the 50 cache crumbs out of the ring's front.
+    for (let i = 0; i < 600; i++) fresh.breadcrumb('test', `t ${i}`);
+    for (let i = 0; i < caps.cache; i++) fresh.breadcrumb('cache', `new ${i}`);
+    const cache = fresh.snapshot().current.filter((e) => e.category === 'cache');
+    expect(cache).toHaveLength(caps.cache);
+    expect(cache[0].message).toBe('new 0');
   });
 });
 

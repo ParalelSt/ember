@@ -20,7 +20,12 @@ export type RouteListener = (path: string, from: string, how: 'push' | 'pop') =>
 // setContextProvider) keeps the context envelope in one place. backendKind
 // has no store of its own (it is a PlayerProvider ref), so that one field
 // comes in through setContext() instead.
-const RING_MAX = 400;
+export const RING_MAX = 500;
+/** Chatty breadcrumbs each get a share of the ring: over its share, a
+ *  category's own oldest entry goes first, so route, playback, download and
+ *  network steps survive a long session full of console warnings. Errors are
+ *  never capped. */
+export const CATEGORY_CAPS: Record<string, number> = { console: 100, cache: 60, click: 100 };
 const STORAGE_KEY = 'ember.logs.last';
 const STORAGE_MAX_BYTES = 256 * 1024; // ~256 KB
 const CONSOLE_DEDUPE_MS = 1000;
@@ -49,6 +54,8 @@ class ClientLogger {
    *  console.error/warn 1 s dedupe. */
   private consoleSeen = new Map<string, number>();
   private lastRoute = '';
+  /** Entries per capped bucket in `current` (see CATEGORY_CAPS). */
+  private bucketCounts = new Map<string, number>();
   private routeListeners = new Set<RouteListener>();
 
   /** Idempotent. Hydrates `previous` from localStorage, registers global error
@@ -346,9 +353,22 @@ class ClientLogger {
     if (err instanceof Error && err.stack) entry.stack = err.stack;
 
     this.current.push(entry);
+    const bucket = cappedBucket(entry);
+    if (bucket) {
+      const count = (this.bucketCounts.get(bucket) ?? 0) + 1;
+      this.bucketCounts.set(bucket, count);
+      if (count > CATEGORY_CAPS[bucket]) {
+        const i = this.current.findIndex((e) => cappedBucket(e) === bucket);
+        this.current.splice(i, 1);
+        this.bucketCounts.set(bucket, count - 1);
+      }
+    }
     // Drop oldest if over the cap.
     if (this.current.length > RING_MAX) {
-      this.current.splice(0, this.current.length - RING_MAX);
+      for (const dropped of this.current.splice(0, this.current.length - RING_MAX)) {
+        const b = cappedBucket(dropped);
+        if (b) this.bucketCounts.set(b, (this.bucketCounts.get(b) ?? 1) - 1);
+      }
     }
     return entry;
   }
@@ -368,6 +388,14 @@ class ClientLogger {
       // Quota / disabled, skip silently. Current session still works.
     }
   }
+}
+
+/** Which capped share of the ring an entry counts against, if any. */
+function cappedBucket(e: LogEntry): string | undefined {
+  if (e.kind === 'error') return undefined;
+  if (e.category === 'console' || e.category === 'cache') return e.category;
+  if (e.category === 'ui' && e.message === 'click') return 'click';
+  return undefined;
 }
 
 /** The previous session's ring as an older build flushed it: its route
