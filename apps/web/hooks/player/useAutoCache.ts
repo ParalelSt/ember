@@ -50,11 +50,15 @@ interface Options {
   onGone?: (id: string) => void;
 }
 
-/** A downloaded copy of the song is on this device (browser storage or the
- *  Android app's files): the auto cache never keeps a second one. */
-export function downloadedHere(id: string): boolean {
+/** A downloaded copy of the song is on this device that this engine plays
+ *  (browser storage or the Android app's files): the auto cache never keeps a
+ *  second one. The desktop engine cannot read a browser-storage copy while
+ *  online (it streams instead), so there the cache copy is kept: it is what
+ *  lets a downloaded song play from the device. */
+export function downloadedHere(id: string, kind?: BackendKind | null): boolean {
   const { webFiles, trackFiles } = useOfflineStore.getState();
-  return id in webFiles || id in trackFiles;
+  if (id in trackFiles) return true;
+  return kind !== 'tauri-native' && id in webFiles;
 }
 
 /** Engines that come with an app shell: when their adapter is not ready, the
@@ -183,7 +187,7 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
         onInFlight: (id) => useAutoCacheStore.getState().setInFlight(id),
         onGone: (id) => onGoneRef.current?.(id),
         log: (event, data) => logger.breadcrumb('cache', `prefetch ${event}`, data),
-        isLocal: downloadedHere,
+        isLocal: (id) => downloadedHere(id, backendKind),
       });
       driverRef.current = driver;
       useAutoCacheStore.setState({ cancelInFlight: () => driver.cancel() });

@@ -12,7 +12,7 @@ import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { CacheAdapter, CacheEntry } from '@/lib/autoCache/adapter';
 import type { FetchResult } from '@/lib/autoCache/policy';
 import type { Track } from '@/types/track';
-import { TICK_MS, useAutoCache } from './useAutoCache';
+import { downloadedHere, TICK_MS, useAutoCache } from './useAutoCache';
 import { createAndroidCacheAdapter } from '@/lib/autoCache/androidAdapter';
 import type { NativeCacheState } from '@/lib/autoCache/native';
 import type { BackendKind } from '@/lib/autoCache/select';
@@ -429,4 +429,21 @@ it('records plays newest first, skipping paused selections and duplicate plays',
   act(() => usePlayerStore.setState({ index: 0 }));
   expect(useRecentSongs.getState().songs).toEqual([A, B]);
   hook.unmount();
+});
+
+describe('downloadedHere', () => {
+  afterEach(() => useOfflineStore.setState({ webFiles: {}, trackFiles: {} }));
+
+  it('a browser-storage download counts on web and Android, not on desktop (its engine streams it, so the cache copy stays)', () => {
+    useOfflineStore.setState({ webFiles: { s1: 'blob:dl/s1' }, trackFiles: {} });
+    expect(downloadedHere('s1', 'web')).toBe(true);
+    expect(downloadedHere('s1', 'capacitor')).toBe(true);
+    expect(downloadedHere('s1', 'tauri-native')).toBe(false);
+  });
+
+  it('an app-file download counts everywhere', () => {
+    useOfflineStore.setState({ webFiles: {}, trackFiles: { s2: { path: '/x' } as never } });
+    expect(downloadedHere('s2', 'android')).toBe(true);
+    expect(downloadedHere('s2', 'tauri-native')).toBe(true);
+  });
 });
