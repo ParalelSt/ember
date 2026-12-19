@@ -6,6 +6,7 @@ import type { Track } from '@/types/track';
 
 vi.mock('@/components/ui/dropdown-menu', () => import('@/test-utils/dropdownMenuMock'));
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => true }));
+vi.mock('next/navigation', () => ({ usePathname: () => null }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: ComponentProps<'a'>) => <a href={href} {...rest}>{children}</a>,
 }));

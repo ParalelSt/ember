@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   playTrack: vi.fn(),
 }));
 
+vi.mock('next/navigation', () => ({ usePathname: () => null }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: ComponentProps<'a'>) => <a href={href} {...rest}>{children}</a>,
 }));

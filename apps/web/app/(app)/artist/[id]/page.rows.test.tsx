@@ -8,6 +8,7 @@ vi.mock('next/link', () => ({
 }));
 const nav = vi.hoisted(() => ({ query: '' }));
 vi.mock('next/navigation', () => ({
+  usePathname: () => null,
   useSearchParams: () => new URLSearchParams(nav.query),
   useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
 }));
