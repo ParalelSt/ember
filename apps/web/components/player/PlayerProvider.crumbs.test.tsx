@@ -1,6 +1,7 @@
 /** The player's breadcrumbs for a report: a new queue (its kind and length,
  *  never its name), and every skip with why it happened. */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { useEffect } from 'react';
 import { render, act } from '@testing-library/react';
 import { PlayerProvider, usePlayer } from './PlayerProvider';
 import { usePlayerStore } from '@/stores/usePlayerStore';
@@ -40,8 +41,12 @@ const mk = (c: string) => makeTrack({ title: `Song ${c}`, artist: `Artist ${c}`,
 const LIST = ['a', 'b', 'c', 'd'].map(mk);
 const CTX = { type: 'playlist', playlistId: 'p1', playlistName: 'Very private name' } as const;
 
-let controls: ReturnType<typeof usePlayer> | null = null;
-function Grab() { controls = usePlayer(); return null; }
+const grabbed: { controls: ReturnType<typeof usePlayer> | null } = { controls: null };
+function Grab() {
+  const controls = usePlayer();
+  useEffect(() => { grabbed.controls = controls; });
+  return null;
+}
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const crumbs = (message: string) => vi.mocked(logger.breadcrumb).mock.calls.filter((c) => c[1] === message).map((c) => c[2]);
 
@@ -57,9 +62,9 @@ beforeEach(() => {
 describe('player breadcrumbs', () => {
   it('a new queue says its kind and length; a tap within it is no new queue', async () => {
     render(<PlayerProvider><Grab /></PlayerProvider>);
-    act(() => controls!.playTrack(LIST[1], LIST, CTX));
+    act(() => grabbed.controls!.playTrack(LIST[1], LIST, CTX));
     await flush();
-    act(() => controls!.playTrack(LIST[2], LIST, CTX));
+    act(() => grabbed.controls!.playTrack(LIST[2], LIST, CTX));
     await flush();
     expect(crumbs('queue replaced')).toEqual([{ context: 'playlist', length: 4, at: 1 }]);
     expect(JSON.stringify(vi.mocked(logger.breadcrumb).mock.calls)).not.toContain('Very private');
@@ -67,11 +72,11 @@ describe('player breadcrumbs', () => {
 
   it('skips by the listener, the media keys and the song ending each carry their reason', async () => {
     render(<PlayerProvider><Grab /></PlayerProvider>);
-    act(() => controls!.playTrack(LIST[0], LIST, CTX));
+    act(() => grabbed.controls!.playTrack(LIST[0], LIST, CTX));
     await flush();
-    act(() => controls!.next());
+    act(() => grabbed.controls!.next());
     await flush();
-    act(() => controls!.prev());
+    act(() => grabbed.controls!.prev());
     await flush();
     const b = engines.web.at(-1) as FakeBackend;
     act(() => b.remote!.next());
