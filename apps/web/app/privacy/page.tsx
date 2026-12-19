@@ -83,6 +83,13 @@ export default function PrivacyPage() {
           password, and it is scrubbed of anything that looks like a secret.
         </p>
         <p>
+          That includes the last steps before it: which kind of page was open (and the song, album,
+          artist or playlist it showed), what was opened over it, play, skip, shuffle and repeat,
+          downloads starting, finishing or failing, the connection dropping and coming back, and the
+          app going to the background. Never what you search for or type, playlist names, or the
+          codes in sign-in and invite links.
+        </p>
+        <p>
           While it is open, the app also sends performance measurements (how long pages take to load,
           how busy and how much memory the app uses), never what you play, search or type.
         </p>

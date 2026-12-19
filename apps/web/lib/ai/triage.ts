@@ -5,7 +5,7 @@ import { serverLogger } from '@/lib/logger/server';
 import { LOG_RETENTION_DAYS } from '@/lib/logger/retention';
 import { fingerprint } from '@/lib/reports/fingerprint';
 import { historyFor } from '@/lib/reports/history';
-import { dedupeEntries, formatTimeline, pickEntries, selectTimeline } from '@/lib/reports/timeline';
+import { dedupeEntries, formatSteps, formatTimeline, pickEntries, selectSteps, selectTimeline } from '@/lib/reports/timeline';
 
 /** AI triage for bug reports.
  *
@@ -203,6 +203,9 @@ export function buildDigest(input: TriageInput): string {
     : [];
 
   const seenBefore = formatSeenBefore(input.server, input.history ?? []);
+  // Small and never trimmed, like the context block: the last things the
+  // person did, the same lines as the Discord "Steps" field.
+  const stepsBlock = `## Steps (last things they did)\n${formatSteps(selectSteps(input.client.current, now))}`;
 
   // maxLines is generous on purpose: pick() above already bounds how many
   // entries reach here (error-priority, capped per source), so this call
@@ -234,7 +237,7 @@ export function buildDigest(input: TriageInput): string {
     const desktopBlock = desktopLines.length > 0
       ? `\n\n## Desktop log tail (last ${desktopLines.length} lines)\n${desktopLines.join('\n')}`
       : '';
-    return `${contextBlock}\n\n## Timeline\n${timelineText}\n\n## Seen before\n${seenBefore}${desktopBlock}`;
+    return `${contextBlock}\n\n${stepsBlock}\n\n## Timeline\n${timelineText}\n\n## Seen before\n${seenBefore}${desktopBlock}`;
   };
 
   // The context block and the "Seen before" summary are never trimmed (both
@@ -269,7 +272,10 @@ errors, Python helper timeouts, and playback/queue state bugs.
 
 You get the reporter's note (may be empty or vague), a "State when reported"
 block describing exactly what the app was doing (route, track, queue
-position, online/offline, playback backend), a readable Timeline (an
+position, online/offline, playback backend), a short "Steps" list of the
+last things the person did (pages as shaped routes like /album/:id with the
+id after, overlays, playback actions with a skip reason, downloads, the
+connection, the app going to the background), a readable Timeline (an
 "Errors" block first, then "Before it" for breadcrumbs, both in time order;
 native-app events are tagged "native:<area>", and a server line sharing a
 request id with a client line is nested under it as "server: ..." so you can

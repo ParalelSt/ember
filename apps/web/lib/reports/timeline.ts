@@ -321,3 +321,69 @@ export function formatTimeline(lines: TimelineLine[]): string {
   }
   return parts.join('\n');
 }
+
+/** The breadcrumbs that are something the person did or saw happen: pages,
+ *  overlays, playback, downloads, the connection, the app going to the
+ *  background, searches, outputs and library changes. Not console noise,
+ *  api retries, the auto cache, or button clicks (the playback crumb a
+ *  click starts says it better). */
+const STEP_CATEGORIES = new Set([
+  'route', 'overlay', 'playback', 'offline', 'network', 'lifecycle', 'search', 'outputs', 'library', 'auth',
+]);
+
+export function isStep(e: LogEntry): boolean {
+  if (e.kind !== 'breadcrumb') return false;
+  if (e.category === 'ui') return e.message === 'nav';
+  return STEP_CATEGORIES.has(e.category);
+}
+
+const DEFAULT_STEPS = 10;
+const MAX_STEP_CHARS = 90;
+
+/** `k=v` for the plain values of a crumb's data (ids, counts, codes), at
+ *  most a few, so a step stays one short line. */
+function stepData(data: unknown): string {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+    if (v === null || v === undefined) continue;
+    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') continue;
+    parts.push(`${k}=${typeof v === 'string' ? clip(v, 40) : v}`);
+    if (parts.length >= 4) break;
+  }
+  return parts.length ? ` ${parts.join(' ')}` : '';
+}
+
+/** The last few steps before the report, as short lines (oldest first):
+ *  "what did they just do", ahead of the error-weighted Evidence. Shared
+ *  by the Discord "Steps" field (route.ts) and the triage prompt
+ *  (lib/ai/triage.ts). A run of the same step counts once ("(x3)"). */
+export function selectSteps(client: LogEntry[], reportedAt: number, max: number = DEFAULT_STEPS): string[] {
+  // Same step twice in a row means the same message and the same data (two
+  // different albums are two steps).
+  const runs: { e: LogEntry; n: number; key: string }[] = [];
+  for (const e of client) {
+    if (!isStep(e)) continue;
+    const key = `${e.category}|${e.message}|${safeJsonKey(e.data)}`;
+    const last = runs.at(-1);
+    if (last && last.key === key) last.n++;
+    else runs.push({ e, n: 1, key });
+  }
+  return runs.slice(-max).map(({ e, n }) => {
+    const where = e.category === 'route' ? 'page' : e.category;
+    const times = n > 1 ? `  (x${n})` : '';
+    return clip(`${formatT(e.ts - reportedAt)}  ${where} ${e.message}${stepData(e.data)}${times}`, MAX_STEP_CHARS);
+  });
+}
+
+function safeJsonKey(data: unknown): string {
+  try {
+    return JSON.stringify(data) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function formatSteps(lines: string[]): string {
+  return lines.length ? lines.join('\n') : '(no steps)';
+}
