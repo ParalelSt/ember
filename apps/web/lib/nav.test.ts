@@ -64,3 +64,104 @@ describe('backRouteFor', () => {
     expect(backRouteFor('/album')).toBeNull();
   });
 });
+
+import { collapseTrail, trailFor, trailOriginFor } from './nav';
+
+const labels = (c: { label: string }[]) => c.map((x) => x.label);
+
+describe('trailOriginFor', () => {
+  it('accepts the four tabs and nothing else', () => {
+    for (const h of ['/', '/search', '/library', '/radio']) expect(trailOriginFor(h)).toBe(h);
+    for (const h of ['/settings', '/album/1', '', null, undefined]) expect(trailOriginFor(h)).toBeNull();
+  });
+});
+
+describe('trailFor', () => {
+  const artist = { id: 'a1', name: 'Radiohead' };
+  const album = { id: 'b1', name: 'Kid A' };
+
+  it('has no trail on tabs, Settings, Admin, What\'s new or a missing path', () => {
+    for (const p of ['/', '/search', '/library', '/radio', '/settings/profile', '/admin', '/whats-new/x', null]) {
+      expect(trailFor(p, 'X')).toEqual([]);
+    }
+  });
+
+  it('playlist, liked and recent hang under Library whatever the origin', () => {
+    for (const p of ['/playlist/p1', '/library/liked', '/library/recent']) {
+      expect(trailFor(p, 'Playlist', {}, '/search')).toEqual([
+        { label: 'Library', href: '/library' },
+        { label: 'Playlist', href: null },
+      ]);
+    }
+  });
+
+  it('mix and chart start at the origin tab, Home on a deep link', () => {
+    expect(labels(trailFor('/mix/k', 'Mix'))).toEqual(['Home', 'Mix']);
+    expect(labels(trailFor('/chart/s', 'Chart', {}, '/radio'))).toEqual(['Radio', 'Chart']);
+  });
+
+  it('album: origin, linked artist, album', () => {
+    expect(trailFor('/album/b1', 'Album', { artist }, '/search')).toEqual([
+      { label: 'Search', href: '/search' },
+      { label: 'Radiohead', href: '/artist/a1' },
+      { label: 'Album', href: null },
+    ]);
+  });
+
+  it('album with no artist known, or an artist without an id', () => {
+    expect(labels(trailFor('/album/b1', 'Album'))).toEqual(['Home', 'Album']);
+    expect(trailFor('/album/b1', 'Album', { artist: { id: null, name: 'Radiohead' } })[1]).toEqual({
+      label: 'Radiohead',
+      href: null,
+    });
+    expect(labels(trailFor('/album/b1', 'Album', { artist: { name: '  ' } }))).toEqual(['Home', 'Album']);
+  });
+
+  it('artist from Home or a deep link has no trail crumbs beyond itself', () => {
+    expect(trailFor('/artist/a1', 'Artist')).toEqual([{ label: 'Artist', href: null }]);
+    expect(trailFor('/artist/a1', 'Artist', {}, '/')).toHaveLength(1);
+    expect(labels(trailFor('/artist/a1', 'Artist', {}, '/library'))).toEqual(['Library', 'Artist']);
+  });
+
+  it('song: origin, artist, album, song', () => {
+    expect(labels(trailFor('/track/t', 'Song', { artist, album }, '/search'))).toEqual([
+      'Search',
+      'Radiohead',
+      'Kid A',
+      'Song',
+    ]);
+    expect(trailFor('/track/t', 'Song', { artist, album })[2].href).toBe('/album/b1');
+  });
+
+  it('ignores a bad origin and survives loops (origin is never the page itself)', () => {
+    expect(labels(trailFor('/album/b1', 'Album', { artist }, '/album/zzz'))).toEqual(['Home', 'Radiohead', 'Album']);
+    expect(labels(trailFor('/album/b1', 'Album', { artist }, '/settings'))).toEqual(['Home', 'Radiohead', 'Album']);
+  });
+
+  it('keeps very long names whole (the component truncates)', () => {
+    const name = 'x'.repeat(200);
+    expect(trailFor('/album/b1', 'Album', { artist: { id: 'a', name } })[1].label).toBe(name);
+  });
+
+  it('agrees with the back buttons: every trail page has one', () => {
+    for (const p of ['/playlist/p1', '/library/liked', '/album/1', '/artist/1', '/track/1', '/chart/1', '/mix/1']) {
+      expect(backRouteFor(p)).not.toBeNull();
+      expect(trailFor(p, 'X').length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('collapseTrail', () => {
+  const c = (l: string) => ({ label: l, href: '/' + l });
+  it('leaves three or fewer alone', () => {
+    const t = [c('a'), c('b'), c('d')];
+    expect(collapseTrail(t)).toBe(t);
+  });
+  it('folds the middle of a long trail into a hinted ellipsis', () => {
+    expect(collapseTrail([c('a'), c('b'), c('d'), c('e')])).toEqual([
+      c('a'),
+      { label: '…', href: null, hint: 'b › d' },
+      c('e'),
+    ]);
+  });
+});
