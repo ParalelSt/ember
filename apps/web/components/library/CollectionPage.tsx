@@ -229,11 +229,25 @@ export function CollectionPage({
   const sortKey = sort ? JSON.stringify(sort.value) : '';
   // Back to page 1 when the list's inputs change. Compared during render so
   // the old page never paints against the new list.
-  const [pageState, setPageState] = useState({ page: 1, tracks, q, sortKey });
-  const stale = !remoteList && (pageState.tracks !== tracks || pageState.q !== q || pageState.sortKey !== sortKey);
-  if (stale) setPageState({ page: 1, tracks, q, sortKey });
+  const [pageState, setPageState] = useState({ page: 1, tracks, q, sortKey, remote: remoteList });
+  // The server's pages give way to the whole list (Liked songs, once every
+  // song is in): the same list in the same order, so stay on the page you
+  // were on. A search or another sort still starts over at page 1.
+  const handoff = !remoteList && pageState.remote;
+  const keepPage = handoff && pageState.q === q && pageState.sortKey === sortKey;
+  const stale = !remoteList && (handoff || pageState.tracks !== tracks || pageState.q !== q || pageState.sortKey !== sortKey);
+  if (stale) setPageState({ page: keepPage ? pageState.page : 1, tracks, q, sortKey, remote: false });
+  // On server pages: follow the page shown, and remember the search and
+  // sort it started with (a change to either, made while the whole list
+  // loads, is what sends the handoff back to page 1).
+  if (remoteList && remote && !pageState.remote) setPageState({ page: remote.page, tracks, q, sortKey, remote: true });
+  else if (remoteList && remote && pageState.page !== remote.page) setPageState({ ...pageState, page: remote.page });
   // Clamped: removing songs can leave the stored page past the new last one.
-  const page = remoteList && remote ? Math.min(remote.page, pageCount) : stale ? 1 : Math.min(pageState.page, pageCount);
+  const page = remoteList && remote
+    ? Math.min(remote.page, pageCount)
+    : stale
+      ? (keepPage ? Math.min(pageState.page, pageCount) : 1)
+      : Math.min(pageState.page, pageCount);
   const pageTracks = useMemo(
     () => (paginated && !remoteList ? shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : shown),
     [paginated, remoteList, shown, page],
@@ -251,7 +265,7 @@ export function CollectionPage({
     if (n === page) return;
     scrollPending.current = true;
     if (remoteList && remote) remote.onPage(n);
-    else setPageState({ page: n, tracks, q, sortKey });
+    else setPageState({ page: n, tracks, q, sortKey, remote: false });
   };
   // Playing a filtered or paged row queues the whole list, starting at that
   // song. A paged list queues `shown` (what paging reaches), never the

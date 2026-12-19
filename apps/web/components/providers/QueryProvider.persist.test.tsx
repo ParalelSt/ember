@@ -53,6 +53,21 @@ describe('persisted query cache', () => {
     expect(dest.getQueryData(['search', 'term'])).toBeUndefined();
   });
 
+  it('keeps the whole liked list and the heart ids, never the Liked page\'s server pages', () => {
+    const store = storage();
+    const source = new QueryClient();
+    source.setQueryData(['likes'], [{ id: 't1' }, { id: 't2' }]);
+    source.setQueryData(['likes', 'ids'], ['t1', 't2']);
+    source.setQueryData(['likes', 'page', 1], { page: 1, tracks: [{ id: 't1' }], totalItems: 2 });
+    saveQueryCache(source, 'u1', store, 1000);
+    // Offline, a day later: the whole list is what the Liked page shows.
+    const dest = new QueryClient();
+    restoreQueryCache(dest, 'u1', { storage: store, now: 1001 + MAX_AGE_MS, offline: true });
+    expect(dest.getQueryData(['likes'])).toEqual([{ id: 't1' }, { id: 't2' }]);
+    expect(dest.getQueryData(['likes', 'ids'])).toEqual(['t1', 't2']);
+    expect(dest.getQueryData(['likes', 'page', 1])).toBeUndefined();
+  });
+
   it('restores only the requested user', () => {
     const store = storage();
     const source = new QueryClient(); source.setQueryData(['likes'], ['u1']);

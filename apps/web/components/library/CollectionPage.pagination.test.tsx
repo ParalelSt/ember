@@ -156,6 +156,22 @@ describe('CollectionPage with a remote page (a big playlist loaded one page at a
     expect(screen.getByText(/Searching all songs/)).toBeInTheDocument();
   });
 
+  it('when the whole list replaces the server pages, it stays on the page you were on', () => {
+    const { rerender } = render(<CollectionPage {...remoteProps(3, 120)} />);
+    expect(screen.getByTestId('pager-range')).toHaveTextContent('Songs 101 to 120 of 120');
+    rerender(<CollectionPage {...props(songs(120))} />);
+    expect(screen.getByTestId('pager-range')).toHaveTextContent('Songs 101 to 120 of 120');
+    expect(ranks()[0]).toBe('101');
+  });
+
+  it('a search typed while the whole list loaded starts its results on page 1', () => {
+    const p = remoteProps(3, 3000);
+    const { rerender } = render(<CollectionPage {...p} />);
+    fireEvent.change(screen.getByLabelText('Search in this list', { selector: 'input' }), { target: { value: 'Aftertone' } });
+    rerender(<CollectionPage {...props(songs(3000))} />);
+    expect(screen.getByTestId('pager-range')).toHaveTextContent('Songs 1 to 50 of 3000');
+  });
+
   it('once the whole list is in, a song that was on page 40 is found', () => {
     render(<CollectionPage {...props(songs(3000))} />);
     fireEvent.change(screen.getByLabelText('Search in this list', { selector: 'input' }), { target: { value: 'Song 1990' } });
