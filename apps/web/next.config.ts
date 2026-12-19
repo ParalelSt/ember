@@ -62,6 +62,9 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['*.trycloudflare.com', '*.ts.net'],
 
   experimental: {
+    // Visited pages stay in the client router cache (seconds), so going back
+    // to one is instant instead of a fresh server render.
+    staleTimes: { dynamic: 60, static: 300 },
     // proxy.ts sits in front of /api, and Next buffers every request body it
     // proxies up to this size, silently truncating anything past it (no
     // error, just a partial body, see the proxyClientMaxBodySize docs). A

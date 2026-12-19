@@ -9,6 +9,10 @@ import { MAX_UPLOAD_BYTES } from './lib/uploads';
 // upload near the 50MB cap in lib/uploads.ts must fit comfortably under the
 // configured limit or it arrives as "No file uploaded".
 describe('next.config proxyClientMaxBodySize', () => {
+  it('keeps visited dynamic pages and static pages in the router cache', () => {
+    expect(nextConfig.experimental?.staleTimes).toEqual({ dynamic: 60, static: 300 });
+  });
+
   it('covers the largest allowed upload plus multipart overhead', () => {
     const raw = nextConfig.experimental?.proxyClientMaxBodySize;
     expect(raw).toBeDefined();
