@@ -8,6 +8,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useRemoteStore } from '@/stores/useRemoteStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { dataSaverActive } from '@/lib/dataSaver';
 import { logger } from '@/lib/logger/client';
 import type { CacheAdapter } from '@/lib/autoCache/adapter';
 import { watchConditions, type Conditions } from '@/lib/autoCache/conditions';
@@ -67,7 +68,7 @@ const APP_ENGINES: readonly BackendKind[] = ['android', 'tauri-native'];
 function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   const push = () => {
     const s = useSettingsStore.getState();
-    void adapter.pushSettings({ enabled: s.autoCacheEnabled, capGb: s.autoCacheGb }).then(() => adapter.reload());
+    void adapter.pushSettings({ enabled: s.autoCacheEnabled, capGb: s.autoCacheGb, dataSaver: dataSaverActive(s.dataSaver) }).then(() => adapter.reload());
   };
   let lastOffline: boolean | null = null;
   const sync = () => {
@@ -90,7 +91,7 @@ function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   sync();
   return [
     useSettingsStore.subscribe((s, prev) => {
-      if (s.autoCacheEnabled !== prev.autoCacheEnabled || s.autoCacheGb !== prev.autoCacheGb) push();
+      if (s.autoCacheEnabled !== prev.autoCacheEnabled || s.autoCacheGb !== prev.autoCacheGb || s.dataSaver !== prev.dataSaver) push();
     }),
     adapter.subscribe!(sync),
     usePlayerStore.subscribe((s, prev) => {

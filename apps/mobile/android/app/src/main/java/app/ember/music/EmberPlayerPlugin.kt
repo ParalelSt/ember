@@ -600,6 +600,7 @@ class EmberPlayerPlugin : Plugin() {
         val args = Bundle()
         call.getBoolean("enabled")?.let { args.putBoolean("enabled", it) }
         call.getInt("capGb")?.let { args.putInt("capGb", it) }
+        call.getBoolean("dataSaver")?.let { args.putBoolean("dataSaver", it) }
         sendForExtras(call, EmberPlaybackService.COMMAND_AUTO_CACHE, args) { e ->
             JSObject().put("enabled", e.getBoolean("enabled"))
         }

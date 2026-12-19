@@ -30,4 +30,13 @@ object AutoCachePrefs {
     fun save(prefs: SharedPreferences, enabled: Boolean, gb: Int = capGb(prefs)) {
         prefs.edit().putInt("capGb", validGb(gb)).putBoolean(ENABLED_KEY, enabled).apply()
     }
+
+    const val DATA_SAVER_KEY = "dataSaver"
+
+    /** Data saver (DataSaver.kt), off by default. */
+    fun dataSaver(prefs: SharedPreferences) = prefs.getBoolean(DATA_SAVER_KEY, false)
+
+    fun saveDataSaver(prefs: SharedPreferences, on: Boolean) {
+        prefs.edit().putBoolean(DATA_SAVER_KEY, on).apply()
+    }
 }

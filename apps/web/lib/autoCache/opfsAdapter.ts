@@ -11,6 +11,7 @@ import {
   writeStreamToOpfs,
 } from '../opfs';
 import type { Track } from '../../types/track';
+import { withDataSaver } from '../dataSaver';
 import { evictionScore, type FetchResult } from './policy';
 import { resultForStatus, withPrefetchParam, type CacheAdapter, type CacheEntry } from './adapter';
 
@@ -45,6 +46,8 @@ interface IndexEntry {
   addedAt: number;
   /** Times played since cached; absent in indexes written before it. */
   plays?: number;
+  /** Fetched with Data saver on: the small copy. */
+  low?: boolean;
 }
 
 interface CacheIndex {
@@ -62,6 +65,8 @@ export interface OpfsAdapterDeps {
   estimate?: () => Promise<{ quota?: number }>;
   /** Stream URL -> absolute URL (lib/api apiUrl). */
   resolveUrl?: (streamUrl: string) => string;
+  /** Data saver applies here now (lib/dataSaver): fetch the small copy. */
+  dataSaver?: () => boolean;
 }
 
 export function fileNameFor(id: string): string {
@@ -86,6 +91,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
   const doFetch = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const now = deps.now ?? Date.now;
   const resolveUrl = deps.resolveUrl ?? apiUrl;
+  const dataSaver = deps.dataSaver ?? (() => false);
   const estimate = deps.estimate ?? (() => navigator.storage?.estimate?.() ?? Promise.resolve({}));
 
   let cacheDir: FileSystemDirectoryHandle | null = null;
@@ -198,8 +204,9 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
       if (!dir) return { kind: 'failed' };
       const finalName = fileNameFor(track.id);
       const partName = `${finalName}.part`;
+      const low = dataSaver();
       try {
-        const res = await doFetch(withPrefetchParam(resolveUrl(track.streamUrl)), { signal, credentials: 'include' });
+        const res = await doFetch(withPrefetchParam(resolveUrl(withDataSaver(track.streamUrl, low))), { signal, credentials: 'include' });
         const mapped = resultForStatus(res.status, res.headers.get('retry-after'), now());
         if (mapped) {
           await res.body?.cancel().catch(() => {});
@@ -219,7 +226,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
         const file = await readBlob(dir, finalName);
         if (!file) return { kind: 'failed' };
         const t = now();
-        index.entries[track.id] = { bytes: file.size, mime, lastUsedAt: t, addedAt: t };
+        index.entries[track.id] = { bytes: file.size, mime, lastUsedAt: t, addedAt: t, ...(low ? { low } : {}) };
         setUrl(track.id, file);
         await persist();
         return { kind: 'done', bytes: file.size };
@@ -266,7 +273,7 @@ export function createOpfsAdapter(deps: OpfsAdapterDeps = {}): CacheAdapter {
 
     entries() {
       const out = new Map<string, CacheEntry>();
-      for (const [id, e] of Object.entries(index.entries)) out.set(id, { bytes: e.bytes, lastUsedAt: e.lastUsedAt, plays: e.plays ?? 0 });
+      for (const [id, e] of Object.entries(index.entries)) out.set(id, { bytes: e.bytes, lastUsedAt: e.lastUsedAt, plays: e.plays ?? 0, ...(e.low ? { low: true } : {}) });
       return out;
     },
 

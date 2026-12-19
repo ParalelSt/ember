@@ -15,13 +15,14 @@ export const ORPHAN_CACHE_AFTER_DAYS = 30;
 const ROOT = path.resolve(process.cwd(), '..', '..');
 const MUSIC_DIR = process.env.MUSIC_DIR ?? path.join(ROOT, 'my_music');
 const CACHE_EXTS = ['.m4a', '.webm', '.opus', '.mp3', '.mp4'] as const;
-// A plain cached-audio filename: exactly "<videoId>.<ext>", nothing else.
+// A plain cached-audio filename: exactly "<videoId>.<ext>", or the Data
+// saver copy "<videoId>.low.<ext>", nothing else.
 // yt-dlp writes a download as "<videoId>.<ext>.part"/".ytdl" while it's
 // still in progress and only the finished file matches this, so an
 // in-progress download is excluded by name alone, before isDownloading()
 // is even checked. Anything else in MUSIC_DIR (an upload, a stray file) has
 // a different shape and never matches either.
-const CACHE_FILE_RE = /^([A-Za-z0-9_-]{11})\.(m4a|webm|opus|mp3|mp4)$/;
+const CACHE_FILE_RE = /^([A-Za-z0-9_-]{11})(\.low)?\.(m4a|webm|opus|mp3|mp4)$/;
 
 export interface CleanupReport {
   scanned: number;
@@ -104,12 +105,19 @@ async function recentlyPlayedIds(pb: PocketBase, since: string): Promise<Set<str
   return keep;
 }
 
-function cachedFileFor(videoId: string): string | null {
-  for (const ext of CACHE_EXTS) {
-    const p = path.join(MUSIC_DIR, `${videoId}${ext}`);
-    if (fs.existsSync(p)) return p;
+/** The song's files on disk: the full copy and the Data saver copy. */
+function cachedFilesFor(videoId: string): string[] {
+  const out: string[] = [];
+  for (const stem of [videoId, `${videoId}.low`]) {
+    for (const ext of CACHE_EXTS) {
+      const p = path.join(MUSIC_DIR, `${stem}${ext}`);
+      if (fs.existsSync(p)) {
+        out.push(p);
+        break;
+      }
+    }
   }
-  return null;
+  return out;
 }
 
 /** Every videoId a tracks row still points at ("youtube:<videoId>"), so a
@@ -158,7 +166,7 @@ async function sweepOrphanCacheFiles(pb: PocketBase, dryRun: boolean): Promise<O
     const m = CACHE_FILE_RE.exec(name);
     if (!m) continue;
     const videoId = m[1];
-    if (known.has(videoId) || isDownloading(videoId)) continue;
+    if (known.has(videoId) || isDownloading(videoId) || isDownloading(videoId, 'low')) continue;
 
     result.scanned += 1;
     const file = path.join(MUSIC_DIR, name);
@@ -221,7 +229,7 @@ export async function runCleanup(pb: PocketBase, { dryRun = false } = {}): Promi
     // Someone is fetching it right now (a play waiting on the download gate,
     // or an auto-cache prefetch): not stale, and its file may still be
     // mid-write. Checked here, after the awaits above, like the orphan sweep.
-    if (videoId && isDownloading(videoId)) {
+    if (videoId && (isDownloading(videoId) || isDownloading(videoId, 'low'))) {
       report.protectedCount += 1;
       continue;
     }
@@ -229,9 +237,7 @@ export async function runCleanup(pb: PocketBase, { dryRun = false } = {}): Promi
       report.protectedCount += 1;
       continue;
     }
-    const file = videoId ? cachedFileFor(videoId) : null;
-
-    if (file) {
+    for (const file of videoId ? cachedFilesFor(videoId) : []) {
       try {
         const { size } = fs.statSync(file);
         if (!dryRun) fs.unlinkSync(file);

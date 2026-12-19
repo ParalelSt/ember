@@ -46,7 +46,7 @@ describe('useSettingsStore tabsEnabled', () => {
     getPlugins.mockResolvedValue({ partyVolume: false, tabsEnabled: true });
     await useSettingsStore.getState().loadPlugins('u1');
     expect(Object.keys(stored()).sort()).toEqual([
-      'autoCacheEnabled', 'autoCacheGb', 'autoReportEnabled', 'eqChosenHere', 'eqUnsavedFor', 'equalizer',
+      'autoCacheEnabled', 'autoCacheGb', 'autoReportEnabled', 'dataSaver', 'eqChosenHere', 'eqUnsavedFor', 'equalizer',
       'headUnitControls', 'normalizeVolume', 'partyVolume', 'tabsEnabled',
     ]);
   });
@@ -60,6 +60,16 @@ describe('useSettingsStore head unit car controls', () => {
     expect(stored().headUnitControls).toBe(false);
     expect(updatePlugins).not.toHaveBeenCalledWith(expect.objectContaining({ headUnitControls: false }));
     useSettingsStore.getState().setHeadUnitControls(true);
+  });
+});
+
+describe('useSettingsStore Data saver', () => {
+  it('is off by default, kept on this device, and never sent to the account', () => {
+    expect(useSettingsStore.getState().dataSaver).toBe(false);
+    useSettingsStore.getState().setDataSaver(true);
+    expect(stored().dataSaver).toBe(true);
+    expect(updatePlugins).not.toHaveBeenCalledWith(expect.objectContaining({ dataSaver: true }));
+    useSettingsStore.getState().setDataSaver(false);
   });
 });
 

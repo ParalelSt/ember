@@ -24,9 +24,16 @@ export const MUSIC_DIR = process.env.MUSIC_DIR ?? path.join(ROOT, 'my_music');
 
 const CACHE_EXTS = ['.m4a', '.webm', '.opus', '.mp3', '.mp4'] as const;
 
-export function findCachedFile(videoId: string): string | null {
+/** Which copy of a song: the full one, or the listener's Data saver copy
+ *  (YouTube's ~70 kbps Opus, player.py QUALITY_FORMATS), stored beside it
+ *  as `<videoId>.low.<ext>`. */
+export type AudioQuality = 'default' | 'low';
+
+const stemFor = (videoId: string, quality: AudioQuality) => (quality === 'low' ? `${videoId}.low` : videoId);
+
+export function findCachedFile(videoId: string, quality: AudioQuality = 'default'): string | null {
   for (const ext of CACHE_EXTS) {
-    const p = path.join(MUSIC_DIR, `${videoId}${ext}`);
+    const p = path.join(MUSIC_DIR, `${stemFor(videoId, quality)}${ext}`);
     if (fs.existsSync(p)) return p;
   }
   return null;
@@ -491,8 +498,8 @@ const inFlight = ((globalThis as Record<symbol, unknown>)[IN_FLIGHT_KEY] ??= new
  *  place and then post-processes it, so `<id>.m4a` can exist while still being
  *  written. Serving it in that window hands the player a truncated file, the
  *  decoder starves and playback sits frozen at 0:00 with no error. */
-export function isDownloading(videoId: string): boolean {
-  return inFlight.has(videoId);
+export function isDownloading(videoId: string, quality: AudioQuality = 'default'): boolean {
+  return inFlight.has(stemFor(videoId, quality));
 }
 
 /** Returns the path of a finished download, starting one when needed.
@@ -502,7 +509,14 @@ export function isDownloading(videoId: string): boolean {
  *  flight never takes a slot. `prefetch` marks a low-priority caller (the
  *  auto cache fetching upcoming songs): it may start a cold download only
  *  when the host is idle, and gets a BusyError instead of waiting. */
-export async function ensureDownloaded(videoId: string, opts: { prefetch?: boolean } = {}): Promise<string> {
+export async function ensureDownloaded(
+  videoId: string,
+  opts: { prefetch?: boolean; quality?: AudioQuality } = {},
+): Promise<string> {
+  const quality = opts.quality ?? 'default';
+  // In-flight downloads are keyed by the file stem: the two copies of a
+  // song download independently.
+  const key = stemFor(videoId, quality);
   if (!VIDEO_ID_RE.test(videoId)) {
     const e: PythonError = new Error('invalid videoId');
     e.status = 400;
@@ -513,11 +527,11 @@ export async function ensureDownloaded(videoId: string, opts: { prefetch?: boole
   // renames the final filename into place and then post-processes it, so while
   // a download is running the file can exist and still be incomplete. Checking
   // the cache first handed callers those truncated bytes.
-  const running = inFlight.get(videoId);
+  const running = inFlight.get(key);
   if (running) return running;
 
   // Nothing running, a file on disk now is genuinely finished.
-  const already = findCachedFile(videoId);
+  const already = findCachedFile(videoId, quality);
   if (already) return already;
 
   // YouTube told us minutes ago that this video is gone: asking again only
@@ -544,7 +558,8 @@ export async function ensureDownloaded(videoId: string, opts: { prefetch?: boole
       throw e;
     }
     try {
-      const result = await spawnPython<{ filePath: string }>(['download', '--', videoId], 180000);
+      const args = quality === 'low' ? ['download', '--quality', 'low', '--', videoId] : ['download', '--', videoId];
+      const result = await spawnPython<{ filePath: string }>(args, 180000);
       forgetFailure(videoId);
       forgetDownloadFailure(videoId);
       return result.filePath;
@@ -558,14 +573,15 @@ export async function ensureDownloaded(videoId: string, opts: { prefetch?: boole
     .finally(() => {
       // Clear on failure too, so a transient error doesn't poison the track
       // until the process restarts.
-      inFlight.delete(videoId);
+      inFlight.delete(key);
     });
 
-  inFlight.set(videoId, job);
+  inFlight.set(key, job);
   // A fresh download gets its loudness measured right away, in the
   // background, so its next play (usually the listener's real one, after a
   // prefetch) already has a gain. Never delays the file itself.
-  job.then(() => { void measureLoudness(videoId); }, () => {});
+  // The gain is measured on the full copy and applies to both.
+  if (quality === 'default') job.then(() => { void measureLoudness(videoId); }, () => {});
   return job;
 }
 

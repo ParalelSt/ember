@@ -356,13 +356,30 @@ describe('useAutoCache on the Android engine', () => {
   it('hands the setting to native now and whenever it changes, and never downloads from JS', async () => {
     const n = native();
     const hook = await mountAndroid(n);
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: false });
     act(() => { useSettingsStore.setState({ autoCacheEnabled: false }); });
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: false });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: false, dataSaver: false });
     expect(useAutoCacheStore.getState().supported).toBe(true);
     expect(useAutoCacheStore.getState().stats.bytes).toBe(4_000_000);
     hook.unmount();
     expect(n.live()).toBe(false);
+  });
+
+  it('hands Data saver to the Android app when it is turned on', async () => {
+    const w = window as unknown as { Capacitor?: unknown };
+    w.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+    try {
+      useSettingsStore.setState({ autoCacheEnabled: true, dataSaver: false });
+      const n = native();
+      const hook = await mountAndroid(n);
+      expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: false });
+      act(() => { useSettingsStore.getState().setDataSaver(true); });
+      expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: true });
+      hook.unmount();
+    } finally {
+      delete w.Capacitor;
+      useSettingsStore.setState({ dataSaver: false });
+    }
   });
 
   it('defers migration until online and paused, then runs once', async () => {

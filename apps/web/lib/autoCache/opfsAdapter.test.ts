@@ -177,6 +177,28 @@ describe('opfsAdapter at boot', () => {
   });
 });
 
+describe('opfsAdapter and Data saver', () => {
+  it('off, the prefetch URL is what it was; on, it asks for the small copy and remembers it', async () => {
+    let saver = false;
+    const a = adapter({ dataSaver: () => saver });
+    await a.ready();
+    await a.prefetch(A, signal());
+    saver = true;
+    await a.prefetch(C, signal());
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      'http://app/api/youtube/stream/aaaaaaaaaaa?prefetch=1',
+      // An upload has one copy only.
+      'http://app/api/uploads/c1/stream?prefetch=1',
+    ]);
+    const Y = makeTrack({ id: 'youtube:yyyyyyyyyyy', sourceId: 'yyyyyyyyyyy', streamUrl: '/api/youtube/stream/yyyyyyyyyyy', durationSec: 10 });
+    await a.prefetch(Y, signal());
+    expect(fetchMock.mock.calls[2][0]).toBe('http://app/api/youtube/stream/yyyyyyyyyyy?quality=low&prefetch=1');
+    expect(a.entries().get(Y.id)?.low).toBe(true);
+    expect(a.entries().get(A.id)?.low).toBeUndefined();
+  });
+});
+
 describe('opfsAdapter touch, evict, clear', () => {
   it('touch bumps lastUsedAt and saves it', async () => {
     const a = adapter();

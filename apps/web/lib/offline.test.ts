@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTrack } from '@/test-utils/fakeBackend';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
 import { noneAdapter, type CacheAdapter } from '@/lib/autoCache/adapter';
 
 vi.mock('@/lib/api', () => ({ apiUrl: (u: string) => u }));
@@ -304,6 +305,25 @@ describe('downloadPlaylist (browser storage)', () => {
     await hydrateOfflineStore();
 
     expect(Object.keys(useOfflineStore.getState().webFiles)).toEqual([YT.id]);
+  });
+
+  it('with Data saver on, YouTube songs are fetched as the small copy (Android app or an Opus browser)', async () => {
+    const w = window as unknown as { Capacitor?: unknown };
+    w.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+    useSettingsStore.setState({ dataSaver: true });
+    const Y11 = makeTrack({ id: 'youtube:abcdefghijk', sourceId: 'abcdefghijk', title: 'Real id', streamUrl: '/api/youtube/stream/abcdefghijk' });
+    try {
+      await downloadPlaylist(PL, [Y11, UP]);
+    } finally {
+      delete w.Capacitor;
+      useSettingsStore.setState({ dataSaver: false });
+    }
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/youtube/stream/abcdefghijk?quality=low', '/api/uploads/u1/stream']);
+  });
+
+  it('with Data saver off, the request is exactly as before', async () => {
+    await downloadPlaylist(PL, [YT]);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/youtube/stream/a1']);
   });
 
   it('forgets the local URLs of a removed download', async () => {

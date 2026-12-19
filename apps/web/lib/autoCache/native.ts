@@ -49,6 +49,9 @@ export interface NativeAutoCacheSettings {
   capGb?: number;
   /** `autoCacheEnabled` */
   enabled: boolean;
+  /** Data saver (lib/dataSaver): the app fetches the small copy. An app
+   *  older than it ignores the field. */
+  dataSaver?: boolean;
 }
 
 interface Handle {

@@ -17,6 +17,8 @@ export interface CacheEntry {
   /** Times played since it was cached (each `touch`); missing = 0. Eviction
    *  goes by `evictionScore(lastUsedAt, plays)` (policy.ts). */
   plays?: number;
+  /** The Data saver copy (lib/dataSaver), not the full one. */
+  low?: boolean;
 }
 
 export function diskSpace(total: unknown, free: unknown) {

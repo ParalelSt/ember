@@ -300,4 +300,36 @@ describe('stale-track sweep, while people use the app', () => {
     expect(fake.rows.get('tracks')).toHaveLength(0);
     expect(fs.existsSync(path.join(dir, `${VIDEO_A}.m4a`))).toBe(false);
   });
+
+  it('a stale song takes its Data saver copy with it', async () => {
+    const dir = tmpMusicDir();
+    writeCacheFile(dir, `${VIDEO_A}.m4a`);
+    writeCacheFile(dir, `${VIDEO_A}.low.webm`);
+    const { runCleanup } = await freshCleanup(dir);
+    const old = new Date(Date.now() - 40 * 86_400_000).toISOString().replace('T', ' ');
+    const fake = fakePocketBase({
+      tracks: [{ id: 't1', external_id: `youtube:${VIDEO_A}` }],
+      plays: [{ id: 'p1', track: 't1', played_at: old }],
+    });
+
+    const report = await runCleanup(fake.pb);
+
+    expect(report.deletedFiles).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe('orphan sweep and the Data saver copy', () => {
+  it('an old orphaned small copy goes like a full one, a live one stays', async () => {
+    const dir = tmpMusicDir();
+    writeCacheFile(dir, `${VIDEO_A}.low.webm`, { ageDays: 40 });
+    writeCacheFile(dir, `${VIDEO_B}.low.webm`, { ageDays: 40 });
+    const { runCleanup } = await freshCleanup(dir);
+    const { pb } = fakePocketBase({ tracks: [{ id: 't2', external_id: `youtube:${VIDEO_B}` }], likes: [{ track: 't2' }] });
+
+    const report = await runCleanup(pb);
+
+    expect(report.orphanDeletedFiles).toBe(1);
+    expect(fs.readdirSync(dir)).toEqual([`${VIDEO_B}.low.webm`]);
+  });
 });

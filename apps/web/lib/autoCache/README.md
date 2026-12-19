@@ -220,6 +220,14 @@ the download service copies a whole cached song (`MediaCache.copyWhole`)
 instead of fetching it. A downloaded song plays from its file, which never
 goes through the cache (`OfflineAudio`).
 
+Data saver (`lib/dataSaver.ts`, Settings > Downloads, off by default) makes
+the OPFS prefetch and browser downloads ask for `?quality=low`, YouTube's
+~70 kbps Opus, about half the size; the entry records `low`, and a download
+reuses a cached copy only of the quality it wants. Android does it natively
+(`DataSaver.kt`) for streams too, since its cache keeps what plays, and never
+lets one SimpleCache entry hold bytes of both copies. Not offered in the
+iPhone app, Safari or the desktop app (no Opus there).
+
 The driver downloads at most one id at a time, evicts with `evictToFit`
 before each write (the expected size is `durationSec` x 20 kB/s, else the
 policy default), trims again by the real size after a download, cancels the

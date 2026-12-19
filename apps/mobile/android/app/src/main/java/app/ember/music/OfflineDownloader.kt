@@ -41,6 +41,8 @@ class OfflineDownloader(
     /** The song is saved for offline: drop its auto cache copy, so it is
      *  not kept twice (MediaCache.dropDownloaded). */
     private val saved: (trackId: String) -> Unit = {},
+    /** The URL the song's audio is fetched from (Data saver). */
+    private val audioUrl: (String) -> String = { it },
 ) {
     private val failed get() = OfflineDownloadService.failed
     private val failedReason get() = OfflineDownloadService.failedReason
@@ -92,7 +94,7 @@ class OfflineDownloader(
     fun download(pinId: String, track: JSONObject): Any? {
         val id = track.getString("id")
         val stream = track.optString("streamUrl")
-        val url = if (stream.startsWith("http")) stream else baseUrl + stream
+        val url = audioUrl(if (stream.startsWith("http")) stream else baseUrl + stream)
         val tmp = File(cacheDir, "dl-" + store.safeId(id) + ".part")
         try {
             val reused = runCatching { fromCache(id, tmp) }.getOrDefault(false)

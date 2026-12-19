@@ -3,6 +3,8 @@
 import type { Playlist, Track } from '@/types/track';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
+import { dataSaverActive, withDataSaver } from '@/lib/dataSaver';
 import {
   atomicWriteJson,
   deleteEntry,
@@ -337,6 +339,9 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
 
   const store = useOfflineStore.getState();
   store.beginDownload(playlist.id, playable.length);
+  // Data saver: the small copy, from the auto cache only when it holds that one.
+  const low = dataSaverActive(useSettingsStore.getState().dataSaver);
+  const cache = useAutoCacheStore.getState().adapter;
 
   const ac = new AbortController();
   aborters.set(playlist.id, ac);
@@ -396,8 +401,9 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
         if (existing && existing.size > 0) {
           bytesAudio = existing.size;
         } else {
-          const cachedCopy = local ? null : useAutoCacheStore.getState().adapter.localSrcFor(t.id);
-          const audioRes = await fetch(local || cachedCopy || apiUrl(t.streamUrl), { signal: ac.signal, credentials: 'include' });
+          const sameCopy = (cache.entries().get(t.id)?.low ?? false) === low;
+          const cachedCopy = local || !sameCopy ? null : cache.localSrcFor(t.id);
+          const audioRes = await fetch(local || cachedCopy || apiUrl(withDataSaver(t.streamUrl, low)), { signal: ac.signal, credentials: 'include' });
           // A signed-out session is answered with the sign-in page: saving that
           // as audio would look like success and only fail at play time.
           if (!audioRes.ok || !audioRes.body || audioRes.headers.get('content-type')?.startsWith('text/html')) {

@@ -27,6 +27,9 @@ class AutoCacher(
     /** The host answered 410 for this song (YouTube no longer has it), with
      *  the failure, whose body carries the host's reason. */
     private val onGone: (String, Throwable?) -> Unit = { _, _ -> },
+    /** The URL a prefetch of this id fetches (Data saver), set up right
+     *  before it starts. */
+    private val urlFor: (id: String, url: String) -> String = { _, url -> url },
 ) {
     /** What the cache holds. */
     interface Store {
@@ -154,7 +157,10 @@ class AutoCacher(
 
     private fun start(id: String, s: Snapshot) {
         val track = s.queue.firstOrNull { it.id == id } ?: return
-        val url = prefetchUrl(track.streamUrl ?: return)
+        val url = runCatching { urlFor(id, prefetchUrl(track.streamUrl ?: return)) }.getOrElse {
+            Log.w(TAG, "prefetch $id: ${it.message}")
+            return
+        }
         val d = runCatching { downloads.create(id, url) }.getOrElse {
             Log.w(TAG, "prefetch $id: ${it.message}")
             return

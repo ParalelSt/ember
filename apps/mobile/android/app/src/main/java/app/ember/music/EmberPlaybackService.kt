@@ -170,11 +170,12 @@ class EmberPlaybackService : MediaLibraryService() {
             eq: AudioProcessor? = null,
             retry: ListenerRetry? = null,
             loads: SongLoadControl = SongLoadControl(),
+            saver: OfflineAudio.Saver? = null,
         ): ExoPlayer =
             (if (eq != null) ExoPlayer.Builder(context, EqualizerProcessor.renderers(context, eq)) else ExoPlayer.Builder(context))
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(context)
-                        .setDataSourceFactory(OfflineAudio.dataSourceFactory(context, retry?.dataSourceFactory(streams) ?: streams, offline))
+                        .setDataSourceFactory(OfflineAudio.dataSourceFactory(context, retry?.dataSourceFactory(streams) ?: streams, offline, saver))
                         .setLoadErrorHandlingPolicy(PatientLoadErrors()),
                 )
                 .setLoadControl(loads)
@@ -326,7 +327,11 @@ class EmberPlaybackService : MediaLibraryService() {
         offline = OfflineStore.shared(this)
         val streams = MediaCache.dataSourceFactory(cache, dataSource)
         equalizer.settings = EqSettings.load(EqSettings.prefs(this))
-        player = buildPlayer(this, streams, offline, equalizer, listenerRetry)
+        DataSaver.on = AutoCachePrefs.dataSaver(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE))
+        player = buildPlayer(this, streams, offline, equalizer, listenerRetry, saver = object : OfflineAudio.Saver {
+            override fun wanted() = DataSaver.on
+            override fun prepare(id: String, low: Boolean) { DataSaver.prepare(cache, id, low) }
+        })
         // A load that failed on the connection: is it there at all?
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onLoadError(
@@ -814,6 +819,12 @@ class EmberPlaybackService : MediaLibraryService() {
         autoCacher = AutoCacher(
             store = store,
             downloads = AutoCacher.cacheWriterDownloads(streams),
+            // Data saver: the small copy, and never two qualities in one entry.
+            urlFor = { id, url ->
+                val low = DataSaver.on
+                DataSaver.prepare(cache, id, low)
+                DataSaver.url(url, low)
+            },
             executor = cacheIo,
             main = { handler.post(it) },
             snapshot = ::cacheSnapshot,
@@ -1049,6 +1060,11 @@ class EmberPlaybackService : MediaLibraryService() {
         AutoCachePrefs.save(prefs, enabled, gb)
         MediaCache.resize(cache, AutoCachePrefs.capGb(prefs))
         cacheTick()
+    }
+
+    private fun setDataSaver(on: Boolean) {
+        DataSaver.on = on
+        AutoCachePrefs.saveDataSaver(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE), on)
     }
 
     private fun cacheStatsAsync(): ListenableFuture<SessionResult> {
@@ -1375,6 +1391,8 @@ class EmberPlaybackService : MediaLibraryService() {
                     // An "onMetered" from an older page is ignored: mobile
                     // data is always allowed.
                     setAutoCache(args.getBoolean("enabled", autoCacher.enabled), args.getInt("capGb", (MediaCache.cap shr 30).toInt()))
+                    // Absent from a page older than Data saver: left as it is.
+                    if (args.containsKey("dataSaver")) setDataSaver(args.getBoolean("dataSaver"))
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
                         putBoolean("enabled", autoCacher.enabled)
                     }))
