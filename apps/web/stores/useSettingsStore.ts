@@ -84,6 +84,12 @@ interface SettingsState {
   setAutoCacheGb: (gb: number) => void;
   autoCacheEnabled: boolean;
   setAutoCacheEnabled: (on: boolean) => void;
+  /** Data saver: downloads and the auto cache fetch YouTube's ~70 kbps Opus
+   *  instead of the full copy, about half the size (lib/dataSaver). Off by
+   *  default, and only offered where Opus plays (`dataSaverSupported`).
+   *  Per device, not synced. */
+  dataSaver: boolean;
+  setDataSaver: (on: boolean) => void;
   /** The car layout on a car head unit (lib/headUnit): the icon rail, big
    *  previous, play and next, and a swipe on the cover to skip. On by
    *  default; only a head unit uses it. Per device, not synced. */
@@ -175,6 +181,8 @@ export const useSettingsStore = create<SettingsState>()(
         }),
         autoCacheEnabled: true,
         setAutoCacheEnabled: (autoCacheEnabled) => set({ autoCacheEnabled }),
+        dataSaver: false,
+        setDataSaver: (dataSaver) => set({ dataSaver }),
         headUnitControls: true,
         setHeadUnitControls: (headUnitControls) => set({ headUnitControls }),
 
@@ -258,6 +266,7 @@ export const useSettingsStore = create<SettingsState>()(
         eqUnsavedFor: s.eqUnsavedFor,
         autoCacheGb: s.autoCacheGb,
         autoCacheEnabled: s.autoCacheEnabled,
+        dataSaver: s.dataSaver,
         headUnitControls: s.headUnitControls,
       }),
     },

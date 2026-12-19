@@ -150,6 +150,7 @@ class OfflineDownloadService : Service() {
         // cannot keep the phone awake for more than LOCK_TIMEOUT_MS.
         val locks = DownloadLocks(this)
         locks.acquire()
+        val dataSaver = AutoCachePrefs.dataSaver(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE))
         try {
             // The downloading itself lives in OfflineDownloader so it can be
             // unit tested; all this shell adds is the progress notification and
@@ -168,6 +169,16 @@ class OfflineDownloadService : Service() {
                 },
                 onDone = { listener?.invoke(null) },
                 keepGoing = { !stopping },
+                // A song already whole in the auto cache is copied from there
+                // (no data used), and its cache copy goes once it is saved.
+                // Only the copy the listener wants: with Data saver off, a
+                // small copy cached while it was on is fetched again in full.
+                fromCache = { id, dest ->
+                    val cache = MediaCache.shared(this)
+                    DataSaver.isLow(cache, id) == dataSaver && MediaCache.copyWhole(cache, id, dest)
+                },
+                saved = { id -> MediaCache.dropDownloaded(MediaCache.shared(this), { it == id }) },
+                audioUrl = { DataSaver.url(it, dataSaver) },
             ).drain()
         } finally {
             locks.release()

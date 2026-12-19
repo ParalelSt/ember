@@ -2,6 +2,9 @@
 
 import type { Playlist, Track } from '@/types/track';
 import { useOfflineStore } from '@/stores/useOfflineStore';
+import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
+import { dataSaverActive, withDataSaver } from '@/lib/dataSaver';
 import {
   atomicWriteJson,
   deleteEntry,
@@ -59,6 +62,10 @@ export interface OfflineTrackEntry {
   artistId: string | null;
   album: string | null;
   durationSec: number;
+  /** Where the audio is. Relative to the playlist's folder
+   *  (`audio/<id>.m4a`, downloads before shared audio), or, with a leading
+   *  slash, to the storage root (`/tracks/<name>`): one file per song, shared
+   *  by every playlist that lists it. */
   audioFile: string;
   artFile: string | null;
   bytesAudio: number;
@@ -82,6 +89,63 @@ export interface OfflineMeta {
 
 const META_FILE = 'meta.json';
 const PLAYLISTS_DIR = 'playlists';
+/** Downloaded audio, one file per song whatever the number of playlists
+ *  listing it. A file here is deleted once no manifest names it. */
+const SHARED_DIR = 'tracks';
+
+export function sharedAudioName(trackId: string): string {
+  return `${encodeURIComponent(trackId)}.m4a`;
+}
+
+/** The folder and file name an entry's audio lives at, or null. */
+async function audioLocation(
+  root: FileSystemDirectoryHandle,
+  playlistId: string,
+  audioFile: string,
+): Promise<{ dir: FileSystemDirectoryHandle; name: string } | null> {
+  const shared = audioFile.startsWith('/');
+  const parts = (shared ? audioFile.slice(1) : audioFile).split('/');
+  const name = parts.pop()!;
+  const dir = await getDirIfExists(root, shared ? parts : [PLAYLISTS_DIR, playlistId, ...parts]);
+  return dir ? { dir, name } : null;
+}
+
+/** The audio's path from the storage root, for the (dormant) worker index. */
+function audioPath(playlistId: string, audioFile: string): string {
+  return audioFile.startsWith('/') ? audioFile.slice(1) : `${PLAYLISTS_DIR}/${playlistId}/${audioFile}`;
+}
+
+/** Shared files a running download has written and not yet listed in its
+ *  manifest: never collected. name -> number of downloads holding it. */
+const claimedShared = new Map<string, number>();
+
+/** Deletes the shared audio no manifest names any more. */
+async function collectSharedAudio(root: FileSystemDirectoryHandle): Promise<void> {
+  const shared = await getDirIfExists(root, [SHARED_DIR]);
+  if (!shared) return;
+  const named = new Set<string>();
+  for (const m of await readOfflineManifests()) {
+    for (const t of m.tracks) if (t.audioFile.startsWith(`/${SHARED_DIR}/`)) named.add(t.audioFile.slice(SHARED_DIR.length + 2));
+  }
+  for (const { name, kind } of await listEntries(shared)) {
+    if (kind === 'file' && !named.has(name) && !claimedShared.has(name)) await deleteEntry(shared, name).catch(() => {});
+  }
+}
+
+/** Bytes the downloaded playlists take on disk, each shared song once. */
+async function countBytes(downloaded: readonly string[]): Promise<number> {
+  const files = new Map<string, number>();
+  for (const m of await readOfflineManifests()) {
+    if (!downloaded.includes(m.playlistId)) continue;
+    for (const t of m.tracks) {
+      files.set(audioPath(m.playlistId, t.audioFile), t.bytesAudio);
+      if (t.artFile) files.set(`${m.playlistId}/${t.artFile}`, t.bytesArt);
+    }
+  }
+  let total = 0;
+  for (const b of files.values()) total += b;
+  return total;
+}
 
 const aborters = new Map<string, AbortController>();
 
@@ -114,10 +178,10 @@ async function writeMeta(meta: OfflineMeta): Promise<void> {
  *  each read the list before the other wrote it, and the first one's
  *  playlist dropped off the downloaded list. */
 let metaQueue: Promise<unknown> = Promise.resolve();
-function updateMeta(change: (meta: OfflineMeta) => void): Promise<void> {
+function updateMeta(change: (meta: OfflineMeta) => void | Promise<void>): Promise<void> {
   const run = metaQueue.then(async () => {
     const meta = await readMeta();
-    change(meta);
+    await change(meta);
     await writeMeta(meta);
   });
   metaQueue = run.catch(() => {});
@@ -142,10 +206,8 @@ async function indexWebFiles(fresh: Set<string> = new Set()): Promise<void> {
     for (const t of manifest?.tracks ?? []) {
       if (next[t.id]) continue;
       if (old[t.id] && !fresh.has(t.id)) { next[t.id] = old[t.id]; continue; }
-      const parts = t.audioFile.split('/');
-      const fileName = parts.pop()!;
-      const audioDir = await getDirIfExists(dir, parts);
-      const file = audioDir && await readBlob(audioDir, fileName);
+      const at = await audioLocation(root, name, t.audioFile);
+      const file = at && await readBlob(at.dir, at.name);
       if (file) next[t.id] = URL.createObjectURL(file);
     }
   }
@@ -230,7 +292,7 @@ export async function hydrateOfflineStore(): Promise<void> {
       entries.push({
         videoId: t.sourceId,
         playlistId: manifest.playlistId,
-        audioFilePath: `${PLAYLISTS_DIR}/${manifest.playlistId}/${t.audioFile}`,
+        audioFilePath: audioPath(manifest.playlistId, t.audioFile),
       });
     }
   }
@@ -267,7 +329,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
   // playlist "downloading" until a reload, with Cancel doing nothing.
   const root = await getOpfsRoot();
   const playlistDir = await ensureDir(root, [PLAYLISTS_DIR, playlist.id]);
-  const audioDir = await ensureDir(playlistDir, ['audio']);
+  const sharedDir = await ensureDir(root, [SHARED_DIR]);
   const artDir = await ensureDir(playlistDir, ['art']);
 
   // An update of a playlist already saved here: its copies stay until a new
@@ -277,23 +339,39 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
 
   const store = useOfflineStore.getState();
   store.beginDownload(playlist.id, playable.length);
+  // Data saver: the small copy, from the auto cache only when it holds that one.
+  const low = dataSaverActive(useSettingsStore.getState().dataSaver);
+  const cache = useAutoCacheStore.getState().adapter;
 
   const ac = new AbortController();
   aborters.set(playlist.id, ac);
+  const releaseClaims = () => {
+    for (const name of claimed) {
+      const n = (claimedShared.get(name) ?? 1) - 1;
+      if (n > 0) claimedShared.set(name, n);
+      else claimedShared.delete(name);
+    }
+    claimed.clear();
+  };
   const had = new Map((previous?.tracks ?? []).map((t) => [t.id, t]));
-  const previousBytes = (previous?.tracks ?? []).reduce((sum, t) => sum + t.bytesAudio + t.bytesArt, 0);
   /** The earlier copies of the songs still to come, for a manifest written
    *  part way (a cancel must not cost the songs not reached yet). */
   const stillToCome = (from: number) =>
     playable.slice(from).flatMap((t) => (had.has(t.id) ? [had.get(t.id)!] : []));
 
   const fresh = new Set<string>();
+  /** Shared files this download holds against collection until it ends. */
+  const claimed = new Set<string>();
+  const claim = (name: string) => {
+    if (claimed.has(name)) return;
+    claimed.add(name);
+    claimedShared.set(name, (claimedShared.get(name) ?? 0) + 1);
+  };
   const completed: OfflineTrackEntry[] = [];
   let failed = 0;
   /** Earlier copies kept for songs that failed this time: in the manifest,
    *  but not songs saved now (each is already counted in `failed`). */
   let keptCopies = 0;
-  let totalBytesThisPlaylist = 0;
 
   try {
     for (let i = 0; i < playable.length; i++) {
@@ -304,25 +382,35 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
       const cached = had.get(t.id);
       if (cached && store.webFiles[t.id]) {
         completed.push(cached);
-        totalBytesThisPlaylist += cached.bytesAudio + cached.bytesArt;
         continue;
       }
 
-      // The track's own stream URL, the one the player uses: an upload lives
-      // at /api/uploads/<id>/stream, not on the YouTube route.
-      // OPFS uses separate playlist directories. Copy shared audio locally
-      // so either playlist can be removed without breaking the other.
+      // One file per song, shared by every playlist listing it: a song
+      // another playlist already saved costs no request and no space. An
+      // older download (its own copy in its own folder) or the auto cache
+      // is copied from the device; else the track's own stream URL, the one
+      // the player uses (an upload lives at /api/uploads/<id>/stream, not on
+      // the YouTube route). The auto cache drops its copy once this is saved
+      // (useAutoCache), so the song is stored once.
       const local = store.webFiles[t.id];
-      const audioFile = `${t.id}.m4a`;
+      const audioName = sharedAudioName(t.id);
+      claim(audioName);
       let bytesAudio: number;
       try {
-        const audioRes = await fetch(local || apiUrl(t.streamUrl), { signal: ac.signal, credentials: 'include' });
-        // A signed-out session is answered with the sign-in page: saving that
-        // as audio would look like success and only fail at play time.
-        if (!audioRes.ok || !audioRes.body || audioRes.headers.get('content-type')?.startsWith('text/html')) {
-          throw new Error(`Audio fetch ${audioRes.status} for ${t.title}`);
+        const existing = local ? await readBlob(sharedDir, audioName) : null;
+        if (existing && existing.size > 0) {
+          bytesAudio = existing.size;
+        } else {
+          const sameCopy = (cache.entries().get(t.id)?.low ?? false) === low;
+          const cachedCopy = local || !sameCopy ? null : cache.localSrcFor(t.id);
+          const audioRes = await fetch(local || cachedCopy || apiUrl(withDataSaver(t.streamUrl, low)), { signal: ac.signal, credentials: 'include' });
+          // A signed-out session is answered with the sign-in page: saving that
+          // as audio would look like success and only fail at play time.
+          if (!audioRes.ok || !audioRes.body || audioRes.headers.get('content-type')?.startsWith('text/html')) {
+            throw new Error(`Audio fetch ${audioRes.status} for ${t.title}`);
+          }
+          bytesAudio = await writeStreamToOpfs(sharedDir, audioName, audioRes.body, ac.signal);
         }
-        bytesAudio = await writeStreamToOpfs(audioDir, audioFile, audioRes.body, ac.signal);
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') throw e;
         // One bad track costs that track, not the tracks already saved.
@@ -331,7 +419,6 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
         if (kept) {
           completed.push(kept);
           keptCopies++;
-          totalBytesThisPlaylist += kept.bytesAudio + kept.bytesArt;
         }
         // A full disk turns every song after this one away too: stop
         // fetching them from the server. Songs not reached keep the copies
@@ -340,7 +427,6 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
           for (const rest of stillToCome(i + 1)) {
             completed.push(rest);
             keptCopies++;
-            totalBytesThisPlaylist += rest.bytesAudio + rest.bytesArt;
           }
           failed += playable.length - i - 1;
           break;
@@ -371,14 +457,13 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
         artistId: t.artistId ?? null,
         album: t.album ?? null,
         durationSec: t.durationSec,
-        audioFile: `audio/${audioFile}`,
+        audioFile: `/${SHARED_DIR}/${audioName}`,
         artFile: artFile ? `art/${artFile}` : null,
         bytesAudio,
         bytesArt,
       };
       fresh.add(t.id);
       completed.push(entry);
-      totalBytesThisPlaylist += bytesAudio + bytesArt;
 
       // Crash-recovery: rewrite the manifest after every track so an
       // interrupted download leaves a coherent partial state on disk.
@@ -405,18 +490,22 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
     };
     await atomicWriteJson(playlistDir, 'manifest.json', finalManifest);
 
-    // Only a finished download was ever counted: the copies a cancelled one
-    // left behind (its partial manifest) are not in the total yet.
-    let counted = 0;
-    await updateMeta((meta) => {
-      counted = meta.downloadedPlaylistIds.includes(playlist.id) ? previousBytes : 0;
+    // Only finished downloads are counted (the copies a cancelled one left
+    // behind, its partial manifest, are not in the total yet), and a song
+    // two playlists share counts once.
+    let added = 0;
+    await updateMeta(async (meta) => {
       if (!meta.downloadedPlaylistIds.includes(playlist.id)) {
         meta.downloadedPlaylistIds.push(playlist.id);
       }
-      meta.totalBytes = Math.max(0, meta.totalBytes + totalBytesThisPlaylist - counted);
+      const before = meta.totalBytes;
+      meta.totalBytes = await countBytes(meta.downloadedPlaylistIds);
+      added = meta.totalBytes - before;
     });
+    // An update can drop songs: their shared files go if nothing else lists them.
+    await collectSharedAudio(root).catch(() => {});
 
-    store.finishDownload(playlist.id, totalBytesThisPlaylist - counted);
+    store.finishDownload(playlist.id, added);
     await indexWebFiles(fresh);
 
     await notifySwIndex({
@@ -424,7 +513,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
       entries: completed.map((t) => ({
         videoId: t.sourceId,
         playlistId: playlist.id,
-        audioFilePath: `${PLAYLISTS_DIR}/${playlist.id}/${t.audioFile}`,
+        audioFilePath: audioPath(playlist.id, t.audioFile),
       })),
     });
     return { saved: completed.length - keptCopies, failed };
@@ -440,14 +529,17 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
     // download that saved nothing is removed.
     if (previous) {
       await atomicWriteJson(playlistDir, 'manifest.json', previous).catch(() => {});
-      throw e;
+    } else {
+      const playlistsRoot = await getDirIfExists(root, [PLAYLISTS_DIR]);
+      if (playlistsRoot) {
+        await deleteEntry(playlistsRoot, playlist.id, { recursive: true }).catch(() => {});
+      }
     }
-    const playlistsRoot = await getDirIfExists(root, [PLAYLISTS_DIR]);
-    if (playlistsRoot) {
-      await deleteEntry(playlistsRoot, playlist.id, { recursive: true }).catch(() => {});
-    }
+    releaseClaims();
+    await collectSharedAudio(root).catch(() => {});
     throw e;
   } finally {
+    releaseClaims();
     aborters.delete(playlist.id);
   }
 }
@@ -475,7 +567,6 @@ export async function removeDownload(playlistId: string): Promise<void> {
   if (playlistDir) {
     const manifest = await readJson<OfflineManifest>(playlistDir, 'manifest.json');
     if (manifest) {
-      bytesRemoved = manifest.tracks.reduce((sum, t) => sum + t.bytesAudio + t.bytesArt, 0);
       for (const track of manifest.tracks) removedIds.add(track.id);
       videoIds = manifest.tracks.map((t) => t.sourceId);
     }
@@ -485,10 +576,14 @@ export async function removeDownload(playlistId: string): Promise<void> {
     await notifySwIndex({ type: 'index-remove', videoIds });
   }
   await deleteEntry(playlistsDir, playlistId, { recursive: true });
+  // Its songs no other playlist lists go; shared ones stay.
+  await collectSharedAudio(root).catch(() => {});
 
-  await updateMeta((meta) => {
+  await updateMeta(async (meta) => {
     meta.downloadedPlaylistIds = meta.downloadedPlaylistIds.filter((id) => id !== playlistId);
-    meta.totalBytes = Math.max(0, meta.totalBytes - bytesRemoved);
+    const before = meta.totalBytes;
+    meta.totalBytes = await countBytes(meta.downloadedPlaylistIds);
+    bytesRemoved = Math.max(0, before - meta.totalBytes);
   });
 
   useOfflineStore.getState().removeDownload(playlistId, bytesRemoved);
@@ -515,6 +610,7 @@ export async function clearAllDownloads(): Promise<void> {
   }
   const root = await getOpfsRoot();
   await deleteEntry(root, PLAYLISTS_DIR, { recursive: true });
+  await deleteEntry(root, SHARED_DIR, { recursive: true });
   await deleteEntry(root, META_FILE);
   await notifySwIndex({ type: 'index-remove', videoIds: '*' });
   useOfflineStore.setState({ downloaded: [], totalBytes: 0, inFlight: {}, pinModes: {} });

@@ -12,8 +12,13 @@ export type CacheAdapterKind = 'opfs' | 'tauri' | 'android-native' | 'none';
 /** One cached song as the adapter's in-memory index knows it. */
 export interface CacheEntry {
   bytes: number;
-  /** ms since epoch, bumped by `touch`. Eviction is least recently used. */
+  /** ms since epoch, bumped by `touch`. */
   lastUsedAt: number;
+  /** Times played since it was cached (each `touch`); missing = 0. Eviction
+   *  goes by `evictionScore(lastUsedAt, plays)` (policy.ts). */
+  plays?: number;
+  /** The Data saver copy (lib/dataSaver), not the full one. */
+  low?: boolean;
 }
 
 export function diskSpace(total: unknown, free: unknown) {

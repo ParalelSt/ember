@@ -2,6 +2,8 @@ import { noneAdapter, type CacheAdapter } from './adapter';
 import { createAndroidCacheAdapter } from './androidAdapter';
 import { createOpfsAdapter, opfsSupported } from './opfsAdapter';
 import { tauriCacheAdapter } from './tauriAdapter';
+import { dataSaverActive } from '../dataSaver';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
 /** The engines PlayerProvider can pick (its backendKindRef). */
 export type BackendKind = 'web' | 'capacitor' | 'android' | 'tauri-native' | 'native-stub';
@@ -20,7 +22,7 @@ export function createCacheAdapter(kind: BackendKind): CacheAdapter {
   switch (kind) {
     case 'web':
     case 'capacitor':
-      return opfsSupported() ? createOpfsAdapter() : noneAdapter;
+      return opfsSupported() ? createOpfsAdapter({ dataSaver: () => dataSaverActive(useSettingsStore.getState().dataSaver) }) : noneAdapter;
     case 'android':
       return createAndroidCacheAdapter();
     case 'tauri-native':

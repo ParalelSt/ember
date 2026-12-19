@@ -3,8 +3,9 @@
 // The web layer decides WHAT to cache (apps/web/lib/autoCache/policy.ts,
 // driven by useAutoCache); this file is only the storage it drives: a plain
 // directory under the OS cache dir, one file per track, an index with the
-// last time each was played, and a least-recently-used eviction that keeps
-// the directory under the selected size.
+// last time each was played and how often, and an eviction by score (the
+// last play plus a bonus per play, the web policy's `evictionScore`) that
+// keeps the directory under the selected size.
 //
 // Why not stream-download's BoundedStorageProvider: it bounds the temp buffer
 // of ONE stream, it is not a cache of many files. The player keeps its own
@@ -126,6 +127,21 @@ pub struct Entry {
     /// The stream URL it came from, without the prefetch marker.
     #[serde(default)]
     pub url: Option<String>,
+    /// Times played since it was cached (`cache_touch`). Absent in indexes
+    /// written before it.
+    #[serde(default)]
+    pub plays: u32,
+}
+
+/// Each play keeps a song as long as being played this much later would
+/// (7 days); at most `PLAY_BONUS_MAX` plays count. Same numbers as the web
+/// policy (apps/web/lib/autoCache/policy.ts, `POLICY.PLAY_BONUS_MS`).
+pub const PLAY_BONUS_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub const PLAY_BONUS_MAX: u32 = 8;
+
+/// How much a song is worth keeping: lowest is evicted first.
+pub fn eviction_score(e: &Entry) -> u64 {
+    e.last_used_ms.saturating_add(u64::from(e.plays.min(PLAY_BONUS_MAX)) * PLAY_BONUS_MS)
 }
 
 /// What `cache_entries` answers per song: the web side's policy sizes its
@@ -136,6 +152,7 @@ pub struct EntrySummary {
     pub key: String,
     pub bytes: u64,
     pub last_used_ms: u64,
+    pub plays: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -175,7 +192,7 @@ impl Index {
         let mut v: Vec<EntrySummary> = self
             .entries
             .values()
-            .map(|e| EntrySummary { key: e.key.clone(), bytes: e.bytes, last_used_ms: e.last_used_ms })
+            .map(|e| EntrySummary { key: e.key.clone(), bytes: e.bytes, last_used_ms: e.last_used_ms, plays: e.plays })
             .collect();
         v.sort_by(|a, b| a.key.cmp(&b.key));
         v
@@ -202,11 +219,24 @@ impl Index {
         }
     }
 
-    /// Least recently used first, never an id in `keep`. Ties by id, so the
-    /// order is the same on every run.
+    /// One more play of `key` at `at`. False when it is not cached.
+    pub fn played(&mut self, key: &str, at: u64) -> bool {
+        match self.entries.get_mut(key) {
+            Some(e) => {
+                e.last_used_ms = e.last_used_ms.max(at);
+                e.plays = e.plays.saturating_add(1);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Lowest `eviction_score` first (with no plays: least recently used
+    /// first), never an id in `keep`. Ties by id, so the order is the same on
+    /// every run.
     pub fn lru_order(&self, keep: &[&str]) -> Vec<&Entry> {
         let mut out: Vec<&Entry> = self.entries.values().filter(|e| !keep.contains(&e.key.as_str())).collect();
-        out.sort_by(|a, b| a.last_used_ms.cmp(&b.last_used_ms).then_with(|| a.key.cmp(&b.key)));
+        out.sort_by(|a, b| eviction_score(a).cmp(&eviction_score(b)).then_with(|| a.key.cmp(&b.key)));
         out
     }
 
@@ -488,6 +518,15 @@ impl AudioCache {
         self.touch_at(key, now_ms());
     }
 
+    /// The page started this song from the cache: one more play.
+    pub fn played(&self, key: &str) {
+        let Some(root) = self.root.as_ref() else { return };
+        let mut idx = relock(&self.index);
+        if idx.played(key, now_ms()) {
+            let _ = write_index(root, &idx);
+        }
+    }
+
     pub(crate) fn touch_at(&self, key: &str, at: u64) {
         let Some(root) = self.root.as_ref() else { return };
         let mut idx = relock(&self.index);
@@ -676,6 +715,7 @@ impl AudioCache {
             added_ms: now,
             mime,
             url: Some(strip_prefetch_marker(url)),
+            plays: 0,
         });
         if let Err(e) = write_index(root, &idx) {
             // The file is in place; the next start forgets it as an orphan.
@@ -740,7 +780,9 @@ pub async fn cache_entries(cache: State<'_, AudioCache>) -> Result<Vec<EntrySumm
 #[tauri::command]
 pub async fn cache_touch(cache: State<'_, AudioCache>, key: String) -> Result<(), String> {
     cache.root()?;
-    cache.touch(&key);
+    // The page touches a song once per play; the engine's own touch (when it
+    // opens the file) only marks the time, so a play counts once.
+    cache.played(&key);
     Ok(())
 }
 

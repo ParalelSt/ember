@@ -20,6 +20,11 @@ object AutoCachePolicy {
     const val RETRY_AFTER_CAP_SEC = 120.0
     const val BUSY_DEFAULT_SEC = 30.0
     const val EXPECTED_BYTES_DEFAULT = 6L * 1024 * 1024
+    /** Each play of a cached song keeps it as long as being played this
+     *  much later would (7 days). */
+    const val PLAY_BONUS_MS = 7L * 24 * 60 * 60 * 1000
+    /** Plays counted towards the bonus. */
+    const val PLAY_BONUS_MAX = 8
 
     data class Track(val id: String, val streamUrl: String? = null, val unavailableAt: String? = null)
 
@@ -53,6 +58,8 @@ object AutoCachePolicy {
         val backoffUntil: Map<String, Long>,
         val attempts: Map<String, Int>,
         val nowMs: Long,
+        /** Times each cached id was played since it was cached; missing = 0. */
+        val plays: Map<String, Int> = emptyMap(),
     )
 
     sealed class Action {
@@ -223,10 +230,20 @@ object AutoCachePolicy {
         return Ledger(backoffUntil, attempts, n >= MAX_ATTEMPTS)
     }
 
+    /** Last use plus PLAY_BONUS_MS per play (up to PLAY_BONUS_MAX); lowest
+     *  is evicted first. No last use is the lowest, whatever the plays. */
+    fun evictionScore(lastUsed: Long?, plays: Int?): Long {
+        if (lastUsed == null) return Long.MIN_VALUE
+        return lastUsed + (plays ?: 0).coerceIn(0, PLAY_BONUS_MAX) * PLAY_BONUS_MS
+    }
+
+    /** The current song and the window: never evicted. */
+    fun protectedFor(input: Input): Set<String> = protectedIds(input, desiredIds(input))
+
     fun evictionOrder(input: Input, lastUsed: Map<String, Long>): List<String> {
         val keep = protectedIds(input, desiredIds(input))
         return input.cached.filter { it !in keep }.sortedWith(
-            compareBy<String> { lastUsed[it] ?: Long.MIN_VALUE }.thenBy { it },
+            compareBy<String> { evictionScore(lastUsed[it], input.plays[it]) }.thenBy { it },
         )
     }
 

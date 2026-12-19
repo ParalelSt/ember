@@ -8,10 +8,11 @@ import { makeFakeBackend, makeTrack, type FakeBackend } from '@/test-utils/fakeB
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { CacheAdapter, CacheEntry } from '@/lib/autoCache/adapter';
 import type { FetchResult } from '@/lib/autoCache/policy';
 import type { Track } from '@/types/track';
-import { TICK_MS, useAutoCache } from './useAutoCache';
+import { downloadedHere, TICK_MS, useAutoCache } from './useAutoCache';
 import { createAndroidCacheAdapter } from '@/lib/autoCache/androidAdapter';
 import type { NativeCacheState } from '@/lib/autoCache/native';
 import type { BackendKind } from '@/lib/autoCache/select';
@@ -94,6 +95,24 @@ afterEach(() => {
 });
 
 describe('useAutoCache', () => {
+  it('a song downloaded here drops its auto cache copy, and is not fetched again', async () => {
+    useOfflineStore.setState({ webFiles: {}, trackFiles: {} });
+    adapter.cached.set(C.id, { bytes: 100, lastUsedAt: 1 });
+    const hook = await mount();
+    expect(adapter.evict).not.toHaveBeenCalled();
+
+    await act(async () => { useOfflineStore.setState({ webFiles: { [C.id]: 'blob:dl/c', [A.id]: 'blob:dl/a' } }); });
+
+    expect(adapter.evict).toHaveBeenCalledWith([C.id]);
+    expect(adapter.cached.has(C.id)).toBe(false);
+    backend.currentTime = 16;
+    await advance(TICK_MS);
+    // A (playing) and C are downloaded: B is the first song to fetch.
+    expect(adapter.started()).toEqual([B.id]);
+    hook.unmount();
+    useOfflineStore.setState({ webFiles: {} });
+  });
+
   it('waits for 15 s of a fully buffered song, then downloads one at a time in window order', async () => {
     const hook = await mount();
     backend.currentTime = 10;
@@ -337,13 +356,30 @@ describe('useAutoCache on the Android engine', () => {
   it('hands the setting to native now and whenever it changes, and never downloads from JS', async () => {
     const n = native();
     const hook = await mountAndroid(n);
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: false });
     act(() => { useSettingsStore.setState({ autoCacheEnabled: false }); });
-    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: false });
+    expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: false, dataSaver: false });
     expect(useAutoCacheStore.getState().supported).toBe(true);
     expect(useAutoCacheStore.getState().stats.bytes).toBe(4_000_000);
     hook.unmount();
     expect(n.live()).toBe(false);
+  });
+
+  it('hands Data saver to the Android app when it is turned on', async () => {
+    const w = window as unknown as { Capacitor?: unknown };
+    w.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+    try {
+      useSettingsStore.setState({ autoCacheEnabled: true, dataSaver: false });
+      const n = native();
+      const hook = await mountAndroid(n);
+      expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: false });
+      act(() => { useSettingsStore.getState().setDataSaver(true); });
+      expect(n.deps.setSettings).toHaveBeenLastCalledWith({ capGb: 2, enabled: true, dataSaver: true });
+      hook.unmount();
+    } finally {
+      delete w.Capacitor;
+      useSettingsStore.setState({ dataSaver: false });
+    }
   });
 
   it('defers migration until online and paused, then runs once', async () => {
@@ -393,4 +429,21 @@ it('records plays newest first, skipping paused selections and duplicate plays',
   act(() => usePlayerStore.setState({ index: 0 }));
   expect(useRecentSongs.getState().songs).toEqual([A, B]);
   hook.unmount();
+});
+
+describe('downloadedHere', () => {
+  afterEach(() => useOfflineStore.setState({ webFiles: {}, trackFiles: {} }));
+
+  it('a browser-storage download counts on web and Android, not on desktop (its engine streams it, so the cache copy stays)', () => {
+    useOfflineStore.setState({ webFiles: { s1: 'blob:dl/s1' }, trackFiles: {} });
+    expect(downloadedHere('s1', 'web')).toBe(true);
+    expect(downloadedHere('s1', 'capacitor')).toBe(true);
+    expect(downloadedHere('s1', 'tauri-native')).toBe(false);
+  });
+
+  it('an app-file download counts everywhere', () => {
+    useOfflineStore.setState({ webFiles: {}, trackFiles: { s2: { path: '/x' } as never } });
+    expect(downloadedHere('s2', 'android')).toBe(true);
+    expect(downloadedHere('s2', 'tauri-native')).toBe(true);
+  });
 });

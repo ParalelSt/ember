@@ -286,10 +286,31 @@ def _js_runtime_opts():
 
 CACHE_EXTS = ('m4a', 'webm', 'opus', 'mp3', 'mp4')
 
-def find_cached(video_id: str) -> Path | None:
-    """Return the cached file for this videoId regardless of container, or None."""
+# The audio yt-dlp picks per quality. 'default' is the full copy (m4a AAC
+# first: browsers decode it cleanly without WebM/Opus quirks). 'low' is the
+# listener's Data saver: YouTube's ~70 kbps Opus (itag 250), about half the
+# size, falling back to the full copy's choices when a video lacks it.
+QUALITY_FORMATS = {
+    'default': 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
+    'low': '250/bestaudio[acodec=opus][abr<=96]/bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
+}
+
+
+def _quality(quality) -> str:
+    return quality if quality in QUALITY_FORMATS else 'default'
+
+
+def _stem(video_id: str, quality: str = 'default') -> str:
+    """The file name without its extension: the Data saver copy lives
+    beside the full one as <videoId>.low.<ext>."""
+    return f"{video_id}.low" if _quality(quality) == 'low' else video_id
+
+
+def find_cached(video_id: str, quality: str = 'default') -> Path | None:
+    """Return the cached file for this videoId (and quality) regardless of
+    container, or None."""
     for ext in CACHE_EXTS:
-        p = MUSIC_DIR / f"{video_id}.{ext}"
+        p = MUSIC_DIR / f"{_stem(video_id, quality)}.{ext}"
         if p.exists():
             return p
     return None
@@ -458,16 +479,18 @@ def check_media_limits(info, max_sec, max_bytes):
             f"too large: {int(-(-size // 1048576))} MB is over the {max_bytes // 1048576} MB limit")
 
 
-def download_by_id(video_id: str) -> Path:
+def download_by_id(video_id: str, quality: str = 'default') -> Path:
     """API mode: download YouTube's native audio (no transcode) so the first
     frames aren't clipped by mp3 encoder priming. Files are saved as
-    <videoId>.<m4a|webm|opus> depending on what YT serves."""
-    cached = find_cached(video_id)
+    <videoId>.<m4a|webm|opus> depending on what YT serves, the Data saver
+    copy (quality 'low') as <videoId>.low.<ext>."""
+    quality = _quality(quality)
+    cached = find_cached(video_id, quality)
     if cached:
         return cached
 
-    base = MUSIC_DIR / video_id
-    outtmpl = str(MUSIC_DIR / f"{video_id}.%(ext)s")
+    base = MUSIC_DIR / _stem(video_id, quality)
+    outtmpl = str(MUSIC_DIR / f"{_stem(video_id, quality)}.%(ext)s")
     max_sec, max_bytes = media_limits()
 
     def _limits(info, *, incomplete=False):
@@ -477,8 +500,7 @@ def download_by_id(video_id: str) -> Path:
         return None
 
     ydl_opts = {
-        # Prefer m4a (AAC) since browsers decode it cleanly without WebM/Opus quirks.
-        'format': 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
+        'format': QUALITY_FORMATS[quality],
         'outtmpl': outtmpl,
         'quiet': True,
         'no_warnings': True,
@@ -721,7 +743,7 @@ def cmd_download(args):
         json.dump({"error": "video_id required"}, sys.stdout)
         return
     try:
-        file_path = download_by_id(args.video_id)
+        file_path = download_by_id(args.video_id, getattr(args, 'quality', 'default'))
     except TooLargeError as e:
         # One ERROR line, which is what the Node side reads.
         print(f"ERROR: {e}", file=sys.stderr)
@@ -737,7 +759,7 @@ def cmd_info(args):
         return
     url = f"https://www.youtube.com/watch?v={args.video_id}"
     ydl_opts = {
-        'format': 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
+        'format': QUALITY_FORMATS[_quality(getattr(args, 'quality', 'default'))],
         'quiet': True,
         'no_warnings': True,
         'skip_download': True,
@@ -1834,6 +1856,8 @@ def main(argv=None):
     # instead of an argparse hard-crash (exit 2 + stderr) that surfaces as an
     # ugly 502 in the API logs.
     p_download.add_argument("video_id", nargs="?")
+    p_download.add_argument("--quality", choices=sorted(QUALITY_FORMATS), default="default",
+                            help="'low' saves the Data saver copy (Opus ~70 kbps) as <videoId>.low.<ext>")
 
     p_trending = sub.add_parser("trending", help="Daily chart playlist, blended across countries, in rank order. Prints JSON.")
     p_trending.add_argument("--country", default="ZZ", help="2-letter country code, ZZ=global (ignored if --countries is given)")
@@ -1854,6 +1878,7 @@ def main(argv=None):
 
     p_info = sub.add_parser("info", help="Resolve a videoId to a direct stream URL. Prints JSON.")
     p_info.add_argument("video_id", nargs="?")
+    p_info.add_argument("--quality", choices=sorted(QUALITY_FORMATS), default="default")
 
     p_rec = sub.add_parser("recommended", help="Up-next radio for a seed videoId. Prints JSON.")
     p_rec.add_argument("--seed", help="Seed videoId; missing falls back to the daily chart")

@@ -20,6 +20,7 @@ import {
   useDownloadsSettings,
 } from '@/components/settings/useDownloadsSettings';
 import { cn } from '@/lib/utils';
+import { DATA_SAVER_DESCRIPTION, DATA_SAVER_NAME, useDataSaverControls } from '@/components/settings/DataSaverSetting';
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './rows';
 
 /** The automatic cache as rows: its switch, then what it holds with Clear. */
@@ -57,6 +58,13 @@ function AutoCacheRows() {
       )}
     </SettingsGroup>
   );
+}
+
+/** Data saver as a row, where the small copy plays (not the desktop app). */
+function DataSaverRow() {
+  const c = useDataSaverControls();
+  if (!c) return null;
+  return <SettingsSwitchRow id="data-saver-setting" title={DATA_SAVER_NAME} description={DATA_SAVER_DESCRIPTION} checked={c.on} onCheckedChange={c.toggle} />;
 }
 
 /** Desktop Settings > Downloads as rows: the same stores, retry and clear
@@ -101,6 +109,7 @@ export function DownloadsSection() {
             }
           />
         )}
+        <DataSaverRow />
         <SettingsRow
           title="Clear all downloads"
           description="Removes every offline-pinned playlist from this device."

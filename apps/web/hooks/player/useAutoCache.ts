@@ -7,6 +7,8 @@ import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useRemoteStore } from '@/stores/useRemoteStore';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
+import { useOfflineStore } from '@/stores/useOfflineStore';
+import { dataSaverActive } from '@/lib/dataSaver';
 import { logger } from '@/lib/logger/client';
 import type { CacheAdapter } from '@/lib/autoCache/adapter';
 import { watchConditions, type Conditions } from '@/lib/autoCache/conditions';
@@ -48,6 +50,17 @@ interface Options {
   onGone?: (id: string) => void;
 }
 
+/** A downloaded copy of the song is on this device that this engine plays
+ *  (browser storage or the Android app's files): the auto cache never keeps a
+ *  second one. The desktop engine cannot read a browser-storage copy while
+ *  online (it streams instead), so there the cache copy is kept: it is what
+ *  lets a downloaded song play from the device. */
+export function downloadedHere(id: string, kind?: BackendKind | null): boolean {
+  const { webFiles, trackFiles } = useOfflineStore.getState();
+  if (id in trackFiles) return true;
+  return kind !== 'tauri-native' && id in webFiles;
+}
+
 /** Engines that come with an app shell: when their adapter is not ready, the
  *  shell predates the auto cache and updating the app turns it on. */
 const APP_ENGINES: readonly BackendKind[] = ['android', 'tauri-native'];
@@ -59,7 +72,7 @@ const APP_ENGINES: readonly BackendKind[] = ['android', 'tauri-native'];
 function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   const push = () => {
     const s = useSettingsStore.getState();
-    void adapter.pushSettings({ enabled: s.autoCacheEnabled, capGb: s.autoCacheGb }).then(() => adapter.reload());
+    void adapter.pushSettings({ enabled: s.autoCacheEnabled, capGb: s.autoCacheGb, dataSaver: dataSaverActive(s.dataSaver) }).then(() => adapter.reload());
   };
   let lastOffline: boolean | null = null;
   const sync = () => {
@@ -82,7 +95,7 @@ function followNative(adapter: AndroidCacheAdapter): Array<() => void> {
   sync();
   return [
     useSettingsStore.subscribe((s, prev) => {
-      if (s.autoCacheEnabled !== prev.autoCacheEnabled || s.autoCacheGb !== prev.autoCacheGb) push();
+      if (s.autoCacheEnabled !== prev.autoCacheEnabled || s.autoCacheGb !== prev.autoCacheGb || s.dataSaver !== prev.dataSaver) push();
     }),
     adapter.subscribe!(sync),
     usePlayerStore.subscribe((s, prev) => {
@@ -174,6 +187,7 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
         onInFlight: (id) => useAutoCacheStore.getState().setInFlight(id),
         onGone: (id) => onGoneRef.current?.(id),
         log: (event, data) => logger.breadcrumb('cache', `prefetch ${event}`, data),
+        isLocal: (id) => downloadedHere(id, backendKind),
       });
       driverRef.current = driver;
       useAutoCacheStore.setState({ cancelInFlight: () => driver.cancel() });
@@ -194,7 +208,12 @@ export function useAutoCache({ backendRef, backendKind, createAdapter = createCa
           if (s.autoCacheGb !== prev.autoCacheGb) resize();
           if (s.autoCacheEnabled !== prev.autoCacheEnabled) driver.tick();
         }),
+        // A song just downloaded drops its auto cache copy.
+        useOfflineStore.subscribe((s, prev) => {
+          if (s.webFiles !== prev.webFiles || s.trackFiles !== prev.trackFiles) void driver.dropDownloaded().catch(() => {});
+        }),
       ];
+      void driver.dropDownloaded().catch(() => {});
       if (adapter.subscribe) unsubscribe.push(adapter.subscribe(() => useAutoCacheStore.getState().refresh()));
       syncTimer(usePlayerStore.getState().isPlaying);
       const st = usePlayerStore.getState();

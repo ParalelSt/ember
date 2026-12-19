@@ -41,6 +41,7 @@ import { tooLargeResponse } from '@/lib/mediaLimits';
 import { streamTokenUser } from '@/lib/streamToken';
 import { STREAM_RETRY_PARAM } from '@/lib/playback/unplayable';
 import { getReplacementVideoId, replacementVideoId } from '@/lib/sources/youtubeReplacement';
+import { DATA_SAVER_PARAM, DATA_SAVER_VALUE } from '@/lib/dataSaver';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.m4a': 'audio/mp4',
@@ -342,6 +343,27 @@ export const GET = withRequestLog('youtube/stream/[videoId]', timed(async (reque
   // catch can tell "the fallback broke too" from an ordinary failure.
   let downloadFailure: string | null = null;
   try {
+    // Data saver (`?quality=low`, lib/dataSaver): the small Opus copy, a file
+    // of its own beside the full one. Whatever stops it (not a member, the
+    // fetch budget, a busy host, a failed download) falls through to the
+    // ordinary answer below: the full copy plays rather than nothing. A
+    // request without the param never comes here.
+    if (request.nextUrl.searchParams.get(DATA_SAVER_PARAM) === DATA_SAVER_VALUE) {
+      const low = isDownloading(videoId, 'low') ? null : findCachedFile(videoId, 'low');
+      if (low) return serveFile(low, range, null, fileHeaders);
+      const saverMember = streamTokenUser(request, `youtube:${videoId}`, 'stream') ?? await signedInMember();
+      const limited = saverMember && !isDownloading(videoId, 'low') ? newFetchLimitResponse(saverMember) : null;
+      if (saverMember && !limited) {
+        try {
+          return serveFile(await ensureDownloaded(videoId, { prefetch, quality: 'low' }), range, null, fileHeaders);
+        } catch (e) {
+          // A prefetch is told to come back, as for the full copy.
+          if (prefetch && isBusyError(e)) return busyResponse(e.retryAfter);
+          serverLogger.warn('stream', 'data saver copy failed, serving the full one', { videoId, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+    }
+
     // A file that exists but is still being downloaded must NOT be served:
     // yt-dlp renames into place before post-processing, so the bytes on disk
     // can be incomplete. Fall through and await the in-flight download instead.

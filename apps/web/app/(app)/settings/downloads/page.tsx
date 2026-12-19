@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/page/EmptyState';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { StorageBar } from '@/components/settings/StorageBar';
 import { AutoCacheSettings } from '@/components/settings/AutoCacheSettings';
+import { DataSaverSwitch } from '@/components/settings/DataSaverSetting';
 import {
   ClearDownloadsDialog,
   DOWNLOADS_BROWSER_TEXT,
@@ -67,6 +68,8 @@ function NewDownloadsSettingsPage() {
       >
         Clear all downloads
       </Button>
+
+      <DataSaverSwitch />
 
       <div className="flex flex-col gap-block">
         <SectionHeader title="Automatic caching" />

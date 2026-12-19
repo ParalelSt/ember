@@ -177,6 +177,28 @@ describe('opfsAdapter at boot', () => {
   });
 });
 
+describe('opfsAdapter and Data saver', () => {
+  it('off, the prefetch URL is what it was; on, it asks for the small copy and remembers it', async () => {
+    let saver = false;
+    const a = adapter({ dataSaver: () => saver });
+    await a.ready();
+    await a.prefetch(A, signal());
+    saver = true;
+    await a.prefetch(C, signal());
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      'http://app/api/youtube/stream/aaaaaaaaaaa?prefetch=1',
+      // An upload has one copy only.
+      'http://app/api/uploads/c1/stream?prefetch=1',
+    ]);
+    const Y = makeTrack({ id: 'youtube:yyyyyyyyyyy', sourceId: 'yyyyyyyyyyy', streamUrl: '/api/youtube/stream/yyyyyyyyyyy', durationSec: 10 });
+    await a.prefetch(Y, signal());
+    expect(fetchMock.mock.calls[2][0]).toBe('http://app/api/youtube/stream/yyyyyyyyyyy?quality=low&prefetch=1');
+    expect(a.entries().get(Y.id)?.low).toBe(true);
+    expect(a.entries().get(A.id)?.low).toBeUndefined();
+  });
+});
+
 describe('opfsAdapter touch, evict, clear', () => {
   it('touch bumps lastUsedAt and saves it', async () => {
     const a = adapter();
@@ -187,6 +209,33 @@ describe('opfsAdapter touch, evict, clear', () => {
     a.touch('youtube:notcached00');
     expect(a.entries().get(A.id)?.lastUsedAt).toBe(5_000);
     await vi.waitFor(async () => expect((await storedIndex()).entries[A.id].lastUsedAt).toBe(5_000));
+  });
+
+  it('touch counts a play and keeps the count on disk', async () => {
+    const a = adapter();
+    await a.ready();
+    await a.prefetch(A, signal());
+    expect(a.entries().get(A.id)?.plays).toBe(0);
+    a.touch(A.id);
+    a.touch(A.id);
+    expect(a.entries().get(A.id)?.plays).toBe(2);
+    await vi.waitFor(async () => expect((await storedIndex()).entries[A.id].plays).toBe(2));
+    const again = adapter();
+    await again.ready();
+    expect(again.entries().get(A.id)?.plays).toBe(2);
+  });
+
+  it('a lower cap keeps a song played often over a newer one heard once', async () => {
+    const a = adapter();
+    await a.ready();
+    fetchMock.mockResolvedValueOnce(audio(100));
+    await a.prefetch(A, signal());
+    for (let i = 0; i < 3; i++) a.touch(A.id);
+    clock += 24 * 60 * 60 * 1000;
+    fetchMock.mockResolvedValueOnce(audio(100));
+    await a.prefetch(B, signal());
+    await a.setCap!(100);
+    expect([...a.entries().keys()]).toEqual([A.id]);
   });
 
   it('evict deletes the file and entry and revokes its URL', async () => {

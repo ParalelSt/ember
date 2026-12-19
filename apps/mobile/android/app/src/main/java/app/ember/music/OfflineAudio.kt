@@ -14,19 +14,32 @@ import java.util.concurrent.ConcurrentHashMap
  *  than when the queue is built, means a song downloaded after it was queued
  *  still plays from the phone, and one whose download was removed streams. */
 object OfflineAudio {
-    fun dataSourceFactory(context: Context, streams: DataSource.Factory, offline: OfflineStore): DataSource.Factory =
-        ResolvingDataSource.Factory(DefaultDataSource.Factory(context, streams), LocalFirst(offline))
+    fun dataSourceFactory(context: Context, streams: DataSource.Factory, offline: OfflineStore, saver: Saver? = null): DataSource.Factory =
+        ResolvingDataSource.Factory(DefaultDataSource.Factory(context, streams), LocalFirst(offline, saver))
 
-    class LocalFirst(private val offline: OfflineStore) : ResolvingDataSource.Resolver {
+    /** Data saver for what streams (DataSaver.kt). */
+    interface Saver {
+        /** The listener's choice now. */
+        fun wanted(): Boolean
+        /** The song is about to stream at [low]: keep its cache entry to one quality. */
+        fun prepare(id: String, low: Boolean)
+    }
+
+    class LocalFirst(private val offline: OfflineStore, private val saver: Saver? = null) : ResolvingDataSource.Resolver {
         /** The choice made when each song started loading. A seek reopens the
          *  song further in, and has to read the same bytes it started with. */
         private val local = ConcurrentHashMap<String, Boolean>()
+        /** Same for the copy streamed: the small one or the full one. */
+        private val low = ConcurrentHashMap<String, Boolean>()
 
         override fun resolveDataSpec(spec: DataSpec): DataSpec {
             val id = spec.key ?: return spec
             val file = offline.audioFileFor(id)
             val useLocal = if (spec.position == 0L) file.exists().also { local[id] = it } else local[id] ?: file.exists()
-            return if (useLocal) spec.withUri(Uri.fromFile(file)) else spec
+            if (useLocal) return spec.withUri(Uri.fromFile(file))
+            val s = saver ?: return spec
+            val small = if (spec.position == 0L) s.wanted().also { low[id] = it; s.prepare(id, it) } else low[id] ?: false
+            return if (small) spec.withUri(Uri.parse(DataSaver.url(spec.uri.toString(), true))) else spec
         }
     }
 }

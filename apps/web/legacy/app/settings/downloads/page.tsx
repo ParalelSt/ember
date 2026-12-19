@@ -15,6 +15,7 @@ import type { PinStatus } from '@/lib/offlineNative';
 import type { Track } from '@/types/track';
 import { SectionHeader } from '@legacy/components/page/SectionHeader';
 import { AutoCacheSettings } from '@legacy/components/settings/AutoCacheSettings';
+import { DataSaverSwitch } from '@legacy/components/settings/DataSaverSetting';
 
 /** What the user can do about a pin that failed for good. The native side
  *  records the reason of the FIRST failure per pin (see OfflineDownloadService). */
@@ -113,6 +114,8 @@ export default function DownloadsSettingsPage() {
       >
         Clear all downloads
       </Button>
+
+      <DataSaverSwitch />
 
       <div className="flex flex-col gap-block">
         <SectionHeader title="Automatic caching" />

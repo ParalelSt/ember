@@ -170,11 +170,12 @@ class EmberPlaybackService : MediaLibraryService() {
             eq: AudioProcessor? = null,
             retry: ListenerRetry? = null,
             loads: SongLoadControl = SongLoadControl(),
+            saver: OfflineAudio.Saver? = null,
         ): ExoPlayer =
             (if (eq != null) ExoPlayer.Builder(context, EqualizerProcessor.renderers(context, eq)) else ExoPlayer.Builder(context))
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(context)
-                        .setDataSourceFactory(OfflineAudio.dataSourceFactory(context, retry?.dataSourceFactory(streams) ?: streams, offline))
+                        .setDataSourceFactory(OfflineAudio.dataSourceFactory(context, retry?.dataSourceFactory(streams) ?: streams, offline, saver))
                         .setLoadErrorHandlingPolicy(PatientLoadErrors()),
                 )
                 .setLoadControl(loads)
@@ -326,7 +327,11 @@ class EmberPlaybackService : MediaLibraryService() {
         offline = OfflineStore.shared(this)
         val streams = MediaCache.dataSourceFactory(cache, dataSource)
         equalizer.settings = EqSettings.load(EqSettings.prefs(this))
-        player = buildPlayer(this, streams, offline, equalizer, listenerRetry)
+        DataSaver.on = AutoCachePrefs.dataSaver(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE))
+        player = buildPlayer(this, streams, offline, equalizer, listenerRetry, saver = object : OfflineAudio.Saver {
+            override fun wanted() = DataSaver.on
+            override fun prepare(id: String, low: Boolean) { DataSaver.prepare(cache, id, low) }
+        })
         // A load that failed on the connection: is it there at all?
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onLoadError(
@@ -809,10 +814,17 @@ class EmberPlaybackService : MediaLibraryService() {
             override val cap get() = MediaCache.cap
             override fun fullyCached() = MediaCache.fullyCached(cache)
             override fun sizes() = MediaCache.sizes(cache)
+            override fun protect(ids: Set<String>) { MediaCache.keep = ids }
         }
         autoCacher = AutoCacher(
             store = store,
             downloads = AutoCacher.cacheWriterDownloads(streams),
+            // Data saver: the small copy, and never two qualities in one entry.
+            urlFor = { id, url ->
+                val low = DataSaver.on
+                DataSaver.prepare(cache, id, low)
+                DataSaver.url(url, low)
+            },
             executor = cacheIo,
             main = { handler.post(it) },
             snapshot = ::cacheSnapshot,
@@ -828,6 +840,7 @@ class EmberPlaybackService : MediaLibraryService() {
         )
         // On by default, mobile data included (AutoCachePrefs).
         describeSong(player.currentMediaItem)
+        dropDownloadedCopies()
         autoCacher.setEnabled(AutoCachePrefs.load(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE)))
         net = NetworkWatch(this) {
             health.onNetworkChanged()
@@ -855,6 +868,8 @@ class EmberPlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 describeSong(item)
+                countPlay(item)
+                dropDownloadedCopies()
                 cacheTick()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) = cacheTick()
@@ -918,6 +933,28 @@ class EmberPlaybackService : MediaLibraryService() {
             batterySaver = (getSystemService(POWER_SERVICE) as PowerManager?)?.isPowerSaveMode == true,
             isLocal = { offline.audioFileFor(it).exists() },
         )
+    }
+
+    /** A downloaded song keeps no copy in the auto cache (MediaCache.dropDownloaded):
+     *  one cached before it was downloaded, or streamed while its download
+     *  finished. The song playing keeps its entry until the next one starts. */
+    private fun dropDownloadedCopies() {
+        val keep = player.currentMediaItem?.mediaId
+        MediaCache.playing = keep
+        runCatching {
+            cacheIo.execute {
+                val dropped = runCatching { MediaCache.dropDownloaded(cache, { offline.audioFileFor(it).exists() }, keep) }.getOrDefault(emptyList())
+                if (dropped.isNotEmpty()) Log.i(AutoCacher.TAG, "dropped ${dropped.size} cached copies of downloaded songs")
+            }
+        }
+    }
+
+    /** One more play for the song's eviction score (MediaCache). A downloaded
+     *  or live song has no cache entry to keep. */
+    private fun countPlay(item: MediaItem?) {
+        val id = item?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        if (TrackItems.isLive(TrackItems.trackOf(item)) || offline.audioFileFor(id).exists()) return
+        runCatching { cacheIo.execute { MediaCache.countPlay(cache, id) } }
     }
 
     private fun describeSong(item: MediaItem?) {
@@ -1023,6 +1060,11 @@ class EmberPlaybackService : MediaLibraryService() {
         AutoCachePrefs.save(prefs, enabled, gb)
         MediaCache.resize(cache, AutoCachePrefs.capGb(prefs))
         cacheTick()
+    }
+
+    private fun setDataSaver(on: Boolean) {
+        DataSaver.on = on
+        AutoCachePrefs.saveDataSaver(getSharedPreferences(AutoCachePrefs.NAME, MODE_PRIVATE), on)
     }
 
     private fun cacheStatsAsync(): ListenableFuture<SessionResult> {
@@ -1349,6 +1391,8 @@ class EmberPlaybackService : MediaLibraryService() {
                     // An "onMetered" from an older page is ignored: mobile
                     // data is always allowed.
                     setAutoCache(args.getBoolean("enabled", autoCacher.enabled), args.getInt("capGb", (MediaCache.cap shr 30).toInt()))
+                    // Absent from a page older than Data saver: left as it is.
+                    if (args.containsKey("dataSaver")) setDataSaver(args.getBoolean("dataSaver"))
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
                         putBoolean("enabled", autoCacher.enabled)
                     }))
