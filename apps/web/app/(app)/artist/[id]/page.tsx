@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { TrackList } from '@/components/track/TrackList';
 import { renderTrackMenu } from '@/components/track/menus/TrackMenu';
 import { useTrackActions } from '@/hooks/useTrackActions';
+import { ArtistBio } from '@/components/artist/ArtistBio';
 import { AlbumShelf } from '@/components/artist/AlbumShelf';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionHeader } from '@/components/page/CollectionHeader';
@@ -64,7 +65,7 @@ function ArtistView({ id }: { id: string }) {
         cover={{ src: heroArt, icon: null }}
         description={
           description ? (
-            <p className="max-w-2xl text-sm text-muted-foreground line-clamp-3 leading-relaxed">{description}</p>
+            <ArtistBio text={description} />
           ) : null
         }
       >
