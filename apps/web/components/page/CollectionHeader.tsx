@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { CollectionCover, type CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { MarqueeText } from '@/components/player/MarqueeText';
-import { EyebrowTrail, HeroTrailFrame } from '@/components/page/EyebrowTrail';
+import { EyebrowTrail } from '@/components/page/EyebrowTrail';
 import type { TrailFacts } from '@/lib/nav';
 import { cn } from '@/lib/utils';
 
@@ -79,7 +79,6 @@ export function CollectionHeader({
   const coverClassName = cn('h-full w-full', v.radius);
 
   return (
-    <HeroTrailFrame eyebrow={eyebrow} facts={trail}>
     <div className={cn(HEADER_CLASSES.root, 'relative isolate')} data-testid="collection-header">
       {onCoverClick ? (
         <button
@@ -129,6 +128,5 @@ export function CollectionHeader({
         {children ? <div className={HEADER_CLASSES.actions}>{children}</div> : null}
       </div>
     </div>
-    </HeroTrailFrame>
   );
 }
