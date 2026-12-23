@@ -25,6 +25,9 @@ vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => desktop.value }));
 
 import { PhonePlayerBar } from '@/components/player/PhonePlayerBar';
 
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
 vi.mock('@/components/ui/slider', () => ({
   Slider: () => <input type="range" aria-label="progress" readOnly />,
 }));

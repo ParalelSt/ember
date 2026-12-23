@@ -6,6 +6,9 @@ import SearchPage from './page';
 import { markPopForTest, resetScrollMemory } from '@/hooks/useScrollMemory';
 import type { Track } from '@/types/track';
 
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
 // next/link reads the app router context, which no test renders (see
 // components/OnlineOnly.test.tsx).
 vi.mock('next/link', () => ({
@@ -157,11 +160,13 @@ describe('SearchPage', () => {
     expect(recents.removeMutate).toHaveBeenCalledWith(track.id);
   });
 
-  it('shows Clear all next to the recent searches heading and clears on click', () => {
+  it('shows Clear all next to the recent searches heading and clears once confirmed', async () => {
     recents.tracks = [makeTrack()];
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
-    expect(recents.clearMutate).toHaveBeenCalledTimes(1);
+    expect(recents.clearMutate).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(recents.clearMutate).toHaveBeenCalledTimes(1));
   });
 
   it('hides Clear all when there are no recent searches', () => {
