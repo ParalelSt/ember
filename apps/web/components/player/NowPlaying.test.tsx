@@ -197,6 +197,19 @@ describe('NowPlaying: the song page', () => {
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/track/v1'));
   });
 
+  // Tapping the artist name under the title: same close-then-go as the
+  // cover, so the close's history step back cannot undo the navigation.
+  const artistOpener = () =>
+    (summaryRendered.mock.calls.at(-1) as unknown as [{ onArtistOpen?: (href: string) => void }] | undefined)?.[0].onArtistOpen;
+
+  it('tapping the artist name closes the view, then opens the artist page', async () => {
+    render(<NowPlaying />);
+    act(() => artistOpener()!('/artist/UC9'));
+    expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
+    expect(nav.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/artist/UC9'));
+  });
+
   it('a song with no page (an upload) keeps a plain cover and title', () => {
     player.current = { ...TRACK, source: 'upload', sourceId: 'u1' };
     render(<NowPlaying />);

@@ -501,7 +501,7 @@ export function NowPlaying() {
               track={current}
               size="lg"
               marquee={open}
-              onArtistNavigate={() => setOpen(false)}
+              onArtistOpen={closeThenGo}
               onTitleOpen={openSong}
             />
           )}

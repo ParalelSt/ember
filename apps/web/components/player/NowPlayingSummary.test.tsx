@@ -63,11 +63,15 @@ describe('NowPlayingSummary', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('tells the caller when the artist link is followed, so a view can close itself', () => {
-    const onArtistNavigate = vi.fn();
-    render(<NowPlayingSummary track={makeTrack()} size="lg" onArtistNavigate={onArtistNavigate} />);
-    fireEvent.click(screen.getByRole('link', { name: 'The Nulls' }));
-    expect(onArtistNavigate).toHaveBeenCalledTimes(1);
+  it('hands the artist page to the caller instead of following the link, so a view can close itself first', () => {
+    const onArtistOpen = vi.fn();
+    render(<NowPlayingSummary track={makeTrack()} size="lg" onArtistOpen={onArtistOpen} />);
+    const link = screen.getByRole('link', { name: 'The Nulls' });
+    // Still a real link (long-press, open in new tab), but a plain tap is the caller's.
+    expect(link).toHaveAttribute('href', '/artist/art1');
+    const notCancelled = fireEvent.click(link);
+    expect(notCancelled).toBe(false);
+    expect(onArtistOpen).toHaveBeenCalledWith('/artist/art1');
   });
 
   it('leaves out the artwork at size lg, where the view draws its own', () => {
