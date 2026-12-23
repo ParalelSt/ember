@@ -1,11 +1,12 @@
 'use client';
 
-import { Fragment, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Eyebrow } from '@/components/page/Eyebrow';
 import { getTrailOrigin, subscribeTrailOrigin } from '@/lib/inAppHistory';
 import { collapseTrail, trailFor, type Crumb, type TrailFacts } from '@/lib/nav';
+import { getCrumbStyle, publishSlotTrail, subscribeCrumbStyle, type CrumbStyle } from '@/lib/crumbStyle';
 import { cn } from '@/lib/utils';
 
 const SEPARATOR = '›';
@@ -15,6 +16,19 @@ const SEPARATOR = '›';
  *  saved state, instead of mismatching. */
 function useTrailOrigin(): string | null {
   return useSyncExternalStore(subscribeTrailOrigin, getTrailOrigin, () => null);
+}
+
+/** TEMPORARY design preview (lib/crumbStyle): which placement this device
+ *  shows. The server and the first client render say `default`. */
+export function useCrumbStyle(): CrumbStyle {
+  return useSyncExternalStore(subscribeCrumbStyle, getCrumbStyle, () => 'default');
+}
+
+/** The page's trail, or fewer than two crumbs where it has none. */
+export function useTrailCrumbs(eyebrow: string, facts?: TrailFacts): Crumb[] {
+  const pathname = usePathname();
+  const origin = useTrailOrigin();
+  return trailFor(pathname, eyebrow, facts, origin);
 }
 
 function CrumbItem({ crumb, last }: { crumb: Crumb; last: boolean }) {
@@ -43,7 +57,7 @@ function CrumbItem({ crumb, last }: { crumb: Crumb; last: boolean }) {
   );
 }
 
-function Trail({ crumbs, className }: { crumbs: Crumb[]; className?: string }) {
+export function Trail({ crumbs, className }: { crumbs: Crumb[]; className?: string }) {
   return (
     <Eyebrow className={cn('flex min-w-0 items-center gap-cluster whitespace-nowrap', className)}>
       {crumbs.map((crumb, i) => (
@@ -62,14 +76,52 @@ function Trail({ crumbs, className }: { crumbs: Crumb[]; className?: string }) {
  *  parent and the page's own label. Pages with no trail keep the plain
  *  eyebrow. Nothing here is a back button: it is a label that links. */
 export function EyebrowTrail({ eyebrow, facts }: { eyebrow: string; facts?: TrailFacts }) {
-  const pathname = usePathname();
-  const origin = useTrailOrigin();
-  const crumbs = trailFor(pathname, eyebrow, facts, origin);
-  if (crumbs.length < 2) return <Eyebrow>{eyebrow}</Eyebrow>;
+  const style = useCrumbStyle();
+  const crumbs = useTrailCrumbs(eyebrow, facts);
+  const factsKey = JSON.stringify(facts ?? null);
+  // Preview a, c and d draw the trail in a shell slot (components/nav/CrumbSlot).
+  const inShell = style === 'a' || style === 'c' || style === 'd';
+  useEffect(() => {
+    if (!inShell) return;
+    return publishSlotTrail({ eyebrow, facts: JSON.parse(factsKey) ?? undefined });
+  }, [inShell, eyebrow, factsKey]);
+  if (style !== 'default' || crumbs.length < 2) return <Eyebrow>{eyebrow}</Eyebrow>;
   return (
     <nav aria-label="Where you are" data-testid="eyebrow-trail">
       <Trail crumbs={collapseTrail(crumbs)} className="max-md:hidden" />
       <Trail crumbs={crumbs.slice(-2)} className="md:hidden" />
     </nav>
+  );
+}
+
+/** The phone's one crumb in the preview styles: the parent, as "‹ Parent". */
+export function ParentCrumb({ crumbs, className }: { crumbs: Crumb[]; className?: string }) {
+  const parent = crumbs[crumbs.length - 2];
+  if (!parent) return null;
+  return (
+    <span className={cn('flex min-w-0 items-center gap-inset whitespace-nowrap', className)}>
+      <span aria-hidden="true" className="shrink-0">‹</span>
+      <CrumbItem crumb={parent} last={false} />
+    </span>
+  );
+}
+
+/** TEMPORARY design preview b: the trail as the hero's first line, above
+ *  the cover, the same block gap on every page. Any other style returns the
+ *  header untouched, so the shipped DOM does not change. */
+export function HeroTrailFrame({ eyebrow, facts, children }: { eyebrow: string; facts?: TrailFacts; children: ReactNode }) {
+  const style = useCrumbStyle();
+  const crumbs = useTrailCrumbs(eyebrow, facts);
+  if (style !== 'b' || crumbs.length < 2) return <>{children}</>;
+  return (
+    <div data-crumb-slot="hero">
+      <nav aria-label="Where you are" data-testid="eyebrow-trail" className="mb-block">
+        <Trail crumbs={collapseTrail(crumbs)} className="max-md:hidden" />
+        <Eyebrow className="md:hidden">
+          <ParentCrumb crumbs={crumbs} />
+        </Eyebrow>
+      </nav>
+      {children}
+    </div>
   );
 }

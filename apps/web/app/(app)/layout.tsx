@@ -10,7 +10,7 @@ import { Drawer } from '@/components/nav/Drawer';
 import { BackToTop } from '@/components/nav/BackToTop';
 import { ScrollToTopOnNavigate } from '@/components/nav/ScrollToTopOnNavigate';
 import { DesktopTopBar } from '@/components/nav/DesktopTopBar';
-import { RouteBackButton } from '@/components/nav/RouteBackButton';
+import { BackWithCrumbs, CrumbChipsRow, CrumbStrip } from '@/components/nav/CrumbSlot';
 import { PlayerBar } from '@/components/player/PlayerBar';
 import { NowPlaying } from '@/components/player/NowPlaying';
 import { LYRICS_PANEL_W, LyricsPanel } from '@/components/player/LyricsPanel';
@@ -113,6 +113,8 @@ function NewAppShell({ children }: { children: ReactNode }) {
       <div className="flex-1 min-h-0 flex flex-col min-w-0">
         <div data-phone-search-area className="relative flex-1 min-h-0 flex flex-col">
           <TopBar onMenu={() => setDrawerOpen(true)} menuDot={hasNew} />
+          {/* TEMPORARY breadcrumb preview (lib/crumbStyle): nothing unless ?crumbs=a. */}
+          {!isDesktop && <CrumbStrip desktop={false} />}
           {/* Offline or Ember unreachable: one line saying so (nothing online). */}
           <OfflineBanner />
           {/* The content column. --ember-scroller-h is published HERE rather
@@ -147,7 +149,7 @@ function NewAppShell({ children }: { children: ReactNode }) {
                 <DesktopTopBar raised={searchOpen} onHeightChange={setBarH}>
                   {/* A sub page's back button sits in the bar, left of
                       the search box (lib/nav's backRouteFor). */}
-                  <SearchOverlayContainer leading={<RouteBackButton placement="topbar" />} />
+                  <SearchOverlayContainer leading={<BackWithCrumbs placement="topbar" />} />
                 </DesktopTopBar>
               )}
               {/* Fills what is left under the bar, so a short page does not
@@ -161,7 +163,10 @@ function NewAppShell({ children }: { children: ReactNode }) {
                   <div className="mx-auto max-w-(--content-max) pb-section has-[[data-home-wide]]:max-w-none">
                     {/* Phones have no top bar: the same back button opens
                         the sub page, top left, above its header. */}
-                    {!isDesktop && <RouteBackButton placement="page" />}
+                    {!isDesktop && <BackWithCrumbs placement="page" />}
+                    {/* TEMPORARY breadcrumb preview: a and d's desktop slot. */}
+                    {isDesktop && <CrumbStrip desktop />}
+                    {isDesktop && <CrumbChipsRow />}
                     {children}
                   </div>
                 </main>
