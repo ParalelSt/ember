@@ -112,7 +112,7 @@ export function BackWithCrumbs({ placement }: { placement: 'topbar' | 'page' }) 
           <Trail crumbs={collapseTrail(crumbs)} className="text-sm normal-case tracking-normal" />
         ) : (
           <Eyebrow className="text-sm normal-case tracking-normal">
-            <ParentCrumb crumbs={crumbs} />
+            <ParentCrumb crumbs={crumbs} chevron={false} />
           </Eyebrow>
         )}
       </nav>

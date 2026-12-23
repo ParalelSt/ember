@@ -94,13 +94,14 @@ export function EyebrowTrail({ eyebrow, facts }: { eyebrow: string; facts?: Trai
   );
 }
 
-/** The phone's one crumb in the preview styles: the parent, as "‹ Parent". */
-export function ParentCrumb({ crumbs, className }: { crumbs: Crumb[]; className?: string }) {
+/** The phone's one crumb in the preview styles: the parent, as "‹ Parent"
+ *  (no "‹" beside a back button, which already points back). */
+export function ParentCrumb({ crumbs, chevron = true, className }: { crumbs: Crumb[]; chevron?: boolean; className?: string }) {
   const parent = crumbs[crumbs.length - 2];
   if (!parent) return null;
   return (
     <span className={cn('flex min-w-0 items-center gap-inset whitespace-nowrap', className)}>
-      <span aria-hidden="true" className="shrink-0">‹</span>
+      {chevron ? <span aria-hidden="true" className="shrink-0">‹</span> : null}
       <CrumbItem crumb={parent} last={false} />
     </span>
   );
