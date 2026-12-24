@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MAX_STAGGER_ROWS, SearchResults, STAGGER_MS, type SearchResultsPlatform } from './SearchResults';
 import { buildSearchView } from '@/lib/search/view';
-import { EMPTY_SEARCH_PARTS, type SearchParts } from '@/lib/search/types';
+import { EMPTY_SEARCH_PARTS, type SearchAlbum, type SearchParts } from '@/lib/search/types';
 import type { Track } from '@/types/track';
 
 vi.mock('next/link', () => ({
@@ -326,5 +326,113 @@ describe('SearchResults: the search page (desktop)', () => {
     }
     expect(screen.getByRole('heading', { name: 'Songs' })).toBeTruthy();
     expect(screen.queryByTestId('search-artist-arrow')).toBeNull();
+  });
+});
+
+describe('SearchResults: albums', () => {
+  const album = (n: number, over: Partial<SearchAlbum> = {}): SearchAlbum => ({
+    id: `MPREb_${n}`,
+    title: `Album ${n}`,
+    artist: 'Band',
+    artistId: 'UCband',
+    year: 2020 + n,
+    artworkUrl: null,
+    ...over,
+  });
+  const albums = (n: number) => Array.from({ length: n }, (_, i) => album(i + 1));
+  const withAlbums = (list: SearchAlbum[]) =>
+    buildSearchView('x', parts({
+      uploads: [],
+      artists: [{ id: 'UC1', name: 'Band', artworkUrl: null }],
+      albums: list,
+      songs: [t('a1', 'First')],
+      videos: [],
+    }));
+  const renderPage = (list: SearchAlbum[], platform: SearchResultsPlatform) =>
+    render(
+      <SearchResults
+        view={withAlbums(list)}
+        platform={platform}
+        context={{ type: 'search', query: 'x' }}
+        currentId={null}
+        isPlaying={false}
+        likedIds={new Set()}
+        onPlay={vi.fn()}
+        onToggle={vi.fn()}
+      />,
+    );
+
+  it('search page, desktop: Albums sits between Artists and Songs, 4 across, 4 then Show all', () => {
+    renderPage(albums(6), 'desktop');
+    const sections = screen.getAllByRole('region').map((s) => s.getAttribute('aria-label'));
+    expect(sections).toEqual(['Artists', 'Albums', 'Songs']);
+    const section = screen.getByTestId('search-albums');
+    expect(section).toHaveAttribute('data-layout', 'grid');
+    expect(section.querySelector('.grid-cols-4')).not.toBeNull();
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    const toggle = screen.getByRole('button', { name: 'Show all' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+  });
+
+  it('a card shows the title and "Artist · Year" and opens the album page', () => {
+    renderPage([album(1, { id: 'MPREb_a/b' }), album(2, { year: null })], 'desktop');
+    const [first, second] = screen.getAllByTestId('search-album-card');
+    expect(first).toHaveAttribute('href', '/album/MPREb_a%2Fb');
+    expect(first).toHaveTextContent('Album 1');
+    expect(first).toHaveTextContent('Band · 2021');
+    expect(second).toHaveTextContent(/^Album 2Band$/);
+  });
+
+  it('no Show all when there are 4 albums or fewer', () => {
+    renderPage(albums(4), 'desktop');
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    expect(screen.queryByTestId('search-albums-toggle')).toBeNull();
+  });
+
+  it('search page, phone: 2 columns, right under the artists and above the songs', () => {
+    renderPage(albums(5), 'phone');
+    const section = screen.getByTestId('search-albums');
+    expect(section.querySelector('.grid-cols-2')).not.toBeNull();
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    const order = rows().map((r) =>
+      r.querySelector('[data-testid="search-artists"]') ? 'artists' : r.querySelector('[data-testid="search-albums"]') ? 'albums' : 'song',
+    );
+    expect(order).toEqual(['artists', 'albums', 'song']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(5);
+  });
+
+  it.each(['desktop', 'phone'] as const)('albums default to the grid (%s), whatever the row shape', (platform) => {
+    renderResults(withAlbums(albums(5)), platform);
+    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'grid');
+  });
+
+  it.each(['desktop', 'phone'] as const)('albumLayout="quick" (%s): 3 rows, no grid and no Show all', (platform) => {
+    render(
+      <SearchResults
+        view={withAlbums(albums(5))}
+        platform={platform}
+        context={{ type: 'search', query: 'x' }}
+        trailingPlayControl
+        albumLayout="quick"
+        currentId={null}
+        isPlaying={false}
+        likedIds={new Set()}
+        onPlay={vi.fn()}
+        onToggle={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'rows');
+    const albumRows = screen.getAllByTestId('search-album-row');
+    expect(albumRows).toHaveLength(3);
+    expect(albumRows[0]).toHaveAttribute('href', '/album/MPREb_1');
+    expect(albumRows[0]).toHaveTextContent('Album 1');
+    expect(albumRows[0]).toHaveTextContent('Album · Band');
+    expect(screen.queryByTestId('search-album-card')).toBeNull();
+    expect(screen.queryByText('Show all')).toBeNull();
   });
 });

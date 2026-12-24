@@ -91,12 +91,19 @@ vi.mock('@/hooks/useRecentSearches', () => ({
 // `api.search` mock answers, as one chunk (what an older server sends).
 const api = vi.hoisted(() => {
   const search = vi.fn<(q: string) => Promise<{ tracks: Track[] }>>();
-  return {
+  const mock = {
     search,
-    searchStream: async function* (q: string) {
+    /** Set to stream these chunks instead (a current server's answer). */
+    chunks: null as import('@/lib/search/types').SearchChunk[] | null,
+    searchStream: async function* (q: string): AsyncGenerator<import('@/lib/search/types').SearchChunk> {
+      if (mock.chunks) {
+        yield* mock.chunks;
+        return;
+      }
       yield { type: 'legacy' as const, tracks: (await search(q)).tracks };
     },
   };
+  return mock;
 });
 vi.mock('@/lib/api', () => ({ api }));
 
@@ -150,6 +157,7 @@ function neverResolves() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.chunks = null;
   api.search.mockImplementation(neverResolves);
   recents.tracks = [];
   trackActions.currentId = null;
@@ -829,5 +837,61 @@ describe('SearchOverlayContainer, typing is cheap', () => {
     // new query, the new answer renders.
     await waitFor(() => expect(resultsRenders.count).toBeGreaterThan(renders), { timeout: 3000 });
     expect((await screen.findAllByText('Midnight Drive'))[0]).toBeInTheDocument();
+  });
+});
+
+// Albums in the quick results while typing (owner's pick, 2026-12-24): the
+// desktop dropdown and the phone sheet both get an Albums group of up to 3
+// compact rows (a small cover, the title, "Album · Artist"), between the
+// artists and the songs, each opening its album page.
+describe('SearchOverlayContainer, albums', () => {
+  const albums = Array.from({ length: 5 }, (_, i) => ({
+    id: `MPREb_${i + 1}`,
+    title: `Record ${i + 1}`,
+    artist: 'The Nulls',
+    artistId: 'art1',
+    year: 2010 + i,
+    artworkUrl: null,
+  }));
+
+  it.each([true, false])('desktop=%s: up to 3 album rows between artists and songs', async (isDesktop) => {
+    desktop.value = isDesktop;
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums },
+      { type: 'artists', artists: [{ id: 'art1', name: 'The Nulls', artworkUrl: null }] },
+      { type: 'songs', tracks: [makeTrack()] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+    renderOverlay();
+    fireEvent.change(box(), { target: { value: 'nulls' } });
+    const section = await screen.findByTestId('search-albums');
+    expect(section).toHaveAttribute('data-layout', 'rows');
+    const rows = screen.getAllByTestId('search-album-row');
+    expect(rows).toHaveLength(3);
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/album/MPREb_1', '/album/MPREb_2', '/album/MPREb_3']);
+    expect(rows[0]).toHaveTextContent('Record 1');
+    expect(rows[0]).toHaveTextContent('Album · The Nulls');
+    expect(screen.queryByTestId('search-album-card')).toBeNull();
+    expect(screen.queryByText('Show all')).toBeNull();
+    const artists = screen.getByTestId('search-artists');
+    const song = screen.getAllByText('Midnight Drive')[0];
+    expect(artists.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(song) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('an album-only answer still counts as results, not "no results"', async () => {
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums: albums.slice(0, 1) },
+      { type: 'artists', artists: [] },
+      { type: 'songs', tracks: [] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+    renderOverlay();
+    fireEvent.change(box(), { target: { value: 'record' } });
+    expect(await screen.findByTestId('search-album-row')).toHaveAttribute('href', '/album/MPREb_1');
   });
 });

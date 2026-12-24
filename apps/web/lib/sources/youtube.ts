@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import type { Track } from '@/types/track';
-import type { SearchArtist } from '@/lib/search/types';
+import type { SearchAlbum, SearchArtist } from '@/lib/search/types';
 import { redactSecrets } from '@/lib/import/redact';
 import { serverLogger } from '@/lib/logger/server';
 import { parseMusicCheck, type MusicCheck, type RawMusicCheck } from '@/lib/import/musicCheck';
@@ -577,28 +577,39 @@ export function searchTracks(query: string, { limit = 30 } = {}): Promise<Track[
   });
 }
 
-/** The three lookups of one streamed search, each a promise that settles
+/** The four lookups of one streamed search, each a promise that settles
  *  the moment its line arrives from the helper, so the search route can
  *  send songs while videos are still on their way. */
 export interface YoutubeSearchParts {
   songs: Promise<Track[]>;
   videos: Promise<Track[]>;
   artists: Promise<SearchArtist[]>;
+  albums: Promise<SearchAlbum[]>;
 }
 
 type RawSearchLine =
   | { part: 'songs' | 'videos' | 'fallback'; tracks: RawYoutubeTrack[] }
-  | { part: 'artists'; artists: SearchArtist[] };
+  | { part: 'artists'; artists: SearchArtist[] }
+  | { part: 'albums'; albums: SearchAlbum[] };
 
 interface FinishedParts {
   songs: Track[];
   videos: Track[];
   artists: SearchArtist[];
+  albums: SearchAlbum[];
+}
+
+/** An album line's entries, kept only when there is something to open. */
+function readAlbums(value: unknown): SearchAlbum[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (a): a is SearchAlbum => !!a && typeof a.id === 'string' && !!a.id && typeof a.title === 'string' && !!a.title,
+  );
 }
 
 /** Same bounds and rules as SEARCH_CACHE: 5 minutes, 100 queries, and an
  *  answer with no tracks is never kept. Its own map, since an entry here
- *  holds three lists rather than one. */
+ *  holds four lists rather than one. */
 const PARTS_CACHE = new Map<string, { parts: FinishedParts; expires: number }>();
 const PARTS_INFLIGHT = new Map<string, YoutubeSearchParts>();
 
@@ -620,8 +631,8 @@ function deferred<T>() {
   return { promise, resolve, reject, isDone: () => done };
 }
 
-/** The streamed search (`player.py search --stream`): songs, videos and
- *  artists asked in parallel in ONE helper run (one interactive lane slot,
+/** The streamed search (`player.py search --stream`): songs, videos,
+ *  artists and albums asked in parallel in ONE helper run (one interactive lane slot,
  *  same limits and timeout as searchTracks), each part handed over as soon
  *  as it is ready. Videos that found nothing wait for the yt-dlp fallback,
  *  which only runs once songs and videos are both empty. A failed run
@@ -630,7 +641,12 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
   const key = searchKey(query, limit);
   const hit = PARTS_CACHE.get(key);
   if (hit && hit.expires > Date.now()) {
-    return { songs: settled(hit.parts.songs), videos: settled(hit.parts.videos), artists: settled(hit.parts.artists) };
+    return {
+      songs: settled(hit.parts.songs),
+      videos: settled(hit.parts.videos),
+      artists: settled(hit.parts.artists),
+      albums: settled(hit.parts.albums),
+    };
   }
   // The same search already running: listen to its run instead of starting
   // a second helper (a promise can be awaited by any number of listeners).
@@ -640,13 +656,19 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
   const songs = deferred<Track[]>();
   const videos = deferred<Track[]>();
   const artists = deferred<SearchArtist[]>();
-  const got: FinishedParts = { songs: [], videos: [], artists: [] };
+  const albums = deferred<SearchAlbum[]>();
+  const got: FinishedParts = { songs: [], videos: [], artists: [], albums: [] };
 
   const onLine = (value: unknown) => {
     const line = value as RawSearchLine;
     if (line?.part === 'artists') {
       got.artists = Array.isArray(line.artists) ? line.artists : [];
       artists.resolve(got.artists);
+      return;
+    }
+    if (line?.part === 'albums') {
+      got.albums = readAlbums(line.albums);
+      albums.resolve(got.albums);
       return;
     }
     if (line?.part !== 'songs' && line?.part !== 'videos' && line?.part !== 'fallback') return;
@@ -661,7 +683,12 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
     // An empty videos line waits: the fallback may still fill it.
   };
 
-  const handle: YoutubeSearchParts = { songs: songs.promise, videos: videos.promise, artists: artists.promise };
+  const handle: YoutubeSearchParts = {
+    songs: songs.promise,
+    videos: videos.promise,
+    artists: artists.promise,
+    albums: albums.promise,
+  };
   PARTS_INFLIGHT.set(key, handle);
 
   runPython<void>(['search', '--stream', '--limit', String(limit), '--', query], { onLine }).then(
@@ -670,12 +697,13 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
       if (!songs.isDone()) songs.resolve([]);
       if (!videos.isDone()) videos.resolve([]);
       if (!artists.isDone()) artists.resolve([]);
+      if (!albums.isDone()) albums.resolve([]);
       if (!got.songs.length && !got.videos.length) return;
       capInsert(PARTS_CACHE, key, { parts: got, expires: Date.now() + SEARCH_TTL_MS }, SEARCH_CACHE_MAX);
     },
     (e: unknown) => {
       PARTS_INFLIGHT.delete(key);
-      for (const part of [songs, videos, artists]) if (!part.isDone()) part.reject(e);
+      for (const part of [songs, videos, artists, albums]) if (!part.isDone()) part.reject(e);
     },
   );
 

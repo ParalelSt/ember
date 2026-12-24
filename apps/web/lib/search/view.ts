@@ -1,9 +1,14 @@
 import type { Track } from '@/types/track';
 import { matchesAllWords, queryWords, rankByQuery } from './rank';
-import type { SearchArtist, SearchParts } from './types';
+import type { SearchAlbum, SearchArtist, SearchParts } from './types';
 
 /** Up to this many artists in the Artists section. */
 export const MAX_ARTISTS = 3;
+/** Albums the search page's grid shows before "Show all" reveals the rest. */
+export const ALBUMS_SHOWN = 4;
+/** Albums in the quick results while typing (the desktop dropdown and the
+ *  phone search sheet). */
+export const QUICK_ALBUMS = 3;
 /** YouTube rows in all, as the one-shot search had: songs take up to
  *  SONG_CAP of them and videos fill the rest. */
 export const YOUTUBE_TOTAL = 30;
@@ -11,7 +16,8 @@ export const SONG_CAP = 20;
 
 export type SearchRow =
   | { kind: 'track'; key: string; track: Track }
-  | { kind: 'artists'; key: string; artists: SearchArtist[] };
+  | { kind: 'artists'; key: string; artists: SearchArtist[] }
+  | { kind: 'albums'; key: string; albums: SearchAlbum[] };
 
 export interface SearchView {
   rows: SearchRow[];
@@ -27,9 +33,8 @@ export interface SearchView {
  *  there at once).
  *
  *  Only ever grows at the end as more arrives, so nothing already on screen
- *  moves: own matches, uploads, then (on a direct artist search) Artists,
- *  then YouTube songs (with Artists under the first few when the search is
- *  not for an artist), then videos. A group waits for the one above it, and
+ *  moves: Artists, then Albums, then own matches, uploads, then
+ *  YouTube songs, then videos. A group waits for the one above it, and
  *  a track already shown never shows twice. Songs and videos are each
  *  re-ranked so results with every word of the query come first.
  *
@@ -64,6 +69,11 @@ export function buildSearchView(q: string, parts: SearchParts, own: Track[] = []
   const artists = (parts.artists ?? []).slice(0, MAX_ARTISTS);
   const artistsOnTop = artists.length > 0;
   if (artistsOnTop) rows.push({ kind: 'artists', key: 'artists', artists });
+  // Albums sit between the artists and the songs (owner's pick,
+  // 2026-12-24). The server sends them just ahead of the artists, so they
+  // are already in here and never push a song down.
+  const albums = parts.albums ?? [];
+  if (albums.length > 0) rows.push({ kind: 'albums', key: 'albums', albums });
 
   add(own);
   if (parts.uploads === null) return { rows, tracks, artistsOnTop };

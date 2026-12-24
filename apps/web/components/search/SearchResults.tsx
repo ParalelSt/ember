@@ -11,7 +11,9 @@ import { SectionHeader } from '@/components/page/SectionHeader';
 import { cn } from '@/lib/utils';
 import { canonicalId } from '@/lib/trackIdentity';
 import { songPageHref } from '@/lib/songPage';
-import type { SearchArtist } from '@/lib/search/types';
+import type { SearchAlbum, SearchArtist } from '@/lib/search/types';
+import { ARTIST_ROW } from './rowStyles';
+import { SearchAlbumGrid, SearchAlbumRows } from './SearchAlbums';
 import type { SearchView } from '@/lib/search/view';
 import type { PlaybackContext, Track } from '@/types/track';
 
@@ -37,6 +39,10 @@ export interface SearchResultsProps extends TrackActions {
   trailing?: (track: Track) => ReactNode;
   /** TrackRow's search shape: play/pause at the trailing end. */
   trailingPlayControl?: boolean;
+  /** How the Albums section looks. `grid` (the search page): square covers,
+   *  4 then "Show all". `quick` (the results while typing, in the desktop
+   *  dropdown and the phone sheet): up to 3 compact rows. */
+  albumLayout?: 'grid' | 'quick';
 }
 
 /** One arriving row. Within one run (one query) the delay is fixed when the
@@ -67,10 +73,7 @@ function Arrival({ delayMs, run, children }: { delayMs: number; run: string; chi
   );
 }
 
-/** A desktop artist row: the same box as a song row (TrackRow's list
- *  density), so the two read as one list. */
-export const ARTIST_ROW =
-  'grid w-full min-w-0 items-center gap-row rounded-md py-cluster transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+export { ARTIST_ROW };
 
 /** The Artists section: up to three, round pictures, each opening its
  *  artist page. A phone shows them side by side as circles; a desktop
@@ -198,6 +201,7 @@ export const SearchResults = memo(function SearchResults({
   context,
   trailing,
   trailingPlayControl = false,
+  albumLayout = 'grid',
   currentId,
   isPlaying,
   likedIds,
@@ -273,8 +277,16 @@ export const SearchResults = memo(function SearchResults({
     );
   };
 
+  const renderAlbums = (albums: SearchAlbum[], heading: 'section' | 'label') =>
+    albumLayout === 'quick' ? (
+      <SearchAlbumRows albums={albums} />
+    ) : (
+      <SearchAlbumGrid albums={albums} columns={desktop ? 4 : 2} heading={heading} />
+    );
+
   if (pageLayout) {
     const artists = view.rows.find((r) => r.kind === 'artists')?.artists ?? [];
+    const albums = view.rows.find((r) => r.kind === 'albums')?.albums ?? [];
     const songs: ReactNode[] = [];
     let n = 0;
     view.rows.forEach((row, i) => {
@@ -288,6 +300,7 @@ export const SearchResults = memo(function SearchResults({
             <ArtistCards artists={artists} />
           </section>
         )}
+        {albums.length > 0 && renderAlbums(albums, 'section')}
         {songs.length > 0 && (
           <section aria-label="Songs" data-testid="search-songs" className="py-cluster">
             <SectionHeader title="Songs" className="px-row pb-inset" />
@@ -308,6 +321,13 @@ export const SearchResults = memo(function SearchResults({
           return (
             <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
               <SearchArtists artists={row.artists} layout={desktop ? 'rows' : 'grid'} playColumn={!trailingPlayControl} />
+            </Arrival>
+          );
+        }
+        if (row.kind === 'albums') {
+          return (
+            <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
+              {renderAlbums(row.albums, 'label')}
             </Arrival>
           );
         }

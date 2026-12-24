@@ -198,6 +198,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           context={{ type: 'search', query: debouncedQ }}
           trailing={renderTrackMenu}
           trailingPlayControl
+          albumLayout="quick"
           {...trackActions}
           onPlay={onPlay}
         />
