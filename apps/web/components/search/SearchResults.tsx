@@ -6,7 +6,7 @@ import { TrackRow } from '@/components/track/TrackRow';
 import type { TrackActions } from '@/components/track/TrackList';
 import { Artwork } from '@/components/primitives/Artwork';
 import { EmptyState } from '@/components/page/EmptyState';
-import { ArtistIcon, ChevronRightIcon } from '@/components/icons';
+import { ArtistIcon } from '@/components/icons';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { cn } from '@/lib/utils';
 import { canonicalId } from '@/lib/trackIdentity';
@@ -82,8 +82,8 @@ export { ARTIST_ROW };
  *
  *  A desktop row is built like the song rows under it (TrackRow, list
  *  density): the same grid, gap, padding, radius and hover, so its
- *  background spans the whole row with the arrow inside, the picture lines
- *  up with the song covers and the arrow with the songs' last button.
+ *  background spans the whole row and the picture lines up with the song
+ *  covers. No icon at the end (owner, 2026-12-26: the arrow read as play).
  *  `playColumn`: the songs have their play button column on the left (the
  *  search page; the overlay's songs play from the right). */
 export function SearchArtists({
@@ -112,7 +112,7 @@ export function SearchArtists({
               className={cn(
                 ARTIST_ROW,
                 quick && QUICK_PAD,
-                playColumn ? 'grid-cols-[minmax(0,1fr)_auto] @3xl:grid-cols-[40px_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
+                playColumn ? 'grid-cols-[minmax(0,1fr)] @3xl:grid-cols-[40px_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]',
               )}
             >
               {playColumn && <span aria-hidden className="hidden size-8 @3xl:block" />}
@@ -130,9 +130,6 @@ export function SearchArtists({
                   <span className="truncate text-sm font-semibold">{a.name}</span>
                   <span className="truncate text-xs text-muted-foreground">Artist</span>
                 </span>
-              </span>
-              <span aria-hidden data-testid="search-artist-arrow" className="grid size-8 place-items-center text-muted-foreground">
-                <ChevronRightIcon className="h-4 w-4" />
               </span>
             </Link>
           ) : (

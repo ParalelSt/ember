@@ -120,7 +120,7 @@ describe('SearchResults: the Artists section', () => {
     expect(links[0].querySelector('.rounded-full')).not.toBeNull();
   });
 
-  it('desktop: the artists are list rows, round picture, name, "Artist" and an arrow', () => {
+  it('desktop: the artists are list rows, round picture, name, "Artist" and no icon at the end', () => {
     renderResults(buildSearchView('demetori', parts({ uploads: [], artists, songs: [t('a1')], videos: [] })), 'desktop');
     const section = screen.getByTestId('search-artists');
     expect(section).toHaveAttribute('data-layout', 'rows');
@@ -131,13 +131,13 @@ describe('SearchResults: the Artists section', () => {
       expect(link.className).toContain('items-center');
       expect(link.className).not.toContain('flex-col');
       expect(link.querySelector('.rounded-full')).not.toBeNull();
-      expect(link.querySelector('.phosphor-caret-right')).not.toBeNull();
+      expect(link.querySelector('.phosphor-caret-right')).toBeNull();
       expect(within(link).getByText('Artist')).toBeInTheDocument();
     }
     expect(within(links[1]).getByText('Demetori Tribute')).toBeInTheDocument();
   });
 
-  it('desktop: an artist row is boxed like the song rows, the arrow inside it at the right (owner report)', () => {
+  it('desktop: an artist row is boxed like the song rows, with no icon at the end (owner pick)', () => {
     renderResults(buildSearchView('demetori', parts({ uploads: [], artists, songs: [t('a1')], videos: [] })), 'desktop');
     const link = screen.getAllByTestId('search-artist-row')[0];
     const song = screen.getByTestId('track-row');
@@ -151,14 +151,12 @@ describe('SearchResults: the Artists section', () => {
     expect(link).toHaveClass('gap-row', 'py-cluster');
     expect(song).toHaveClass('gap-3', 'py-2');
     expect(link).toHaveClass('w-full', 'min-w-0');
-    // Two columns, like the overlay's song rows (they play from the right):
-    // the picture and name, then the arrow in a button-sized cell.
-    expect(link.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+    // Only the picture and name: an arrow at the end read as a play button
+    // (owner, 2026-12-26), so there is no icon there.
+    expect(link.className).toContain('grid-cols-[minmax(0,1fr)]');
     expect(link.className).not.toContain('40px');
-    const arrow = within(link).getByTestId('search-artist-arrow');
-    expect(arrow).toHaveClass('size-8', 'place-items-center');
-    expect(arrow.querySelector('.phosphor-caret-right')).not.toBeNull();
-    expect(link.lastElementChild).toBe(arrow);
+    expect(link.children).toHaveLength(1);
+    expect(link.querySelector('.phosphor-caret-right')).toBeNull();
     expect(within(link).getByText('Demetori')).toHaveClass('truncate', 'font-semibold');
   });
 
