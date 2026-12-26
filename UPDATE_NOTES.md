@@ -1,3 +1,8 @@
+# 0.7.63: Windows Update button
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.62: Small improvements (android 0.4.40, windows, macos, linux 0.4.33)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in

@@ -26,6 +26,16 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'windows-update-button-0-7-63',
+    version: '0.7.63',
+    date: '2026-12-26',
+    title: 'Windows Update button',
+    summary: 'A possible fix for the Update button in the Windows app.',
+    bullets: [
+      'Possible fix, not tested: the Update button in the Windows app\'s update pop-up should now work when you click it.',
+    ],
+  },
+  {
     id: 'small-improvements-0-7-62',
     version: '0.7.62',
     date: '2026-12-26',
