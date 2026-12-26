@@ -44,3 +44,21 @@ export function useExecuteRemoveRecentSearch() {
     onSettled: () => void qc.invalidateQueries({ queryKey: RECENT_SEARCHES_KEY }),
   });
 }
+
+export function useExecuteClearRecentSearches() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.clearRecentSearches(),
+    // Optimistic: the list empties at once, restored if the call fails.
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: RECENT_SEARCHES_KEY });
+      const prev = qc.getQueryData<Track[]>(RECENT_SEARCHES_KEY);
+      qc.setQueryData(RECENT_SEARCHES_KEY, []);
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(RECENT_SEARCHES_KEY, ctx.prev);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: RECENT_SEARCHES_KEY }),
+  });
+}

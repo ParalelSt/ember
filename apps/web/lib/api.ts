@@ -669,6 +669,7 @@ export const api = {
   listRecentSearches: () => req<{ tracks: Track[] }>('/recent-searches'),
   addRecentSearch: (track: Track) =>
     req<{ ok: true }>('/recent-searches', { method: 'POST', body: { track } }),
+  clearRecentSearches: () => req<{ ok: true }>('/recent-searches', { method: 'DELETE' }),
   removeRecentSearch: (trackId: string) =>
     req<{ ok: true }>(`/recent-searches/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
   //, Live radio (lib/radio): Radio Browser's stations through the host.

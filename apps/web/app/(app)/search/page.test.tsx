@@ -6,6 +6,9 @@ import SearchPage from './page';
 import { markPopForTest, resetScrollMemory } from '@/hooks/useScrollMemory';
 import type { Track } from '@/types/track';
 
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
 // next/link reads the app router context, which no test renders (see
 // components/OnlineOnly.test.tsx).
 vi.mock('next/link', () => ({
@@ -53,12 +56,14 @@ vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions 
 const recents = vi.hoisted(() => ({
   tracks: [] as Track[],
   removeMutate: vi.fn(),
+  clearMutate: vi.fn(),
   addMutate: vi.fn(),
 }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // The UI reads the streamed search; here it streams whatever the one-shot
@@ -153,6 +158,21 @@ describe('SearchPage', () => {
     expect(screen.getByRole('button', { name: 'More for Midnight Drive' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove from recent searches' }));
     expect(recents.removeMutate).toHaveBeenCalledWith(track.id);
+  });
+
+  it('shows Clear all next to the recent searches heading and clears once confirmed', async () => {
+    recents.tracks = [makeTrack()];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(recents.clearMutate).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(recents.clearMutate).toHaveBeenCalledTimes(1));
+  });
+
+  it('hides Clear all when there are no recent searches', () => {
+    recents.tracks = [];
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
   });
 
   it('scrolls a long recent-searches title instead of cutting it off', () => {

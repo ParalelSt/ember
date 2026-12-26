@@ -79,3 +79,22 @@ export const POST = withRequestLog('recent-searches', async (request: NextReques
     return fromError(e);
   }
 });
+
+/** Clear the whole list ("Clear all" on the recent searches heading). Only
+ *  this user's rows: the filter is the signed-in user's own id. */
+export const DELETE = withRequestLog('recent-searches', async () => {
+  try {
+    const { pb, user } = await requireUser();
+    const rows = await pb.collection('recent_searches').getFullList({
+      filter: `user = "${user.id}"`,
+      fields: 'id',
+    });
+    for (const row of rows) {
+      await pb.collection('recent_searches').delete(row.id);
+    }
+    return Response.json({ ok: true });
+  } catch (e) {
+    if (e instanceof UnauthorizedError) return unauthorizedResponse();
+    return fromError(e);
+  }
+});

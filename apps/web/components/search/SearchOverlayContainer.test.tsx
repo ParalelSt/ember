@@ -25,6 +25,9 @@ vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => desktop.value }));
 
 import { PhonePlayerBar } from '@/components/player/PhonePlayerBar';
 
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
 vi.mock('@/components/ui/slider', () => ({
   Slider: () => <input type="range" aria-label="progress" readOnly />,
 }));
@@ -76,12 +79,14 @@ vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions 
 const recents = vi.hoisted(() => ({
   tracks: [] as Track[],
   removeMutate: vi.fn(),
+  clearMutate: vi.fn(),
   addMutate: vi.fn(),
 }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // A fetch that never resolves by default: proves opening and typing never

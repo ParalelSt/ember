@@ -11,6 +11,7 @@ import {
   useQueryRecentSearches,
   useExecuteAddRecentSearch,
   useExecuteRemoveRecentSearch,
+  useExecuteClearRecentSearches,
 } from '@/hooks/useRecentSearches';
 import { useTrackActions } from '@/hooks/useTrackActions';
 import { useOnline } from '@/lib/useOnline';
@@ -75,6 +76,7 @@ export function useSearchQuery(initialQ = '') {
   const { data: recentTracks = [] } = useQueryRecentSearches();
   const addRecentTrack = useExecuteAddRecentSearch();
   const removeRecentTrack = useExecuteRemoveRecentSearch();
+  const clearRecentTracks = useExecuteClearRecentSearches();
 
   // Spoken words fill the input live; the debounce below turns them into a
   // search exactly like typing.
@@ -198,6 +200,7 @@ export function useSearchQuery(initialQ = '') {
     trackActions,
     recentTracks,
     removeRecentTrack,
+    clearRecentTracks,
     voice,
     onMicClick,
     data,

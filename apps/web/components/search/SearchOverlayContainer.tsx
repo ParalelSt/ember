@@ -8,6 +8,7 @@ import { TrackMenu, renderTrackMenu } from '@/components/track/menus/TrackMenu';
 import { MusicIcon } from '@/components/icons';
 import { SearchOverlay } from '@/components/search/SearchOverlay';
 import { SearchResults } from '@/components/search/SearchResults';
+import { ClearRecentsButton } from '@/components/search/ClearRecentsButton';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSearchQuery } from '@/hooks/useSearchQuery';
@@ -97,6 +98,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     trackActions,
     recentTracks,
     removeRecentTrack,
+    clearRecentTracks,
     voice,
     onMicClick,
     view,
@@ -110,6 +112,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
   // rebuilt every render, the mutate function is not, and the recents list
   // below only rebuilds when its rows do.
   const removeRecent = removeRecentTrack.mutate;
+  const clearRecents = clearRecentTracks.mutate;
   // Per-row remove handlers, built once per recents list: the rows' menu
   // node carries one, and the memoized rows must not see a new closure
   // every time the player state around them changed.
@@ -148,7 +151,11 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     () =>
       recentTracks.length > 0 ? (
         <div className="mb-2">
-          <SectionHeader title="Recent searches" className="mb-3" />
+          <SectionHeader
+            title="Recent searches"
+            className="mb-3"
+            action={<ClearRecentsButton onClear={() => clearRecents()} />}
+          />
           <div className="flex flex-col">
             {recentTracks.map((t) => (
               <TrackRow
@@ -179,7 +186,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           </div>
         </div>
       ) : null,
-    [recentTracks, trackActions, handleToggle, removeHandlers],
+    [recentTracks, trackActions, handleToggle, removeHandlers, clearRecents],
   );
 
   const resultsNode = useMemo(

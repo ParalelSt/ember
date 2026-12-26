@@ -35,14 +35,26 @@ const pb = {
       return row;
     }),
     update: vi.fn(async (id: string, patch: Partial<Row>) => Object.assign(rows.find((r) => r.id === id)!, patch)),
-    getFullList: vi.fn(async () => [...rows]),
-    delete: vi.fn(async () => true),
+    getFullList: vi.fn(async (opts?: { filter?: string }) => {
+      const m = /user = "(\w+)"/.exec(opts?.filter ?? '');
+      return rows.filter((r) => !m || r.user === m[1]);
+    }),
+    delete: vi.fn(async (id: string) => {
+      const i = rows.findIndex((r) => r.id === id);
+      if (i >= 0) rows.splice(i, 1);
+      return true;
+    }),
   }),
 };
 
+class UnauthorizedError extends Error {}
+let signedIn = true;
 vi.mock('@/lib/auth', () => ({
-  requireUser: async () => ({ pb, user: { id: 'u1', email: 'dev@ember.test' } }),
-  UnauthorizedError: class UnauthorizedError extends Error {},
+  requireUser: async () => {
+    if (!signedIn) throw new UnauthorizedError();
+    return { pb, user: { id: 'u1', email: 'dev@ember.test' } };
+  },
+  UnauthorizedError,
   unauthorizedResponse: () => Response.json({ error: 'Unauthorized' }, { status: 401 }),
 }));
 vi.mock('@/lib/upsertTrack', () => ({
@@ -52,7 +64,7 @@ vi.mock('@/lib/upsertTrack', () => ({
 }));
 vi.mock('@/lib/logger/withRequestLog', () => ({ withRequestLog: (_r: string, handler: unknown) => handler }));
 
-const { POST } = await import('./route');
+const { POST, DELETE } = await import('./route');
 
 const track = { id: 'youtube:abcdefghijk', source: 'youtube', sourceId: 'abcdefghijk', title: 'Song' } as Track;
 const request = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as unknown as NextRequest;
@@ -60,6 +72,7 @@ const request = (body: unknown) => ({ json: async () => body, headers: new Heade
 beforeEach(() => {
   rows.length = 0;
   raceOnce = false;
+  signedIn = true;
 });
 
 describe('POST /api/recent-searches', () => {
@@ -73,6 +86,27 @@ describe('POST /api/recent-searches', () => {
   it('a first play still creates the row', async () => {
     const res = await POST(request({ track }), {} as never);
     expect(res.status).toBe(201);
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe('DELETE /api/recent-searches', () => {
+  it('removes every entry of the signed-in user and nobody else', async () => {
+    rows.push(
+      { id: 'a', user: 'u1', track: 't1', played_at: '1' },
+      { id: 'b', user: 'u1', track: 't2', played_at: '2' },
+      { id: 'c', user: 'u2', track: 't1', played_at: '3' },
+    );
+    const res = await DELETE(request(null), {} as never);
+    expect(res.status).toBe(200);
+    expect(rows.map((r) => r.id)).toEqual(['c']);
+  });
+
+  it('needs a signed-in user and deletes nothing without one', async () => {
+    rows.push({ id: 'a', user: 'u1', track: 't1', played_at: '1' });
+    signedIn = false;
+    const res = await DELETE(request(null), {} as never);
+    expect(res.status).toBe(401);
     expect(rows).toHaveLength(1);
   });
 });
