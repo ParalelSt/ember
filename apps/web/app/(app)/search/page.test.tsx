@@ -28,6 +28,9 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/useOnline', () => ({ useOnline: () => true }));
 
+const desktop = vi.hoisted(() => ({ value: false }));
+vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => desktop.value }));
+
 vi.mock('@/hooks/useVoiceSearch', () => ({
   useVoiceSearch: () => ({ supported: false, listening: false, toggle: vi.fn() }),
 }));
@@ -72,12 +75,19 @@ vi.mock('@/hooks/useRecentSearches', () => ({
 // `api.search` mock answers, as one chunk (what an older server sends).
 const api = vi.hoisted(() => {
   const search = vi.fn();
-  return {
+  const mock = {
     search,
-    searchStream: async function* (q: string) {
+    /** Set to stream these chunks instead (a current server's answer). */
+    chunks: null as import('@/lib/search/types').SearchChunk[] | null,
+    searchStream: async function* (q: string): AsyncGenerator<import('@/lib/search/types').SearchChunk> {
+      if (mock.chunks) {
+        yield* mock.chunks;
+        return;
+      }
       yield { type: 'legacy' as const, tracks: (await search(q)).tracks };
     },
   };
+  return mock;
 });
 vi.mock('@/lib/api', () => ({ api }));
 
@@ -109,6 +119,8 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.chunks = null;
+  desktop.value = false;
   recents.tracks = [];
   searchParams.value = new URLSearchParams();
   resetScrollMemory();
@@ -362,5 +374,52 @@ describe('SearchPage scroll memory', () => {
     await waitFor(() => expect(scroller.scrollTop).toBe(480));
     scroller.remove();
     resetInAppHistory();
+  });
+});
+
+// Albums (owner's picks, 2026-12-24): their own section between Artists and
+// Songs, a grid of square covers, 2 across on a phone and 4 on a desktop
+// window, 4 then "Show all".
+describe('SearchPage: albums', () => {
+  const albums = Array.from({ length: 6 }, (_, i) => ({
+    id: `MPREb_${i + 1}`,
+    title: `Record ${i + 1}`,
+    artist: 'The Nulls',
+    artistId: 'art1',
+    year: 2010 + i,
+    artworkUrl: null,
+  }));
+  const stream = () => {
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums },
+      { type: 'artists', artists: [{ id: 'art1', name: 'The Nulls', artworkUrl: null }] },
+      { type: 'songs', tracks: [makeTrack()] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+  };
+
+  it.each([
+    [false, 'grid-cols-2'],
+    [true, 'grid-cols-4'],
+  ])('desktop=%s: %s, 4 covers then Show all, each opening its album page', async (isDesktop, columns) => {
+    desktop.value = isDesktop;
+    stream();
+    searchParams.value = new URLSearchParams('q=nulls');
+    renderPage();
+    const section = await screen.findByTestId('search-albums');
+    expect(section.querySelector(`.${columns}`)).not.toBeNull();
+    const cards = screen.getAllByTestId('search-album-card');
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toHaveAttribute('href', '/album/MPREb_1');
+    expect(cards[0]).toHaveTextContent('The Nulls · 2010');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(6);
+    // Between the artists and the songs.
+    const artists = screen.getByTestId('search-artists');
+    const song = screen.getAllByText('Midnight Drive')[0];
+    expect(artists.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(song) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

@@ -143,7 +143,7 @@ class StreamSearchTest(FakeBackends):
         self.answers = {"songs": [SONG], "videos": [VIDEO], "artists": [ARTIST]}
         code, parts, lines, _ = run_stream()
         self.assertEqual(code, 0)
-        self.assertEqual(sorted(line["part"] for line in lines), ["artists", "songs", "videos"])
+        self.assertEqual(sorted(line["part"] for line in lines), ["albums", "artists", "songs", "videos"])
         self.assertEqual([t["videoId"] for t in parts["songs"]], ["aaaaaaaaaaa"])
         self.assertEqual([t["videoId"] for t in parts["videos"]], ["bbbbbbbbbbb"])
         self.ytdlp.assert_not_called()
@@ -161,7 +161,7 @@ class StreamSearchTest(FakeBackends):
         self.answers = {"songs": [], "videos": [VIDEO], "artists": []}
         run_stream("demetori")
         filters = sorted(c.kwargs["filter"] for c in self.yt.search.call_args_list)
-        self.assertEqual(filters, ["artists", "songs", "videos"])
+        self.assertEqual(filters, ["albums", "artists", "songs", "videos"])
 
     def test_artists_failing_never_fails_the_search(self):
         self.answers = {"songs": [SONG], "videos": [], "artists": requests.exceptions.ConnectionError("x")}

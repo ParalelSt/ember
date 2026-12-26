@@ -10,6 +10,8 @@ import { SearchOverlay } from '@/components/search/SearchOverlay';
 import { SearchResults } from '@/components/search/SearchResults';
 import { ClearRecentsButton } from '@/components/search/ClearRecentsButton';
 import { SectionHeader } from '@/components/page/SectionHeader';
+import { QUICK_PAD } from '@/components/search/rowStyles';
+import { cn } from '@/lib/utils';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSearchQuery } from '@/hooks/useSearchQuery';
 import { useSearchShortcut } from '@/hooks/useSearchShortcut';
@@ -158,7 +160,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
         <div className="mb-2">
           <SectionHeader
             title="Recent searches"
-            className="mb-3"
+            className={cn('mb-3', QUICK_PAD)}
             action={<ClearRecentsButton onClear={() => clearRecents()} />}
           />
           <div className="flex flex-col">
@@ -210,6 +212,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           context={{ type: 'search', query: debouncedQ }}
           trailing={renderTrackMenu}
           trailingPlayControl
+          albumLayout="quick"
           {...trackActions}
           onPlay={onPlay}
         />

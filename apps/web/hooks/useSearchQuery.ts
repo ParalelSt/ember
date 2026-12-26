@@ -49,7 +49,7 @@ function statusOf(error: unknown): number | undefined {
 
 /** Passes the chunks through, and turns the server's `error` line into a
  *  thrown error only when nothing at all came back (as the one-shot search
- *  did): uploads or artists that did arrive stay on screen. */
+ *  did): uploads, artists or albums that did arrive stay on screen. */
 export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>): AsyncGenerator<SearchChunk> {
   let found = false;
   for await (const chunk of chunks) {
@@ -57,7 +57,15 @@ export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>):
       if (!found) throw Object.assign(new Error(chunk.error), { status: chunk.status });
       continue;
     }
-    if (chunk.type === 'artists' ? chunk.artists.length > 0 : 'tracks' in chunk && chunk.tracks.length > 0) found = true;
+    if (
+      chunk.type === 'artists'
+        ? chunk.artists.length > 0
+        : chunk.type === 'albums'
+          ? chunk.albums.length > 0
+          : 'tracks' in chunk && chunk.tracks.length > 0
+    ) {
+      found = true;
+    }
     yield chunk;
   }
 }

@@ -10,7 +10,28 @@ import { withRequestLog } from '@/lib/logger/withRequestLog';
 import { getTrendingChart } from '@/lib/trending';
 import { listUnavailableIds } from '@/lib/trackAvailability';
 import { MAX_SEARCH_QUERY_LEN as MAX_QUERY_LEN } from '@/lib/searchLimits';
-import type { SearchChunk } from '@/lib/search/types';
+import type { SearchAlbum, SearchChunk } from '@/lib/search/types';
+
+/** The longest the songs wait for an album lookup still running once
+ *  artists and songs are in. The Albums section sits above the songs, so
+ *  albums arriving after the songs could only push them down: past this
+ *  they are sent empty for this answer (the finished run still lands in
+ *  the search cache, so asking again shows them). */
+const ALBUMS_WAIT_MS = 300;
+
+/** The albums if they are in within `ms`, otherwise none. Never throws: a
+ *  failed album lookup is an empty Albums section, not a failed search. */
+async function albumsWithin(albums: Promise<SearchAlbum[]>, ms: number): Promise<SearchAlbum[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<SearchAlbum[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), ms);
+  });
+  try {
+    return await Promise.race([albums.catch((): SearchAlbum[] => []), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Uploads for the signed-in caller. Uses the cookie-bound client, so
  *  PocketBase's own list rule decides visibility, a signed-out caller gets
@@ -28,8 +49,10 @@ async function searchUploadsSafely(q: string): Promise<Track[]> {
 
 /** The streamed answer (`?stream=1`): one JSON line per group, in the
  *  order the list shows them, each sent the moment it is ready:
- *  uploads (fast, PocketBase), then artists and songs together (the
- *  Artists section's place depends on the songs), then videos, then done.
+ *  uploads (fast, PocketBase), then albums, artists and songs together
+ *  (the Artists section's place depends on the songs; albums go just ahead
+ *  of artists, so they are in when the list first shows, and never hold
+ *  the songs back more than ALBUMS_WAIT_MS), then videos, then done.
  *  YouTube failing becomes an `error` line; the client says "search isn't
  *  working" only when nothing at all came back, as the one-shot answer
  *  did. The helper keeps running if the listener moves on, so its answer
@@ -57,6 +80,7 @@ function streamSearch(q: string): Response {
 
       send({ type: 'uploads', tracks: await uploads });
       const [artists, songs] = await Promise.all([settle(youtube.artists, []), settle(youtube.songs, [])]);
+      send({ type: 'albums', albums: await albumsWithin(youtube.albums, ALBUMS_WAIT_MS) });
       send({ type: 'artists', artists });
       send({ type: 'songs', tracks: songs });
       send({ type: 'videos', tracks: await settle(youtube.videos, []) });
