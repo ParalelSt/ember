@@ -47,8 +47,10 @@ impl<R: Runtime> Plugin<R> for RustOnly<R> {
 }
 
 /// Downloads `url` to `dest`, replacing a file there (the window asked
-/// about that already). It arrives in a file beside `dest` first, so a
-/// download that fails leaves the old file as it was and nothing new.
+/// about that already). It arrives in the temp folder first, so a download
+/// that fails leaves the old file as it was and nothing new. Not beside
+/// `dest`: macOS lets the app write only the file picked in the window, and
+/// asks for access to the whole folder (Downloads, Desktop) for any other.
 /// Answers the file's name.
 async fn save_to(
     client: &Client,
@@ -65,11 +67,17 @@ async fn save_to(
     if free(folder).is_some_and(|f| f < MIN_FREE_BYTES) {
         return Err("not enough space on this computer".into());
     }
-    let part = folder.join(format!(".ember-{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let part = std::env::temp_dir().join(format!("ember-{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fetch_song(client, url, &part, poll_unit).await?;
-    if let Err(e) = fs::rename(&part, dest) {
-        let _ = fs::remove_file(&part);
-        return Err(format!("could not move the file into place: {e}"));
+    let new = !dest.exists();
+    let copied = fs::copy(&part, dest);
+    let _ = fs::remove_file(&part);
+    if let Err(e) = copied {
+        // Half a new file is no song; one that was there is never deleted.
+        if new {
+            let _ = fs::remove_file(dest);
+        }
+        return Err(format!("could not write the file: {e}"));
     }
     Ok(name.to_string_lossy().into_owned())
 }
