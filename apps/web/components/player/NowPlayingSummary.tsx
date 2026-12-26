@@ -34,9 +34,10 @@ export interface NowPlayingSummaryProps {
   onOpen?: () => void;
   /** Render the artist as a link to its page when the track has an artistId. */
   artistLink?: boolean;
-  /** Runs after the artist link is followed, for a view that has to close
-   *  itself before the navigation lands. */
-  onArtistNavigate?: () => void;
+  /** For a view that has to close itself before navigating (the full-screen
+   *  player): a tap on the artist hands it the artist page instead of
+   *  following the link, so it can close first and go after. */
+  onArtistOpen?: (href: string) => void;
   /** Only 'lg': scroll an overflowing title while the view is on screen. */
   marquee?: boolean;
   /** Only 'lg': tapping the title opens the song's page (the full-screen
@@ -51,7 +52,7 @@ export function NowPlayingSummary({
   size,
   onOpen,
   artistLink = true,
-  onArtistNavigate,
+  onArtistOpen,
   marquee,
   onTitleOpen,
   className,
@@ -60,17 +61,21 @@ export function NowPlayingSummary({
   // over the remote artworkUrl; shared with NowPlaying's full-screen artwork.
   const artSrc = useTrackArtSrc(track);
 
-  const artist = artistLink && track?.artistId ? (
+  const artistHref = track?.artistId ? `/artist/${track.artistId}` : null;
+  const artist = artistLink && artistHref ? (
     <Link
-      href={`/artist/${track.artistId}`}
+      href={artistHref}
       // stopPropagation keeps a click off the cluster's own open handler.
       onClick={(e) => {
         e.stopPropagation();
-        onArtistNavigate?.();
+        if (onArtistOpen) {
+          e.preventDefault();
+          onArtistOpen(artistHref);
+        }
       }}
       className={ARTIST_LINK[size]}
     >
-      {track.artist}
+      {track?.artist}
     </Link>
   ) : (
     track?.artist ?? ''
