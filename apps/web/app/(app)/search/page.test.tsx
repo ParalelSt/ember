@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SearchPage from './page';
 import { markPopForTest, resetScrollMemory } from '@/hooks/useScrollMemory';
+import { requestScrollRestore } from '@/lib/scrollRequest';
+import { getTrailOrigin, notePathname, resetInAppHistory } from '@/lib/inAppHistory';
 import type { Track } from '@/types/track';
 
 // next/link reads the app router context, which no test renders (see
@@ -321,5 +323,24 @@ describe('SearchPage scroll memory', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(scroller.scrollTop).toBe(0);
     scroller.remove();
+  });
+
+  it('leaving with a result starts a trip at this search; its crumb brings the page back at the same spot', async () => {
+    resetInAppHistory();
+    searchParams.value = new URLSearchParams({ q: 'toxic' });
+    const { scroller, setTop } = withScroller();
+    const first = renderPage();
+    setTop(480);
+    first.unmount();
+    notePathname('/album/tox');
+    expect(getTrailOrigin()).toEqual({ kind: 'search', query: 'toxic', from: 'page', scrollTop: 480 });
+
+    // The crumb (components/nav/CrumbStrip) asks for this URL as it was.
+    scroller.scrollTop = 0;
+    requestScrollRestore('/search?q=toxic', 480);
+    renderPage();
+    await waitFor(() => expect(scroller.scrollTop).toBe(480));
+    scroller.remove();
+    resetInAppHistory();
   });
 });

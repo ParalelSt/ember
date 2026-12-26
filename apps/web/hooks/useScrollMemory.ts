@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect } from 'react';
+import { clearScrollRequest, scrollRequestFor } from '@/lib/scrollRequest';
 
 /** Where the app's scroller was, per URL (path plus query), for this tab. */
 const positions = new Map<string, number>();
@@ -17,10 +18,16 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', forget, true);
 }
 
+/** Where the scroller last was on `key`, if it was seen this session. */
+export function savedScrollTop(key: string): number | undefined {
+  return positions.get(key);
+}
+
 /** Test hook: forget every saved position and any pending Back. */
 export function resetScrollMemory() {
   positions.clear();
   poppedAt = 0;
+  clearScrollRequest();
 }
 
 /** Test hook: act as if the browser just went Back or Forward. */
@@ -32,7 +39,8 @@ const MAX_FRAMES = 40;
 
 /** Remembers the app scroller's position for `key` (the page's full URL) and
  *  puts it back when the user comes back to that URL with Back or Forward.
- *  A fresh visit (a tab tap, a new search) is left at the top. The browser's
+ *  A fresh visit (a tab tap, a new search) is left at the top, unless a
+ *  link asked for this URL as it was (lib/scrollRequest). The browser's
  *  own restoration does nothing here because the app scrolls inside
  *  [data-app-scroller], not the window. */
 export function useScrollMemory(key: string) {
@@ -40,12 +48,14 @@ export function useScrollMemory(key: string) {
     const scroller = document.querySelector<HTMLElement>('[data-app-scroller]');
     if (!scroller) return;
 
-    const target = Date.now() - poppedAt < POP_WINDOW_MS ? positions.get(key) : undefined;
+    const asked = scrollRequestFor(key);
+    const target = asked ?? (Date.now() - poppedAt < POP_WINDOW_MS ? positions.get(key) : undefined);
     poppedAt = 0;
     let restoring = target !== undefined && target > 0;
     let raf = 0;
     const stop = () => {
       restoring = false;
+      clearScrollRequest(key);
       cancelAnimationFrame(raf);
     };
 
@@ -59,6 +69,7 @@ export function useScrollMemory(key: string) {
         frames += 1;
         if (Math.abs(scroller.scrollTop - (target as number)) <= 1 || frames >= MAX_FRAMES) {
           restoring = false;
+          clearScrollRequest(key);
           return;
         }
         raf = requestAnimationFrame(attempt);

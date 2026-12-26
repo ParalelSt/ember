@@ -19,7 +19,9 @@ import { PageTitle } from '@/components/page/PageTitle';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { cameBySwipe } from '@/lib/tabSwipe';
 import dynamic from 'next/dynamic';
-import { useScrollMemory } from '@/hooks/useScrollMemory';
+import { savedScrollTop, useScrollMemory } from '@/hooks/useScrollMemory';
+import { searchPageHref } from '@/lib/nav';
+import { startSearchTrip } from '@/lib/inAppHistory';
 import { uiSwitch } from '@/components/providers/uiSwitch';
 
 const RECENTS_FALLBACK = <MusicIcon className="h-4 w-4" />;
@@ -66,8 +68,24 @@ function NewSearchPage() {
     lastQ.current = debouncedQ;
     router.replace(debouncedQ ? `/search?q=${encodeURIComponent(debouncedQ)}` : '/search', { scroll: false });
   }, [debouncedQ, router]);
-  // Back to this URL puts the scroller where it was.
-  useScrollMemory(`/search?q=${encodeURIComponent(initialQ)}`);
+  // Back to this URL puts the scroller where it was (and so does the
+  // trail's Search crumb, which asks for it by the same key).
+  useScrollMemory(searchPageHref(initialQ));
+  // Leaving with a result: the trip starts at this search, so the trail on
+  // the album, artist or song page says Search "query" and its crumb comes
+  // back here, scrolled as it was. A tab opened instead starts its own trip
+  // right after this (lib/inAppHistory).
+  const leftWith = useRef(debouncedQ);
+  useEffect(() => {
+    leftWith.current = debouncedQ;
+  }, [debouncedQ]);
+  useEffect(
+    () => () => {
+      const query = leftWith.current;
+      startSearchTrip({ query, from: 'page', scrollTop: savedScrollTop(searchPageHref(query)) ?? 0 });
+    },
+    [],
+  );
   const isDesktop = useIsDesktop();
 
   const recents = !debouncedQ && recentTracks.length > 0 ? (

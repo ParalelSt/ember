@@ -103,7 +103,7 @@ export function CollectionHeader({
         </div>
       )}
       <div className={v.text || undefined}>
-        <EyebrowTrail eyebrow={eyebrow} facts={trail} />
+        <EyebrowTrail eyebrow={eyebrow} facts={trail} title={title} />
         <h1
           className={cn(
             'text-hero-title',

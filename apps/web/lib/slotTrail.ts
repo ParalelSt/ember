@@ -1,11 +1,13 @@
 import type { TrailFacts } from '@/lib/nav';
 
 /** The trail the page on screen hands to the shell's crumb row
- *  (components/nav/CrumbStrip): its eyebrow word and facts. One page header
+ *  (components/nav/CrumbStrip): its eyebrow word, facts and title. One page header
  *  at a time; the last one mounted wins. */
 export interface SlotTrail {
   eyebrow: string;
   facts?: TrailFacts;
+  /** The page's own name (the hero title): the trail's last crumb. */
+  title?: string;
 }
 
 let slotTrail: { token: object; trail: SlotTrail } | null = null;

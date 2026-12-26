@@ -61,13 +61,36 @@ export function backRouteFor(pathname: string | null): BackRoute | null {
   return rule ? { fallbackHref: rule.fallbackHref, phone: rule.phone !== false } : null;
 }
 
+/** Where a trip began when it began at a search: the text, which box it
+ *  was typed in (the top bar's dropdown or the phone sheet, both
+ *  `overlay`, or the full Search page), and how far down its results were
+ *  scrolled when the listener opened one. */
+export interface SearchTrailOrigin {
+  kind: 'search';
+  query: string;
+  from: 'overlay' | 'page';
+  scrollTop: number;
+}
+
+/** Where the trip on screen began, the trail's second crumb (after Home):
+ *  a tab, a search, or a page with a name (a playlist, a chart, a mix). A
+ *  new search, a tab or a list page starts a new trip; pages opened from
+ *  there (and the trail's own crumbs) keep it. */
+export type TrailOrigin =
+  | { kind: 'tab'; href: string }
+  | SearchTrailOrigin
+  | { kind: 'page'; href: string; label: string };
+
 /** One step of an eyebrow trail. `href` is null for the page on screen and
  *  for a name we know but cannot link (no id). */
 export interface Crumb {
   label: string;
   href: string | null;
-  /** On the collapsed "…": the names it stands for. */
+  /** The full text for the tooltip: on the collapsed "…" the names it
+   *  stands for, on a search crumb the whole query. */
   hint?: string;
+  /** On the search crumb: the search to bring back. */
+  search?: SearchTrailOrigin;
 }
 
 /** The tabs a trail can name as "where you came from". Settings is left out:
@@ -77,6 +100,45 @@ export const TRAIL_ORIGINS: readonly NavItem[] = BASE_NAV.filter((n) => n.href !
 /** The tab href if it can be a trail origin, else null. */
 export function trailOriginFor(href: string | null | undefined): string | null {
   return TRAIL_ORIGINS.find((n) => n.href === href)?.href ?? null;
+}
+
+/** A long query is cut to this many characters on the crumb (the tooltip
+ *  has it whole), so the closing quote stays on screen. */
+export const SEARCH_CRUMB_MAX = 18;
+
+/** `Search "toxic"`, or plain `Search` for an empty box. */
+export function searchCrumbLabel(query: string): string {
+  const q = query.trim();
+  if (!q) return 'Search';
+  const shown = q.length > SEARCH_CRUMB_MAX ? `${q.slice(0, SEARCH_CRUMB_MAX - 1).trimEnd()}…` : q;
+  return `Search "${shown}"`;
+}
+
+/** The full Search page for a query; also the key its scroll position is
+ *  kept under (hooks/useScrollMemory). */
+export function searchPageHref(query: string): string {
+  return `/search?q=${encodeURIComponent(query.trim())}`;
+}
+
+/** A value read back from storage is a well formed origin. */
+export function isTrailOrigin(value: unknown): value is TrailOrigin {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  switch (v.kind) {
+    case 'tab':
+      return trailOriginFor(v.href as string) !== null;
+    case 'search':
+      return (
+        typeof v.query === 'string' &&
+        (v.from === 'overlay' || v.from === 'page') &&
+        typeof v.scrollTop === 'number' &&
+        Number.isFinite(v.scrollTop)
+      );
+    case 'page':
+      return typeof v.href === 'string' && isListPage(v.href) && typeof v.label === 'string' && !!v.label.trim();
+    default:
+      return false;
+  }
 }
 
 export interface TrailFacts {
@@ -95,6 +157,23 @@ const TRAIL_KINDS: { match: RegExp; kind: TrailKind }[] = [
   { match: /^\/track\/[^/]+/, kind: 'track' },
 ];
 
+function kindOf(pathname: string | null | undefined): TrailKind | undefined {
+  return pathname ? TRAIL_KINDS.find((r) => r.match.test(pathname))?.kind : undefined;
+}
+
+/** A list page (a playlist, Liked, Recent, a chart, a mix): what a trip
+ *  can start from besides a tab or a search. */
+export function isListPage(pathname: string | null | undefined): boolean {
+  const kind = kindOf(pathname);
+  return kind === 'library' || kind === 'generated';
+}
+
+/** An album, artist or song page: a step inside a trip. */
+export function isTripStep(pathname: string | null | undefined): boolean {
+  const kind = kindOf(pathname);
+  return kind === 'album' || kind === 'artist' || kind === 'track';
+}
+
 function tabCrumb(href: string): Crumb {
   const tab = BASE_NAV.find((n) => n.href === href) ?? BASE_NAV[0];
   return { label: tab.label, href: tab.href };
@@ -106,42 +185,64 @@ function namedCrumb(kind: 'artist' | 'album', fact: { id?: string | null; name: 
   return [{ label, href: fact?.id ? `/${kind}/${fact.id}` : null }];
 }
 
-/** The eyebrow trail for a page: a fixed hierarchy (Album under its Artist,
- *  Playlist under Library) whose first crumb is the tab the listener came
- *  from (`origin`, an href from `trailOriginFor`), or the hierarchy's natural
- *  root when there is none (a deep link, a reload in a fresh tab). `current`
- *  is the page's own eyebrow word and always ends the trail. Empty for pages
- *  with no trail (tabs, Settings, Admin, What's new), so the caller falls
- *  back to the plain eyebrow. Lives beside BACK_ROUTES so the two agree. */
+/** The crumb the trip's origin adds after Home: none for Home itself or no
+ *  origin (a deep link, a fresh tab). `origin` may also be a bare tab href. */
+function originCrumbs(origin: TrailOrigin | string | null, pathname: string): Crumb[] {
+  const o: TrailOrigin | null = typeof origin === 'string' ? { kind: 'tab', href: origin } : origin;
+  if (!o || !isTrailOrigin(o)) return [];
+  switch (o.kind) {
+    case 'tab':
+      return o.href === '/' ? [] : [tabCrumb(o.href)];
+    case 'search': {
+      const q = o.query.trim();
+      return [{ label: searchCrumbLabel(q), href: searchPageHref(q), hint: q ? `Search "${q}"` : undefined, search: o }];
+    }
+    case 'page':
+      // Never the page itself: a chart opened again from a song of its own.
+      return o.href === pathname ? [] : [{ label: o.label.trim(), href: o.href }];
+  }
+}
+
+/** The eyebrow trail for a page. Always starts at Home; then where the trip
+ *  began (`origin`: a tab, a search, a playlist or chart page; nothing more
+ *  for Home or none); then the fixed hierarchy (an album under its artist, a
+ *  song under its artist and album). Library pages always hang under
+ *  Library. `current` is the page's own name (or its type word while that is
+ *  not known) and ends the trail. Empty for pages with no trail (tabs,
+ *  Settings, Admin, What's new), so the caller draws nothing. Lives beside
+ *  BACK_ROUTES so the two agree. */
 export function trailFor(
   pathname: string | null,
   current: string,
   facts: TrailFacts = {},
-  origin: string | null = null,
+  origin: TrailOrigin | string | null = null,
 ): Crumb[] {
-  const kind = pathname ? TRAIL_KINDS.find((r) => r.match.test(pathname))?.kind : undefined;
-  if (!kind) return [];
+  const kind = kindOf(pathname);
+  if (!kind || !pathname) return [];
+  const home = tabCrumb('/');
   const end: Crumb = { label: current, href: null };
-  const from = tabCrumb(trailOriginFor(origin) ?? '/');
+  if (kind === 'library') return [home, tabCrumb('/library'), end];
+  const from = originCrumbs(origin, pathname);
   switch (kind) {
-    case 'library':
-      return [tabCrumb('/library'), end];
     case 'generated':
-      return [from, end];
     case 'artist':
-      // From Home it adds nothing: the plain eyebrow already says "Artist".
-      return from.href === '/' ? [end] : [from, end];
+      return [home, ...from, end];
     case 'album':
-      return [from, ...namedCrumb('artist', facts.artist), end];
+      return [home, ...from, ...namedCrumb('artist', facts.artist), end];
     case 'track':
-      return [from, ...namedCrumb('artist', facts.artist), ...namedCrumb('album', facts.album), end];
+      return [home, ...from, ...namedCrumb('artist', facts.artist), ...namedCrumb('album', facts.album), end];
   }
 }
 
-/** More than `max` crumbs: keep the first and the last, fold the middle
- *  into one "…" (its names in `hint`). */
-export function collapseTrail(crumbs: Crumb[], max = 3): Crumb[] {
+/** More than `max` crumbs: keep where the trip began (the first two) and
+ *  the last two, fold the middle into one "…" (its names in `hint`). */
+export function collapseTrail(crumbs: Crumb[], max = 5): Crumb[] {
   if (crumbs.length <= max) return crumbs;
-  const middle = crumbs.slice(1, -1);
-  return [crumbs[0], { label: '…', href: null, hint: middle.map((c) => c.label).join(' › ') }, crumbs[crumbs.length - 1]];
+  const middle = crumbs.slice(2, -2);
+  return [
+    crumbs[0],
+    crumbs[1],
+    { label: '…', href: null, hint: middle.map((c) => c.label).join(' › ') },
+    ...crumbs.slice(-2),
+  ];
 }
