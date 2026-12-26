@@ -573,7 +573,12 @@ the host to set up: it uses the ffmpeg it already has.
 | Android app | a copy in `Music/Ember` through MediaStore (no permission prompt, Android 10+; Android 9 keeps it for Ember only), the app's own copy in the offline store (pin `saved`) | yes, like any download; on the bundled offline page under "Saved songs" |
 | Desktop app | `Music/Ember` in the user's Music folder, index `saved-index.json` in the app data folder (`src-tauri/src/saved.rs`) | yes, the engine plays the file first; on the offline page under "Saved songs" |
 | Browser | an ordinary file download ("Download file") | no (the browser keeps no copy) |
+| Android and desktop app, "Download file" | the system's "Save as" window, then the file at the place picked there (Android `EmberOfflinePlugin.saveAs`, desktop `src-tauri/src/save_as.rs`) | no, Ember keeps no record of it |
 | iPhone app, older app builds | the item is hidden | n/a |
+
+"Download file" stands beside "Save song file" in the apps. An app build
+from before it does not show the item: the page looks for the Android plugin
+method, and asks the desktop shell once (`can_save_as`).
 
 Saved songs are never evicted, never counted as cache, and Clear all keeps
 them: Settings > Downloads lists them under "Saved songs", each with Remove

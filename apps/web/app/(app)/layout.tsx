@@ -27,7 +27,7 @@ import { ApproveSheetHost } from '@/components/auth/ApproveSheetHost';
 import { RedesignIntroHost } from '@/components/intro/RedesignIntroHost';
 import { OfflineBanner } from '@/components/nav/OfflineBanner';
 import { hydrateOfflineStore } from '@/lib/offline';
-import { hydrateSavedSongs } from '@/lib/saveFile';
+import { hydrateSaveAs, hydrateSavedSongs } from '@/lib/saveFile';
 import { startLyricsSync } from '@/lib/offline/lyrics';
 import { useShellRoutes } from '@/hooks/useShellRoutes';
 import { logger } from '@/lib/logger/client';
@@ -89,6 +89,7 @@ function NewAppShell({ children }: { children: ReactNode }) {
     );
     // The desktop app's saved song files (Android's come with the status).
     void hydrateSavedSongs();
+    void hydrateSaveAs();
     // Downloaded songs keep their lyrics on the device (lib/offline/lyrics).
     return startLyricsSync();
   }, []);

@@ -43,9 +43,9 @@ const fail = (status: number, error: string, headers: Record<string, string> = {
  *
  *  A build that takes longer than a few seconds runs on in the background:
  *  the answer is 202 `{ status: 'building' }` with Retry-After, and asking
- *  again finds the same build. `?ready=1` answers `{ status: 'ready' }`
+ *  again finds the same build. `?ready=1` answers `{ status: 'ready', type }`
  *  instead of the file (the browser checks first, so an error is never
- *  saved as a song). */
+ *  saved as a song; `type` is the file's own, for the apps' Save window). */
 export const GET = withRequestLog('tracks/[id]/file', async (request: NextRequest, ctx: RouteContext<'/api/tracks/[id]/file'>) => {
   const { id } = await ctx.params;
   const youtube = YOUTUBE_ID_RE.exec(id)?.[1];
@@ -64,8 +64,8 @@ export const GET = withRequestLog('tracks/[id]/file', async (request: NextReques
     const row = await readUpload(upload);
     const full = row ? resolveUploadPath(String(row.filename ?? '')) : null;
     if (!row || !full || !fs.existsSync(full)) return fail(404, 'That song is not on the server any more.');
-    if (q.get('ready') === '1') return Response.json({ status: 'ready' }, { headers: PRIVATE });
     const ext = path.extname(full).toLowerCase();
+    if (q.get('ready') === '1') return Response.json({ status: 'ready', type: MIME_BY_EXT[ext] }, { headers: PRIVATE });
     const name = songFileName(
       { artist: cleanTag(q.get('artist')) || String(row.artist ?? ''), title: cleanTag(q.get('title')) || String(row.title ?? '') },
       extForAudioType(MIME_BY_EXT[ext]),
@@ -98,7 +98,7 @@ export const GET = withRequestLog('tracks/[id]/file', async (request: NextReques
       file = await waitSaveJob(jobKey, job);
       if (!file) return Response.json({ status: 'building' }, { status: 202, headers: { ...PRIVATE, 'Retry-After': '3' } });
     }
-    if (q.get('ready') === '1') return Response.json({ status: 'ready' }, { headers: PRIVATE });
+    if (q.get('ready') === '1') return Response.json({ status: 'ready', type: 'audio/mp4' }, { headers: PRIVATE });
     return serveFile(file, range, { ...PRIVATE, 'Content-Disposition': attachmentHeader(songFileName(tags)) });
   } catch (e) {
     if (isBusyError(e)) return fail(503, 'The server is busy, try again in a moment.', { 'Retry-After': String(e.retryAfter) });

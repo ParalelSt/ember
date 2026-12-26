@@ -87,7 +87,7 @@ function TrackMenuRowActions({
   const { isBlocked, block, unblock } = useBlockedTracks();
   const { shape, run } = useAddMenuSlot();
   const blocked = isBlocked(track);
-  const saveFile = useSaveSongFile(track);
+  const saveItems = useSaveSongFile(track);
 
   // Blocked: never in radio, mixes or recommendations again (owner request
   // 2026-10-22). The song still plays when picked by hand.
@@ -130,7 +130,7 @@ function TrackMenuRowActions({
     ...(songHref ? [{ key: 'song', label: 'Go to song', icon: MusicIcon, onSelect: go, href: songHref }] : []),
     ...(artistHref ? [{ key: 'artist', label: 'Go to artist', icon: ArtistIcon, onSelect: go, href: artistHref }] : []),
     ...(canShare(track) ? [{ key: 'share', label: 'Share', icon: ShareIcon, onSelect: () => void shareTrack(track) }] : []),
-    ...(saveFile.canSave ? [{ key: 'save-file', label: saveFile.label, icon: DownloadIcon, onSelect: saveFile.save }] : []),
+    ...saveItems.map((i) => ({ ...i, icon: DownloadIcon })),
     ...(onRematch ? [{ key: 'rematch', label: 'Wrong song? Re-match', icon: RefreshIcon, onSelect: onRematch }] : []),
     ...(user ? [{ key: 'block', label: blocked ? 'Unblock song' : 'Block song', icon: BlockIcon, onSelect: toggleBlock }] : []),
     ...(remove && (removeStyle === 'R1' || removeStyle === 'R2') ? [remove] : []),

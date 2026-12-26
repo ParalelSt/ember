@@ -7,10 +7,12 @@
  *
  *  An older desktop build has no `saved_*` commands: the ACL refuses them,
  *  or the bridge never answers. `list()` then rejects and the song menu
- *  offers nothing. */
+ *  offers nothing. The same goes for "Download file" (src/save_as.rs) and
+ *  `can_save_as`. */
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { apiUrl } from '@/lib/api';
+import type { SaveAsReply } from '@/lib/offlineNative';
 import { sessionCookie, toAbsolute } from '@/lib/playback/tauriBackend';
 import type { Track } from '@/types/track';
 import { songFileStem, songFileUrl } from './fileName';
@@ -58,6 +60,10 @@ export function toSavedSong(raw: unknown): SavedSong | null {
 export interface DesktopSaved {
   list(): Promise<SavedSong[]>;
   save(track: Track): Promise<SavedSong>;
+  /** Whether this build has saveAs. Rejects, or never answers, on an older one. */
+  canSaveAs(): Promise<boolean>;
+  /** Asks where to save in the system's window, then puts the file there. */
+  saveAs(track: Track, mime?: string): Promise<SaveAsReply>;
   remove(trackId: string, deleteFile: boolean): Promise<void>;
   /** Opens the folder in Finder, Explorer or the file manager. */
   showFolder(): Promise<void>;
@@ -88,6 +94,17 @@ export function createDesktopSaved(invoke: Invoke = tauriInvoke as Invoke): Desk
       const song = toSavedSong(raw);
       if (!song) throw new Error('The desktop app gave no file back');
       return song;
+    },
+    async canSaveAs() {
+      return (await invoke<unknown>('can_save_as')) === true;
+    },
+    async saveAs(track, mime) {
+      return invoke<SaveAsReply>('save_as', {
+        url: toAbsolute(apiUrl(songFileUrl(track))),
+        stem: songFileStem(track),
+        mime,
+        cookie: sessionCookie(),
+      });
     },
     async remove(trackId, deleteFile) {
       await invoke('saved_remove', { trackId, deleteFile });

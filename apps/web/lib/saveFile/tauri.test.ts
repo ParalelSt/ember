@@ -53,6 +53,20 @@ describe('createDesktopSaved', () => {
     expect(invoke).toHaveBeenCalledWith('saved_show_folder');
   });
 
+  it('save_as gets the absolute file URL, the name stem, the type and the cookie, never a path', async () => {
+    const invoke = vi.fn(async (cmd: string) => (cmd === 'can_save_as' ? true : { cancelled: false, name: 'A - T.mp3' }));
+    document.cookie = 'pb_auth=tok';
+    const d = createDesktopSaved(invoke as never);
+    expect(await d.canSaveAs()).toBe(true);
+    expect(await d.saveAs(track, 'audio/mpeg')).toEqual({ cancelled: false, name: 'A - T.mp3' });
+    expect(invoke).toHaveBeenLastCalledWith('save_as', {
+      url: expect.stringMatching(/^https?:\/\/[^/]+\/api\/tracks\/youtube%3Aabcdefghijk\/file\?title=T&artist=A$/),
+      stem: 'A - T',
+      mime: 'audio/mpeg',
+      cookie: 'pb_auth=tok',
+    });
+  });
+
   it('a shell that never answers the list counts as none', async () => {
     vi.useFakeTimers();
     const d = createDesktopSaved((() => new Promise(() => {})) as never);

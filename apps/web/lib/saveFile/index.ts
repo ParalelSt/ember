@@ -14,16 +14,23 @@
  *  - The iPhone app and an app build from before this: nothing (a WebView
  *    has no plain download either).
  *
+ *  The Android and desktop apps have "Download file" too, beside "Save song
+ *  file": the browser's download, ending in the system's Save window
+ *  (saveSongFileAs). The app writes the file where the user said and keeps
+ *  no record of it.
+ *
  *  Personal use on your own devices: not advertised anywhere. */
 
 import { apiUrl } from '@/lib/api';
 import { detectShell } from '@/lib/playback/detectShell';
 import {
   nativeCanSave,
+  nativeCanSaveAs,
   nativeOfflinePresent,
   nativeRemoveSaved,
   nativeRetrySaved,
   nativeSave,
+  nativeSaveAs,
 } from '@/lib/offlineNative';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { Track } from '@/types/track';
@@ -42,6 +49,15 @@ export function saveTarget(): SaveTarget {
   if (shell === 'tauri') return useOfflineStore.getState().savedReady ? 'desktop' : 'none';
   if (shell === 'capacitor') return 'none';
   return 'browser';
+}
+
+/** Whether this app can ask where to put a song file ("Download file" in an
+ *  app; a browser has its own, saveTarget). Desktop only once the shell has
+ *  said so (hydrateSaveAs). */
+export function canSaveAs(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (nativeOfflinePresent()) return nativeCanSaveAs();
+  return detectShell() === 'tauri' && useOfflineStore.getState().saveAsReady;
 }
 
 /** The menu item's words for this device. */
@@ -67,6 +83,18 @@ export async function hydrateSavedSongs(): Promise<void> {
     useOfflineStore.getState().setDesktopSaved(await desktop.list());
   } catch {
     // No saved_* commands in this build: the menu offers nothing.
+  }
+}
+
+/** Asks the desktop app once whether it can open a Save window. Apart from
+ *  hydrateSavedSongs, so a shell that has only the older commands still
+ *  offers those. Never throws. */
+export async function hydrateSaveAs(): Promise<void> {
+  if (typeof window === 'undefined' || nativeOfflinePresent() || detectShell() !== 'tauri') return;
+  try {
+    if (await desktop.canSaveAs()) useOfflineStore.setState({ saveAsReady: true });
+  } catch {
+    // An older build: no "Download file" there.
   }
 }
 
@@ -114,15 +142,18 @@ async function refusalText(res: Response): Promise<string> {
 
 /** A browser save: asks the host first (`ready=1`) and waits while it
  *  builds the file, so a refusal shows as a toast instead of an error page
- *  saved as `Song.m4a`; then the plain download. Rejects with a sentence. */
+ *  saved as `Song.m4a`; then the plain download. An app passes its own last
+ *  step (`download`, with the file's type as the host said it). Rejects with
+ *  a sentence. */
 export async function prepareBrowserDownload(
   track: Track,
-  deps: { fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; download?: (t: Track) => void } = {},
+  deps: { fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; download?: (t: Track, type?: string) => void | Promise<void> } = {},
 ): Promise<void> {
   const fetcher = deps.fetcher ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const url = `${apiUrl(songFileUrl(track))}&ready=1`;
   const until = Date.now() + BROWSER_WAIT_MS;
+  let ready: Response;
   for (;;) {
     let res: Response;
     try {
@@ -130,7 +161,10 @@ export async function prepareBrowserDownload(
     } catch {
       throw new Error("Couldn't reach the server, try again.");
     }
-    if (res.status === 200) break;
+    if (res.status === 200) {
+      ready = res;
+      break;
+    }
     if ((res.status === 202 || res.status === 503) && Date.now() < until) {
       const after = Number(res.headers.get('retry-after'));
       await sleep(Math.min(Math.max(Number.isFinite(after) && after > 0 ? after : 3, 1), 10) * 1000);
@@ -138,7 +172,31 @@ export async function prepareBrowserDownload(
     }
     throw new Error(await refusalText(res));
   }
-  (deps.download ?? startBrowserDownload)(track);
+  if (!deps.download) return startBrowserDownload(track);
+  const said = (await ready.json().catch(() => null)) as { type?: unknown } | null;
+  await deps.download(track, typeof said?.type === 'string' ? said.type : undefined);
+}
+
+/** "Download file" in an app: waits for the host like a browser does, then
+ *  the system's Save window and the file at the place picked there. Rejects
+ *  with a sentence to show when it cannot. */
+export async function saveSongFileAs(track: Track): Promise<'saved' | 'cancelled'> {
+  if (!canSaveSongFile(track)) throw new Error("This song can't be saved as a file.");
+  if (!canSaveAs()) throw new Error("Saving song files isn't available here.");
+  let cancelled = false;
+  await prepareBrowserDownload(track, {
+    download: async (t, type) => {
+      try {
+        const reply = nativeOfflinePresent()
+          ? await nativeSaveAs(t, songFileUrl(t), songFileStem(t), type)
+          : await desktop.saveAs(t, type);
+        cancelled = reply?.cancelled === true;
+      } catch (e) {
+        throw new Error(saveError(e));
+      }
+    },
+  });
+  return cancelled ? 'cancelled' : 'saved';
 }
 
 /** Saves the song as a file where this device keeps them. Rejects with a

@@ -46,6 +46,13 @@ export interface NativeLogEvent {
   ts?: number;
 }
 
+/** What an app's Save window came to: `cancelled` when the user closed it. */
+export interface SaveAsReply {
+  cancelled?: boolean;
+  /** The name the file got. */
+  name?: string | null;
+}
+
 interface EmberOfflinePlugin {
   addListener(event: 'offline', cb: (s: NativeStatus) => void): unknown;
   addListener(event: 'nativeLog', cb: (e: NativeLogEvent) => void): unknown;
@@ -64,6 +71,10 @@ interface EmberOfflinePlugin {
    *  tagged copy, fetched from `fileUrl`, in Music/Ember as `fileName` plus
    *  the extension its type says. Absent before saved song files. */
   save?(o: { track: Track; fileUrl: string; fileName: string }): Promise<NativeStatus>;
+  /** "Download file": asks where to save in the system's own window, then
+   *  puts the tagged file there. `mime` is the type the host said it has.
+   *  Nothing is kept for Ember. Absent before it. */
+  saveAs?(o: { track: Track; fileUrl: string; fileName: string; mime?: string }): Promise<SaveAsReply>;
   /** Stops keeping a saved song; `deleteFile` also deletes its copy in
    *  Music/Ember. */
   removeSaved?(o: { id: string; deleteFile: boolean }): Promise<NativeStatus>;
@@ -97,6 +108,10 @@ export const nativeRetry = (id: string) => plugin()!.retry({ id });
  *  cannot, and a WebView offers no plain download either). */
 export const nativeCanSave = (): boolean => typeof plugin()?.save === 'function';
 export const nativeSave = (track: Track, fileUrl: string, fileName: string) => plugin()!.save!({ track, fileUrl, fileName });
+/** Whether this Android app can save a file where the user picks. */
+export const nativeCanSaveAs = (): boolean => typeof plugin()?.saveAs === 'function';
+export const nativeSaveAs = (track: Track, fileUrl: string, fileName: string, mime?: string) =>
+  plugin()!.saveAs!({ track, fileUrl, fileName, mime });
 export const nativeRemoveSaved = (id: string, deleteFile: boolean) => plugin()!.removeSaved!({ id, deleteFile });
 export const nativeRetrySaved = (id: string) => plugin()!.retrySaved!({ id });
 export function subscribeNative(cb: (s: NativeStatus) => void): void { plugin()?.addListener('offline', cb); }

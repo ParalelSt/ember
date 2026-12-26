@@ -55,9 +55,14 @@ const blocking = vi.hoisted(() => ({ block: vi.fn(async () => {}), unblock: vi.f
 vi.mock('@/hooks/useBlockedTracks', () => ({
   useBlockedTracks: () => ({ isBlocked: () => blocked.is, block: blocking.block, unblock: blocking.unblock }),
 }));
-const saving = vi.hoisted(() => ({ target: 'none', save: vi.fn(async () => ({ kind: 'downloading' })) }));
-vi.mock('@/lib/saveFile', () => ({ saveLabel: () => 'Save song file', saveSongFile: saving.save }));
-vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target }));
+const saving = vi.hoisted(() => ({
+  target: 'none',
+  canSaveAs: false,
+  save: vi.fn(async () => ({ kind: 'downloading' })),
+  saveAs: vi.fn(async () => 'cancelled'),
+}));
+vi.mock('@/lib/saveFile', () => ({ saveLabel: () => 'Save song file', saveSongFile: saving.save, saveSongFileAs: saving.saveAs }));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target, useCanSaveAs: () => saving.canSaveAs }));
 vi.mock('@/hooks/useLikeToggle', () => ({ useLikeToggle: () => ({ liked: false, toggle: () => {} }) }));
 vi.mock('@/lib/offlineNative', () => ({ useTrackArtSrc: () => null }));
 vi.mock('@/lib/useBackDismiss', () => ({ useBackDismiss: () => {} }));
@@ -158,7 +163,9 @@ beforeEach(() => {
   toasts.error.mockClear();
   blocked.is = false;
   saving.target = 'none';
+  saving.canSaveAs = false;
   saving.save.mockClear();
+  saving.saveAs.mockClear();
   useSettingsStore.setState(initialSettings, true);
   useOutputStore.setState(PHONE_WITH_BUDS);
   useCastStore.setState({ path: null, availability: 'none', connection: 'idle', deviceName: null });
@@ -309,6 +316,19 @@ describe('NowPlaying: the More sheet', () => {
     fireEvent.click(row('save-file'));
     expect(saving.save).toHaveBeenCalledExactlyOnceWith(TRACK);
     expect(screen.queryByTestId('now-playing-more-sheet')).toBeNull();
+  });
+
+  it('Download file sits before Save song file where the app can ask for a place', () => {
+    auth.user = { id: 'u1' };
+    saving.target = 'desktop';
+    saving.canSaveAs = true;
+    render(<NowPlaying />);
+    openMore();
+    expect(rows().slice(rows().indexOf('add'), rows().indexOf('add') + 3)).toEqual(['add', 'download-file', 'save-file']);
+    expect(row('download-file')).toHaveTextContent('Download file');
+    fireEvent.click(row('download-file'));
+    expect(saving.saveAs).toHaveBeenCalledExactlyOnceWith(TRACK);
+    expect(saving.save).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -198,7 +198,10 @@ plugin adds `save({ track, fileUrl, fileName })`, `removeSaved({ id,
 deleteFile })` and `retrySaved({ id })`. The drain writes the Music copies
 after the downloads (`OfflineDownloader.exportSaved`); a song already
 downloaded by another pin fetches the tagged file for Music alone. Tests:
-`SavedSongsTest`.
+`SavedSongsTest`. "Download file" is `saveAs({ track, fileUrl, fileName,
+mime })`: the system's "Save as" screen (`ACTION_CREATE_DOCUMENT`), then the
+tagged file to the place picked, with no record kept (`SongFile`,
+`SaveAsTest`).
 
 Testing:
 ```bash

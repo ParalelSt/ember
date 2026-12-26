@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@/types/track';
-import type { NativeStatus } from '@/lib/offlineNative';
+import type { NativeStatus, SaveAsReply } from '@/lib/offlineNative';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import {
   _setDesktopSaved,
+  canSaveAs,
+  hydrateSaveAs,
   hydrateSavedSongs,
   removeSavedSong,
   retrySavedSong,
   saveLabel,
   saveSongFile,
+  saveSongFileAs,
   saveTarget,
   savedBytesOutsideDownloads,
   startBrowserDownload,
@@ -49,6 +52,8 @@ function desktopApp() {
   const d = {
     list: vi.fn(async (): Promise<SavedSong[]> => []),
     save: vi.fn<(t: Track) => Promise<SavedSong>>(async () => savedSong({ location: '/Users/me/Music/Ember', path: '/Users/me/Music/Ember/Daft Punk - One More Time.m4a' })),
+    canSaveAs: vi.fn(async () => true),
+    saveAs: vi.fn<(t: Track, mime?: string) => Promise<SaveAsReply>>(async () => ({ cancelled: false, name: 'x.m4a' })),
     remove: vi.fn<(id: string, deleteFile: boolean) => Promise<void>>(async () => {}),
     showFolder: vi.fn(async () => {}),
   };
@@ -57,7 +62,7 @@ function desktopApp() {
 }
 
 beforeEach(() => {
-  useOfflineStore.setState({ saved: [], savedReady: false, trackFiles: {}, pins: [] });
+  useOfflineStore.setState({ saved: [], savedReady: false, saveAsReady: false, trackFiles: {}, pins: [] });
 });
 afterEach(() => {
   delete w.Capacitor;
@@ -207,6 +212,110 @@ describe('saveSongFile', () => {
     await expect(saveSongFile({ ...track, source: 'station' })).rejects.toThrow(/can't be saved/);
     w.Capacitor = { isNativePlatform: () => true, Plugins: {} };
     await expect(saveSongFile(track)).rejects.toThrow(/isn't available here/);
+  });
+});
+
+describe('canSaveAs', () => {
+  it('Android: only with the plugin method', () => {
+    androidApp({ status: vi.fn(), save: vi.fn(), saveAs: vi.fn() });
+    expect(canSaveAs()).toBe(true);
+    androidApp({ status: vi.fn(), save: vi.fn() });
+    expect(canSaveAs()).toBe(false);
+    expect(saveTarget()).toBe('android');
+  });
+
+  it('desktop: once the shell said so, without touching savedReady', async () => {
+    desktopApp();
+    expect(canSaveAs()).toBe(false);
+    await hydrateSaveAs();
+    expect(canSaveAs()).toBe(true);
+    expect(useOfflineStore.getState().savedReady).toBe(false);
+  });
+
+  it('desktop: an older build refuses the question, or never answers it, and keeps Save song file', async () => {
+    const d = desktopApp();
+    d.canSaveAs.mockRejectedValueOnce('Command can_save_as not allowed by ACL');
+    await Promise.all([hydrateSavedSongs(), hydrateSaveAs()]);
+    expect(canSaveAs()).toBe(false);
+    expect(saveTarget()).toBe('desktop');
+    d.canSaveAs.mockReturnValueOnce(new Promise(() => {}));
+    void hydrateSaveAs();
+    await hydrateSavedSongs();
+    expect(canSaveAs()).toBe(false);
+    expect(saveTarget()).toBe('desktop');
+  });
+
+  it('a browser and the iPhone app: no', async () => {
+    await hydrateSaveAs();
+    expect(canSaveAs()).toBe(false);
+    w.Capacitor = { isNativePlatform: () => true, Plugins: {} };
+    expect(canSaveAs()).toBe(false);
+  });
+});
+
+describe('saveSongFileAs', () => {
+  const host = (...replies: Response[]) => vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => replies.shift()!));
+  const ready = (type?: string) => Response.json({ status: 'ready', type });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('Android: waits for the host, then hands the file route, name and type to the plugin', async () => {
+    const saveAs = vi.fn(async () => ({ saved: true, name: 'x.mp3' }));
+    androidApp({ status: vi.fn(), save: vi.fn(), saveAs });
+    host(ready('audio/mpeg'));
+    expect(await saveSongFileAs(track)).toBe('saved');
+    expect(saveAs).toHaveBeenCalledExactlyOnceWith({
+      track, fileUrl: expect.stringMatching(/^\/api\/tracks\/youtube%3Aabcdefghijk\/file\?/), fileName: 'Daft Punk - One More Time', mime: 'audio/mpeg',
+    });
+    // The user's own file: not among Saved songs.
+    expect(useOfflineStore.getState().saved).toEqual([]);
+  });
+
+  it('desktop: the shell saves it, no record kept', async () => {
+    const d = desktopApp();
+    await hydrateSaveAs();
+    host(ready('audio/mp4'));
+    expect(await saveSongFileAs(track)).toBe('saved');
+    expect(d.saveAs).toHaveBeenCalledExactlyOnceWith(track, 'audio/mp4');
+    expect(d.save).not.toHaveBeenCalled();
+    expect(useOfflineStore.getState().saved).toEqual([]);
+  });
+
+  it('a closed Save window is cancelled, not an error', async () => {
+    const d = desktopApp();
+    await hydrateSaveAs();
+    d.saveAs.mockResolvedValueOnce({ cancelled: true, name: null });
+    host(ready());
+    expect(await saveSongFileAs(track)).toBe('cancelled');
+    androidApp({ status: vi.fn(), saveAs: vi.fn(async () => ({ cancelled: true })) });
+    host(ready());
+    expect(await saveSongFileAs(track)).toBe('cancelled');
+  });
+
+  it('a refusal by the host opens no window', async () => {
+    const d = desktopApp();
+    await hydrateSaveAs();
+    host(Response.json({ error: 'This song is not available any more.' }, { status: 410 }));
+    await expect(saveSongFileAs(track)).rejects.toThrow('This song is not available any more.');
+    expect(d.saveAs).not.toHaveBeenCalled();
+  });
+
+  it('a failure in the app is a plain sentence', async () => {
+    const d = desktopApp();
+    await hydrateSaveAs();
+    for (const [said, want] of [
+      ['not enough space on this computer', 'Not enough space to save the song.'],
+      ['401: sign in again to save songs', 'Sign in again to save songs.'],
+      ['the download broke off', "Couldn't save the song: the download broke off"],
+    ]) {
+      d.saveAs.mockRejectedValueOnce(said);
+      host(ready());
+      await expect(saveSongFileAs(track)).rejects.toThrow(want);
+    }
+  });
+
+  it('refuses where there is no Save window, and a song with no file', async () => {
+    await expect(saveSongFileAs(track)).rejects.toThrow(/isn't available here/);
+    await expect(saveSongFileAs({ ...track, source: 'station' })).rejects.toThrow(/can't be saved/);
   });
 });
 

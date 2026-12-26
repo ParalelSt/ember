@@ -8,7 +8,7 @@
 # Referenced from capabilities/default.json.
 [[permission]]
 identifier = "allow-ember-commands"
-description = "Ember's own IPC commands: native audio and its output device, the auto cache of upcoming songs, saved song files, Discord presence, log forwarding, voice search, the window following the theme, updates started from the page, and links opening in the system browser."
+description = "Ember's own IPC commands: native audio and its output device, the auto cache of upcoming songs, saved song files, a song file saved where the user picks, Discord presence, log forwarding, voice search, the window following the theme, updates started from the page, and links opening in the system browser."
 
 [permission.commands]
 allow = [
@@ -44,6 +44,11 @@ allow = [
   "saved_list",
   "saved_remove",
   "saved_show_folder",
+  # "Download file": the same song file, to the place the user picks in the
+  # system Save window (src/save_as.rs). can_save_as is how the page knows
+  # this build has it.
+  "save_as",
+  "can_save_as",
   "discord_update",
   "log_event",
   "log_tail",

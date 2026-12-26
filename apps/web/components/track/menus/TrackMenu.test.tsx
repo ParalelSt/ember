@@ -88,13 +88,16 @@ vi.mock('sonner', () => ({
 // browser by default, as in the real happy-dom page.
 const saving = vi.hoisted(() => ({
   target: 'browser' as 'android' | 'desktop' | 'browser' | 'none',
+  canSaveAs: false,
   save: vi.fn<(t: unknown) => Promise<{ kind: string; location?: string }>>(async () => ({ kind: 'downloading' })),
+  saveAs: vi.fn<(t: unknown) => Promise<'saved' | 'cancelled'>>(async () => 'saved'),
 }));
 vi.mock('@/lib/saveFile', async (orig) => ({
   ...(await orig<typeof import('@/lib/saveFile')>()),
   saveSongFile: (t: unknown) => saving.save(t),
+  saveSongFileAs: (t: unknown) => saving.saveAs(t),
 }));
-vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target }));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target, useCanSaveAs: () => saving.canSaveAs }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: auth.user }) }));
 const blocking = vi.hoisted(() => ({ ids: new Set<string>(), block: vi.fn(async () => {}), unblock: vi.fn(async () => {}) }));
 vi.mock('@/hooks/useBlockedTracks', () => ({
@@ -134,7 +137,9 @@ beforeEach(() => {
   toastError.mockReset();
   toastPlain.mockReset();
   saving.target = 'browser';
+  saving.canSaveAs = false;
   saving.save.mockReset().mockResolvedValue({ kind: 'downloading' });
+  saving.saveAs.mockReset().mockResolvedValue('saved');
   auth.user = { id: 'u1' };
   usePlayerStore.setState({ queue: [], index: -1, baseCount: 0 });
 });
@@ -350,6 +355,21 @@ describe('TrackMenu: Save song file (lib/saveFile)', () => {
     // The host may take a while to build the file: said at once.
     expect(toastPlain).toHaveBeenCalledWith('Preparing "Song" for download');
     await vi.waitFor(() => expect(toastPlain).toHaveBeenCalledWith('Downloading "Song" as a file'));
+  });
+
+  it('an app with a Save window: "Download file" directly before "Save song file"', async () => {
+    saving.target = 'android';
+    saving.canSaveAs = true;
+    render(<TrackMenu track={track} />);
+    const names = screen.getAllByRole('menuitem').map((el) => el.textContent?.trim());
+    const at = names.indexOf('Download file');
+    expect(at).toBeGreaterThan(-1);
+    expect(names.slice(at, at + 2)).toEqual(['Download file', 'Save song file']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download file' }));
+    expect(toastPlain).toHaveBeenCalledWith('Preparing "Song" for download');
+    await vi.waitFor(() => expect(toastSuccess.mock.calls[0]?.[0]).toBe('Saved "Song"'));
+    expect(saving.saveAs).toHaveBeenCalledExactlyOnceWith(track);
+    expect(saving.save).not.toHaveBeenCalled();
   });
 
   it('a song already saved says where it is', async () => {

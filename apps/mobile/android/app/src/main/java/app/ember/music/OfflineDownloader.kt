@@ -52,12 +52,6 @@ class OfflineDownloader(
     /** Waits between asks while the host builds a saved song's file. */
     private val sleep: (ms: Long) -> Unit = { Thread.sleep(it) },
 ) {
-    companion object {
-        /** How long a saved song waits, in all, for the host to build its
-         *  file (it answers 202 meanwhile) before the save counts as failed. */
-        const val SAVE_WAIT_MS = 10 * 60_000L
-    }
-
     private val failed get() = OfflineDownloadService.failed
     private val failedReason get() = OfflineDownloadService.failedReason
 
@@ -138,7 +132,7 @@ class OfflineDownloader(
                 val url = absolute(e.fileUrl)
                 var type: String? = null
                 openSaveFile(url, null).use { res ->
-                    val fail = refusal(res)
+                    val fail = SongFile.refusal(res)
                     if (fail != null) return fail
                     type = res.header("Content-Type")
                     res.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
@@ -153,7 +147,7 @@ class OfflineDownloader(
             return null
         } catch (ex: Exception) {
             Log.w(OfflineDownloadService.TAG, "${e.id}: saving to Music: ${ex.message}")
-            return if (isOutOfSpace(ex)) "storage" else "http"
+            return if (SongFile.isOutOfSpace(ex)) "storage" else "http"
         } finally {
             tmp?.delete()
         }
@@ -161,35 +155,9 @@ class OfflineDownloader(
 
     private fun absolute(url: String) = if (url.startsWith("http")) url else baseUrl + url
 
-    /** The host's tagged file for a saved song. Building it can take longer
-     *  than a read timeout (a fetch, a queue, ffmpeg), so the host answers
-     *  202 (or 503 busy) with Retry-After meanwhile, and this asks again,
-     *  up to SAVE_WAIT_MS in all. The caller closes what comes back; a 202
-     *  that is still there at the end is no song (see [refusal]). */
-    private fun openSaveFile(url: String, pinId: String?): okhttp3.Response {
-        var waited = 0L
-        while (true) {
-            val res = clientFor(url).newCall(Request.Builder().url(url).build()).execute()
-            val again = res.code == 202 || res.code == 503
-            if (!again || waited >= SAVE_WAIT_MS || !keepGoing() || (pinId != null && isCancelled(pinId))) return res
-            val after = (res.header("Retry-After")?.toLongOrNull() ?: 3L).coerceIn(1L, 10L) * 1000L
-            res.close()
-            sleep(after)
-            waited += after
-        }
-    }
-
-    /** Why a response is no audio to keep, or null when it is. */
-    private fun refusal(res: okhttp3.Response): String? {
-        if (!res.isSuccessful || res.code == 202) {
-            Log.w(OfflineDownloadService.TAG, "HTTP ${res.code} for ${res.request.url.encodedPath}")
-            return if (res.code == 401) "auth" else "http"
-        }
-        val type = res.header("Content-Type").orEmpty()
-        val landedOnAuth = res.request.url.encodedPath.startsWith("/auth")
-        if (landedOnAuth || type.startsWith("text/html") || type.startsWith("application/json")) return if (landedOnAuth) "auth" else "http"
-        return null
-    }
+    /** The host's tagged file for a saved song, waited for (SongFile.open). */
+    private fun openSaveFile(url: String, pinId: String?): okhttp3.Response =
+        SongFile.open(clientFor(url), url, sleep) { keepGoing() && (pinId == null || !isCancelled(pinId)) }
 
     /** One track: audio (required) then artwork (best effort).
      *  Returns null on success, or the reason the track failed.
@@ -266,7 +234,7 @@ class OfflineDownloader(
             return null
         } catch (e: Exception) {
             Log.w(OfflineDownloadService.TAG, "$id: ${e.message}"); tmp.delete()
-            return if (isOutOfSpace(e)) "storage" else "http"
+            return if (SongFile.isOutOfSpace(e)) "storage" else "http"
         }
     }
 
@@ -276,18 +244,4 @@ class OfflineDownloader(
     private fun clientFor(url: String): OkHttpClient =
         if (runCatching { java.net.URI(url).host.equals(java.net.URI(baseUrl).host, ignoreCase = true) }.getOrDefault(false))
             authed else plain
-
-    /** A full disk reaches us as an IOException (or an ErrnoException cause)
-     *  naming ENOSPC. Matching on the message rather than the type matters
-     *  because a dropped connection is an IOException too, and calling that
-     *  "not enough storage" would send the user chasing the wrong problem. */
-    private fun isOutOfSpace(e: Throwable): Boolean {
-        var t: Throwable? = e
-        while (t != null) {
-            val m = t.message.orEmpty()
-            if (m.contains("ENOSPC") || m.contains("No space left", ignoreCase = true)) return true
-            t = t.cause
-        }
-        return false
-    }
 }

@@ -171,6 +171,102 @@ fn refusal(status: u16) -> String {
     }
 }
 
+/// Only web addresses are fetched.
+pub(crate) fn check_url(url: &str) -> Result<(), String> {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        Ok(())
+    } else {
+        Err("only http(s) song files can be saved".into())
+    }
+}
+
+/// A song file that arrived whole.
+pub(crate) struct Fetched {
+    pub(crate) mime: Option<String>,
+    pub(crate) bytes: u64,
+}
+
+/// Downloads the host's tagged file at `url` into `part`, waiting while the
+/// host builds it (`poll_unit` is one second of its Retry-After). Leaves
+/// nothing at `part` when it fails.
+pub(crate) async fn fetch_song(client: &Client, url: &str, part: &Path, poll_unit: Duration) -> Result<Fetched, String> {
+    // The host may take longer to build the file than a request waits:
+    // it answers 202 (or 503 busy) with Retry-After, and this asks again.
+    let mut waited = 0u64;
+    let mut resp = loop {
+        let resp = match tokio::time::timeout(CONNECT_TIMEOUT, client.get(url).send()).await {
+            Err(_) => return Err(format!("the host sent nothing for {}s", CONNECT_TIMEOUT.as_secs())),
+            Ok(Err(e)) => return Err(format!("request failed: {e}")),
+            Ok(Ok(r)) => r,
+        };
+        let status = resp.status().as_u16();
+        if status != 202 && status != 503 {
+            break resp;
+        }
+        if waited >= SAVE_WAIT_SECS {
+            return Err(if status == 202 { "the host was still building the file, try again later".into() } else { refusal(status) });
+        }
+        let after = resp
+            .headers()
+            .get(stream_download::http::reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(3)
+            .clamp(1, 10);
+        drop(resp);
+        tokio::time::sleep(poll_unit * after as u32).await;
+        waited += after;
+    };
+    let status = resp.status().as_u16();
+    if !resp.status().is_success() {
+        return Err(refusal(status));
+    }
+    let mime = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    if mime.as_deref().is_some_and(|t| t.starts_with("text/") || t.starts_with("application/json")) {
+        return Err("the host sent no song file".into());
+    }
+    if resp.content_length().is_some_and(|n| n > MAX_BYTES) {
+        return Err("the song file is too large".into());
+    }
+    let declared = resp.content_length();
+
+    let give_up = |message: String| {
+        let _ = fs::remove_file(part);
+        Err(message)
+    };
+    let mut file = fs::File::create(part)
+        .map_err(|e| format!("could not write in {}: {e}", part.parent().unwrap_or(part).display()))?;
+    let mut written: u64 = 0;
+    loop {
+        match tokio::time::timeout(IDLE_TIMEOUT, resp.chunk()).await {
+            Err(_) => return give_up(format!("the song stopped arriving (nothing for {}s)", IDLE_TIMEOUT.as_secs())),
+            Ok(Err(e)) => return give_up(format!("the download broke off: {e}")),
+            Ok(Ok(None)) => break,
+            Ok(Ok(Some(bytes))) => {
+                written += bytes.len() as u64;
+                if written > MAX_BYTES {
+                    return give_up("the song file is too large".into());
+                }
+                if let Err(e) = file.write_all(&bytes) {
+                    let space = e.raw_os_error().is_some_and(|c| c == 28 || c == 112);
+                    return give_up(if space { "not enough space on this computer".into() } else { format!("could not write the file: {e}") });
+                }
+            }
+        }
+    }
+    if let Err(e) = file.flush().and_then(|_| file.sync_all()) {
+        return give_up(format!("could not write the file: {e}"));
+    }
+    drop(file);
+    if written == 0 {
+        return give_up("the host sent an empty file".into());
+    }
+    if declared.is_some_and(|n| n != written) {
+        return give_up(format!("the download ended early ({written} of {} bytes)", declared.unwrap_or(0)));
+    }
+    Ok(Fetched { mime, bytes: written })
+}
+
 impl SavedSongs {
     pub fn open(folder: Result<PathBuf, String>, index_path: Option<PathBuf>) -> Self {
         let entries = index_path.as_deref().map(read_index).unwrap_or_default();
@@ -293,9 +389,7 @@ impl SavedSongs {
         if track_id.is_empty() || track_id.len() > 512 {
             return Err("invalid track id".into());
         }
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err("only http(s) song files can be saved".into());
-        }
+        check_url(url)?;
         if let Some(e) = relock(&self.entries).iter().find(|e| e.track_id == track_id && e.path.is_file()) {
             return Ok(e.clone());
         }
@@ -322,88 +416,15 @@ impl SavedSongs {
             return Err("not enough space on this computer".into());
         }
 
-        // The host may take longer to build the file than a request waits:
-        // it answers 202 (or 503 busy) with Retry-After, and this asks again.
-        let mut waited = 0u64;
-        let mut resp = loop {
-            let resp = match tokio::time::timeout(CONNECT_TIMEOUT, client.get(url).send()).await {
-                Err(_) => return Err(format!("the host sent nothing for {}s", CONNECT_TIMEOUT.as_secs())),
-                Ok(Err(e)) => return Err(format!("request failed: {e}")),
-                Ok(Ok(r)) => r,
-            };
-            let status = resp.status().as_u16();
-            if status != 202 && status != 503 {
-                break resp;
-            }
-            if waited >= SAVE_WAIT_SECS {
-                return Err(if status == 202 { "the host was still building the file, try again later".into() } else { refusal(status) });
-            }
-            let after = resp
-                .headers()
-                .get(stream_download::http::reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .unwrap_or(3)
-                .clamp(1, 10);
-            drop(resp);
-            tokio::time::sleep(self.poll_unit * after as u32).await;
-            waited += after;
-        };
-        let status = resp.status().as_u16();
-        if !resp.status().is_success() {
-            return Err(refusal(status));
-        }
-        let mime = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned);
-        if mime.as_deref().is_some_and(|t| t.starts_with("text/") || t.starts_with("application/json")) {
-            return Err("the host sent no song file".into());
-        }
-        if resp.content_length().is_some_and(|n| n > MAX_BYTES) {
-            return Err("the song file is too large".into());
-        }
-        let declared = resp.content_length();
-
-        let stem = safe_stem(stem);
-        let ext = ext_for(mime.as_deref());
-        let part = folder.join(format!(".{}.{ext}.part", crate::cache::file_stem_for(track_id)));
-        let give_up = |message: String| {
-            let _ = fs::remove_file(&part);
-            Err(message)
-        };
-        let mut file = fs::File::create(&part).map_err(|e| format!("could not write in {}: {e}", folder.display()))?;
-        let mut written: u64 = 0;
-        loop {
-            match tokio::time::timeout(IDLE_TIMEOUT, resp.chunk()).await {
-                Err(_) => return give_up(format!("the song stopped arriving (nothing for {}s)", IDLE_TIMEOUT.as_secs())),
-                Ok(Err(e)) => return give_up(format!("the download broke off: {e}")),
-                Ok(Ok(None)) => break,
-                Ok(Ok(Some(bytes))) => {
-                    written += bytes.len() as u64;
-                    if written > MAX_BYTES {
-                        return give_up("the song file is too large".into());
-                    }
-                    if let Err(e) = file.write_all(&bytes) {
-                        let space = e.raw_os_error().is_some_and(|c| c == 28 || c == 112);
-                        return give_up(if space { "not enough space on this computer".into() } else { format!("could not write the file: {e}") });
-                    }
-                }
-            }
-        }
-        if let Err(e) = file.flush().and_then(|_| file.sync_all()) {
-            return give_up(format!("could not write the file: {e}"));
-        }
-        drop(file);
-        if written == 0 {
-            return give_up("the host sent an empty file".into());
-        }
-        if declared.is_some_and(|n| n != written) {
-            return give_up(format!("the download ended early ({written} of {} bytes)", declared.unwrap_or(0)));
-        }
+        let part = folder.join(format!(".{}.part", crate::cache::file_stem_for(track_id)));
+        let fetched = fetch_song(&client, url, &part, self.poll_unit).await?;
 
         let mut entries = relock(&self.entries);
-        let name = free_name(&folder, &stem, ext);
+        let name = free_name(&folder, &safe_stem(stem), ext_for(fetched.mime.as_deref()));
         let dest = folder.join(&name);
         if let Err(e) = fs::rename(&part, &dest) {
-            return give_up(format!("could not move the file into place: {e}"));
+            let _ = fs::remove_file(&part);
+            return Err(format!("could not move the file into place: {e}"));
         }
         let text = |k: &str| track.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let entry = SavedEntry {
@@ -413,7 +434,7 @@ impl SavedSongs {
             file_name: name,
             path: dest,
             folder: folder.display().to_string(),
-            bytes: written,
+            bytes: fetched.bytes,
             saved_at_ms: crate::cache::now_ms(),
             track,
         };

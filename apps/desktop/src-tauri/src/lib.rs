@@ -20,6 +20,7 @@ mod external;
 mod gate;
 mod output;
 mod repeat;
+mod save_as;
 mod saved;
 mod speech;
 mod theme;
@@ -50,6 +51,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(save_as::dialog_plugin())
         .manage(discord::DiscordPresence::default())
         .manage(applog::LogFile(std::sync::Mutex::new(log_path.clone())))
         .manage(speech::new_backend(log_path.as_deref()))
@@ -172,6 +174,8 @@ pub fn run() {
             saved::saved_list,
             saved::saved_remove,
             saved::saved_show_folder,
+            save_as::save_as,
+            save_as::can_save_as,
             discord::discord_update,
             applog::log_event,
             applog::log_tail,

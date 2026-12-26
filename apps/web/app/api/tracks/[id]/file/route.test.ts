@@ -149,7 +149,7 @@ describe('GET /api/tracks/[id]/file', () => {
     const ready = await get('youtube:cachedfile1', `${TAGS}&ready=1`);
     expect(ready.status).toBe(200);
     expect(ready.headers.get('content-type')).toMatch(/json/);
-    expect(await ready.json()).toEqual({ status: 'ready' });
+    expect(await ready.json()).toEqual({ status: 'ready', type: 'audio/mp4' });
   });
 
   it('a build that fails while nobody waits is reported on the next ask, then tried again', async () => {
@@ -186,9 +186,9 @@ describe('GET /api/tracks/[id]/file', () => {
     expect(buildSaveFile).not.toHaveBeenCalled();
   });
 
-  it('an upload answers ready=1 too', async () => {
+  it('an upload answers ready=1 too, with its own type', async () => {
     const res = await get('upload:up1', '?ready=1');
-    expect(await res.json()).toEqual({ status: 'ready' });
+    expect(await res.json()).toEqual({ status: 'ready', type: 'audio/mpeg' });
   });
 
   it('an upload takes its name from its record when the request has none', async () => {

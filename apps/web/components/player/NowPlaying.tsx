@@ -237,7 +237,7 @@ export function NowPlaying() {
   // page it always did.
   const canAdd = !!(current && user && !isUnavailable(current) && !live);
   const blocking = useBlockedTracks();
-  const saveFile = useSaveSongFile(current);
+  const saveItems = useSaveSongFile(current);
   const items: MoreItem[] = [];
   if (current && !live && !isUnavailable(current)) {
     const seed = current;
@@ -252,7 +252,7 @@ export function NowPlaying() {
     });
   }
   if (canAdd) items.push({ key: 'add', label: 'Add to playlist', Icon: ListPlusIcon, onSelect: () => setAddOpen(true) });
-  if (saveFile.canSave) items.push({ key: 'save-file', label: saveFile.label, Icon: DownloadIcon, onSelect: saveFile.save });
+  items.push(...saveItems.map((i) => ({ ...i, Icon: DownloadIcon })));
   if (current && tabsEnabled && !live) items.push({ key: 'tabs', label: 'Guitar tabs', Icon: TabsIcon, onSelect: openTabs });
   if (eqAvailable) {
     items.push({ key: 'eq', label: 'Equalizer', detail: eqOn ? 'On' : 'Off', Icon: EqualizerIcon, lit: eqOn, onSelect: () => setEqOpen(true) });

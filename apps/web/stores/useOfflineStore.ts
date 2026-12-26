@@ -43,6 +43,10 @@ interface OfflineState {
   /** True once this device answered whether it can save song files (the
    *  desktop app's `saved_list`); an older desktop build never does. */
   savedReady: boolean;
+  /** True once the desktop app answered that it can open a Save window
+   *  ("Download file", lib/saveFile hydrateSaveAs); an older build never
+   *  does. */
+  saveAsReady: boolean;
 
   setHydration: (input: { downloaded: string[]; totalBytes: number }) => void;
   markStopping: (id: string) => void;
@@ -87,6 +91,7 @@ export const useOfflineStore = create<OfflineState>()(
       webFiles: {},
       saved: [],
       savedReady: false,
+      saveAsReady: false,
 
       setHydration: ({ downloaded, totalBytes }) =>
         set({ downloaded, totalBytes, hydrated: true }),
