@@ -1,3 +1,8 @@
+# 0.7.61: Small improvements
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.60: Albums in search
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in
