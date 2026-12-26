@@ -811,7 +811,7 @@ pub async fn cache_set_cap(cache: State<'_, AudioCache>, bytes: u64) -> Result<(
 }
 
 #[cfg(target_os = "macos")]
-fn disk_space(root: &Path) -> Option<(u64, u64)> {
+pub(crate) fn disk_space(root: &Path) -> Option<(u64, u64)> {
     use objc2_foundation::{NSFileManager, NSFileSystemFreeSize, NSFileSystemSize, NSNumber, NSString};
 
     let path = NSString::from_str(root.to_str()?);
@@ -825,7 +825,7 @@ fn disk_space(root: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(windows)]
-fn disk_space(root: &Path) -> Option<(u64, u64)> {
+pub(crate) fn disk_space(root: &Path) -> Option<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
 
@@ -838,7 +838,7 @@ fn disk_space(root: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(target_os = "linux")]
-fn disk_space(root: &Path) -> Option<(u64, u64)> {
+pub(crate) fn disk_space(root: &Path) -> Option<(u64, u64)> {
     use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
 
     let path = CString::new(root.as_os_str().as_bytes()).ok()?;
@@ -858,7 +858,7 @@ fn disk_space(root: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-fn disk_space(_root: &Path) -> Option<(u64, u64)> {
+pub(crate) fn disk_space(_root: &Path) -> Option<(u64, u64)> {
     None
 }
 

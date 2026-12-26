@@ -1667,6 +1667,15 @@ fn cached_path_for<R: Runtime>(app: &AppHandle<R>, cache_key: Option<&str>) -> O
     cache.path_for(key).map(|p| (key.to_string(), p))
 }
 
+/// The saved song file for `cache_key` (the track id), when there is one
+/// and it is still where it was saved.
+fn saved_path_for<R: Runtime>(app: &AppHandle<R>, cache_key: Option<&str>) -> Option<(String, std::path::PathBuf)> {
+    use tauri::Manager;
+    let key = cache_key?;
+    let saved = app.try_state::<crate::saved::SavedSongs>()?;
+    saved.path_for(key).map(|p| (key.to_string(), p))
+}
+
 /// Whether `url` is something the streaming path can fetch. The web side may
 /// send `cache:<id>` instead of a URL for a cached track (see tauriAdapter.ts).
 fn is_http_url(url: &str) -> bool {
@@ -1748,11 +1757,35 @@ async fn load_claimed<R: Runtime>(
         }
     }
 
-    // The auto cache first. A copy that will not open is deleted (it would
-    // fail the same way next time) and the song streams instead, once.
+    // A saved song file first (src/saved.rs): the user's own copy. One that
+    // will not open is NEVER deleted (it is the user's file, not ours); the
+    // song then plays from the auto cache or streams.
     let mut stream_url = url.clone();
     let mut from_cache = None;
-    if let Some((key, path)) = cached_path_for(app, cache_key.as_deref()) {
+    if let Some((key, path)) = saved_path_for(app, cache_key.as_deref()) {
+        let shown = path.display().to_string();
+        let opened = tauri::async_runtime::spawn_blocking(move || open_cached(&path))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        match opened {
+            Ok(o) => {
+                log_audio(app, "INFO", &format!("load #{my_seq} from the saved file ({key})"));
+                from_cache = Some(o);
+            }
+            Err(e) => log_audio(
+                app,
+                "WARN",
+                &format!("load #{my_seq} saved file {shown} would not open ({e}); left it alone, trying the cache or the stream"),
+            ),
+        }
+    }
+
+    // Then the auto cache. A copy that will not open is deleted (it would
+    // fail the same way next time) and the song streams instead, once.
+    if from_cache.is_some() {
+        // Playing the saved file.
+    } else if let Some((key, path)) = cached_path_for(app, cache_key.as_deref()) {
         let opened = tauri::async_runtime::spawn_blocking(move || open_cached(&path))
             .await
             .map_err(|e| e.to_string())

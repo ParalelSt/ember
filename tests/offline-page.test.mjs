@@ -46,11 +46,11 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ['--
 
 /** One page with the fake plugin injected. `pins`/`files` shape the status;
  *  `art` is trackId -> absolute local art path (status().artFiles). */
-async function open({ native = false, cache = {}, plugin = true, pins, files, art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
+async function open({ native = false, cache = {}, plugin = true, pins, files, saved = [], art = {}, artBytes = null, themeScript = null, reachOn = -1, clock = false, online = true } = {}) {
   const ctx = await browser.newContext();
   // What MainActivity registers as a document-start script for this page.
   if (themeScript) await ctx.addInitScript({ content: themeScript });
-  await ctx.addInitScript(({ native, cache, plugin, pins, files, art, artBytes, serverUrl, reachOn, online }) => {
+  await ctx.addInitScript(({ native, cache, plugin, pins, files, saved, art, artBytes, serverUrl, reachOn, online }) => {
     window.__calls = [];
     window.__probes = 0;
     // reachOn: 0 = the retry probe always passes; N = passes from the Nth
@@ -78,7 +78,7 @@ async function open({ native = false, cache = {}, plugin = true, pins, files, ar
       convertFileSrc: (p) => `capfile://${p}`,
       Plugins: {
         EmberOffline: {
-          status: async () => ({ pins, trackFiles: files, artFiles: art, totalBytes: 327155712 }),
+          status: async () => ({ pins, trackFiles: files, artFiles: art, totalBytes: 327155712, saved }),
           tracks: async ({ id }) => ({ tracks: tracksById[id] ?? [] }),
           retry: async ({ id }) => { window.__calls.push(['retry', id]); },
           serverUrl: async () => ({ url: serverUrl }),
@@ -103,7 +103,7 @@ async function open({ native = false, cache = {}, plugin = true, pins, files, ar
         player[method] = async (args) => { window.__calls.push([method, args]); };
       }
     }
-  }, { native, cache, plugin, pins, files, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
+  }, { native, cache, plugin, pins, files, saved, art, artBytes, serverUrl: `file://${serverStub}`, reachOn, online });
   const page = await ctx.newPage();
   if (clock) await page.clock.install();
   // Nothing here needs real decoding, and a fake path would stall on load.
@@ -514,6 +514,30 @@ const body = (page) => page.locator('body').innerText();
   check('the player sits above the inset navigation', p.nav === '48px' && p.barBottom === p.h - 53 - 48, JSON.stringify(p));
   check('the playing song in the bar sits above the navigation buttons', p.nowBottom <= p.h - 48, `${p.nowBottom} vs ${p.h - 48}`);
   check('the list scrolls clear of the taller bar', p.body === '208px', p.body);
+  await ctx.close();
+}
+
+// 9d. Saved song files: the plugin lists them as `saved`, not among the
+// pins, and the page shows them as their own "Saved songs" collection that
+// plays with no connection.
+{
+  const saved = [
+    { id: 's1', title: 'Kept Song', artist: 'Saver', fileName: 'Saver - Kept Song.m4a', location: 'Music/Ember', bytes: 5, state: 'saved', savedAt: 1,
+      track: { id: 's1', title: 'Kept Song', artist: 'Saver' } },
+    { id: 's2', title: 'Still Saving', artist: 'Saver', fileName: 'Saver - Still Saving.m4a', location: 'Music/Ember', bytes: 0, state: 'saving', savedAt: 2,
+      track: { id: 's2', title: 'Still Saving', artist: 'Saver' } },
+  ];
+  // Nothing but the saved song is on the phone: the page must not fall back
+  // to the "nothing downloaded" retry screen.
+  const { ctx, page } = await open({ pins: [], files: { s1: '/data/offline/s1.m4a' }, saved });
+  await openLibrary(page);
+  const card = page.locator('.collection').filter({ hasText: 'Saved songs' });
+  check('saved songs show as their own collection', await card.count() === 1);
+  await card.click();
+  check('the saved collection lists both songs', await page.locator('.row').count() === 2);
+  check('a song still saving is not playable yet', await page.locator('.row.missing').count() === 1);
+  await page.locator('.row').first().click();
+  check('a saved song plays offline', await page.evaluate(() => document.getElementById('audio').src.includes('s1.m4a')));
   await ctx.close();
 }
 

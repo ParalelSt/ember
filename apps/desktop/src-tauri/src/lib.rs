@@ -20,6 +20,7 @@ mod external;
 mod gate;
 mod output;
 mod repeat;
+mod saved;
 mod speech;
 mod theme;
 mod update;
@@ -89,6 +90,9 @@ pub fn run() {
                 }
             };
             app.manage(cache);
+
+            // Saved song files (src/saved.rs): Music/Ember and their index.
+            app.manage(saved::SavedSongs::open(saved::music_folder(app.handle()), saved::index_path(app.handle())));
 
             // The launch history (src/gate.rs): the version that ran last, so
             // the first launch after an update reports it.
@@ -164,6 +168,10 @@ pub fn run() {
             cache::cache_set_cap,
             cache::cache_stats,
             cache::cache_clear,
+            saved::saved_save,
+            saved::saved_list,
+            saved::saved_remove,
+            saved::saved_show_folder,
             discord::discord_update,
             applog::log_event,
             applog::log_tail,

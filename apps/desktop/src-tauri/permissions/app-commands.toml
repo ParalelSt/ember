@@ -8,7 +8,7 @@
 # Referenced from capabilities/default.json.
 [[permission]]
 identifier = "allow-ember-commands"
-description = "Ember's own IPC commands: native audio and its output device, the auto cache of upcoming songs, Discord presence, log forwarding, voice search, the window following the theme, updates started from the page, and links opening in the system browser."
+description = "Ember's own IPC commands: native audio and its output device, the auto cache of upcoming songs, saved song files, Discord presence, log forwarding, voice search, the window following the theme, updates started from the page, and links opening in the system browser."
 
 [permission.commands]
 allow = [
@@ -38,6 +38,12 @@ allow = [
   "cache_set_cap",
   "cache_stats",
   "cache_clear",
+  # Saved song files in Music/Ember (src/saved.rs). Without these the page
+  # reads the app as an older build and the song menu offers no save.
+  "saved_save",
+  "saved_list",
+  "saved_remove",
+  "saved_show_folder",
   "discord_update",
   "log_event",
   "log_tail",
