@@ -201,16 +201,20 @@
   /* Custom scrollbar, thin, on-brand: the owner's "Thin ember" pick
      (2026-11-22). A 6px rounded ember thumb on no track.
 
-     BOTH engines, always. This rule used to be `::-webkit-scrollbar` only,
-     so Chrome and Safari got the thin bar while Firefox fell back to its
-     own fat default: that was the "the scrollbar looks wrong" report, and
-     the style was never reaching the browser he uses. `scrollbar-width`
-     and `scrollbar-color` are the Firefox half, and nothing here may set
-     one half without the other. Firefox offers only `thin` or `auto`, so
-     6px is as near as it gets there; webkit draws the exact 6px. */
-  html {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--ember) 55%, transparent) transparent;
+     BOTH engines, always, but each gets only its own half. This rule used
+     to be `::-webkit-scrollbar` only, so Firefox fell back to its own fat
+     default. `scrollbar-width` and `scrollbar-color` are the Firefox half,
+     and they must stay Firefox-only: Chromium 121+ ignores every
+     `::-webkit-scrollbar` rule wherever they apply (scrollbar-color is
+     inherited from html) and draws a classic bar with arrow buttons on
+     Windows. Firefox is the engine without `::-webkit-scrollbar`. It offers
+     only `thin` or `auto`, so 6px is as near as it gets there; webkit and
+     Chromium draw the exact 6px. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--ember) 55%, transparent) transparent;
+    }
   }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-thumb {
@@ -222,6 +226,7 @@
     background: color-mix(in oklab, var(--ember) 80%, transparent);
   }
   ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   /* Phones: no scrollbar at all (owner, 2026-12-04). It sat at the top of
      the full-screen player and stayed visible while nothing moved; a touch
      screen scrolls by finger, so the bar adds nothing there. Below md or on a
