@@ -106,7 +106,7 @@ export function SearchAlbumStrip({ albums, snap = false }: { albums: SearchAlbum
       <div
         data-testid="search-album-strip"
         className={cn(
-          'flex gap-row overflow-x-auto overscroll-x-contain px-row py-1 scrollbar-none',
+          'flex gap-row overflow-x-auto overscroll-x-contain px-row py-inset scrollbar-none',
           snap && 'snap-x snap-mandatory scroll-px-row',
         )}
       >

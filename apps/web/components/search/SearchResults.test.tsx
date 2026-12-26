@@ -411,6 +411,12 @@ describe('SearchResults: albums', () => {
     expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'grid');
   });
 
+  it('the search page\'s rows and artists keep their own edges', () => {
+    renderResults(buildSearchView('x', parts({ uploads: [], artists: [{ id: 'UCa', name: 'A', artworkUrl: null }], songs: [t('a1')], videos: [] })));
+    expect(screen.getByTestId('track-row')).not.toHaveClass('px-row');
+    expect(within(screen.getByTestId('search-artists')).getByRole('link')).not.toHaveClass('px-row');
+  });
+
   const renderQuick = (list: SearchAlbum[], platform: SearchResultsPlatform) =>
     render(
       <SearchResults

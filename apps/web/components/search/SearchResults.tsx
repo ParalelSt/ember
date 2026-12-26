@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { canonicalId } from '@/lib/trackIdentity';
 import { songPageHref } from '@/lib/songPage';
 import type { SearchAlbum, SearchArtist } from '@/lib/search/types';
-import { ARTIST_ROW } from './rowStyles';
+import { ARTIST_ROW, QUICK_PAD } from './rowStyles';
 import { SearchAlbumGrid, SearchAlbumStrip } from './SearchAlbums';
 import type { SearchView } from '@/lib/search/view';
 import type { PlaybackContext, Track } from '@/types/track';
@@ -90,10 +90,13 @@ export function SearchArtists({
   artists,
   layout = 'grid',
   playColumn = false,
+  quick = false,
 }: {
   artists: SearchArtist[];
   layout?: 'grid' | 'rows';
   playColumn?: boolean;
+  /** In the quick results: rows share the box's one left edge. */
+  quick?: boolean;
 }) {
   const rows = layout === 'rows';
   return (
@@ -108,6 +111,7 @@ export function SearchArtists({
               data-testid="search-artist-row"
               className={cn(
                 ARTIST_ROW,
+                quick && QUICK_PAD,
                 playColumn ? 'grid-cols-[minmax(0,1fr)_auto] @3xl:grid-cols-[40px_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
               )}
             >
@@ -135,7 +139,12 @@ export function SearchArtists({
             <Link
               key={a.id}
               href={`/artist/${encodeURIComponent(a.id)}`}
-              className="flex min-w-0 flex-col items-center gap-inset rounded-md p-cluster text-center transition-colors hover:bg-card"
+              className={cn(
+                'flex min-w-0 flex-col gap-inset rounded-md transition-colors hover:bg-card',
+                // Left-aligned in the quick results, so the first picture
+                // starts on the same line as the covers below it.
+                quick ? cn('items-start py-cluster text-left', QUICK_PAD) : 'items-center p-cluster text-center',
+              )}
             >
               <Artwork
                 src={a.artworkUrl}
@@ -320,7 +329,7 @@ export const SearchResults = memo(function SearchResults({
         if (row.kind === 'artists') {
           return (
             <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
-              <SearchArtists artists={row.artists} layout={desktop ? 'rows' : 'grid'} playColumn={!trailingPlayControl} />
+              <SearchArtists artists={row.artists} layout={desktop ? 'rows' : 'grid'} playColumn={!trailingPlayControl} quick={albumLayout === 'quick'} />
             </Arrival>
           );
         }
@@ -364,6 +373,7 @@ export const SearchResults = memo(function SearchResults({
               titleOpensSong
               // Long names scroll on every screen; ones that fit stay still.
               marqueeTitle
+              className={albumLayout === 'quick' ? QUICK_PAD : undefined}
             />
           </Arrival>
         );

@@ -9,6 +9,8 @@ import { MusicIcon } from '@/components/icons';
 import { SearchOverlay } from '@/components/search/SearchOverlay';
 import { SearchResults } from '@/components/search/SearchResults';
 import { SectionHeader } from '@/components/page/SectionHeader';
+import { QUICK_PAD } from '@/components/search/rowStyles';
+import { cn } from '@/lib/utils';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSearchQuery } from '@/hooks/useSearchQuery';
 import { useSearchShortcut } from '@/hooks/useSearchShortcut';
@@ -148,7 +150,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     () =>
       recentTracks.length > 0 ? (
         <div className="mb-2">
-          <SectionHeader title="Recent searches" className="mb-3" />
+          <SectionHeader title="Recent searches" className={cn('mb-3', QUICK_PAD)} />
           <div className="flex flex-col">
             {recentTracks.map((t) => (
               <TrackRow

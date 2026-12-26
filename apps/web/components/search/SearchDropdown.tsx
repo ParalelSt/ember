@@ -177,7 +177,10 @@ export function SearchDropdown({ open, onClose, field, body, leading }: SearchDr
                   running into the corners. */}
               <div
                 data-testid="search-dropdown-scroll"
-                className="scrollbar-no-arrows mr-inset flex min-h-0 flex-1 flex-col overflow-y-auto pl-block pr-cluster"
+                // 8px each side of the rows (rowStyles QUICK_PAD adds the rest).
+                // Where the scrollbar is our 6px one, it takes the right
+                // side's 8px (2px margin + 6px bar), always reserved.
+                className="scrollbar-no-arrows flex min-h-0 flex-1 flex-col overflow-y-auto px-cluster supports-[selector(::-webkit-scrollbar)]:mr-[2px] supports-[selector(::-webkit-scrollbar)]:pr-0 supports-[selector(::-webkit-scrollbar)]:[scrollbar-gutter:stable]"
               >
                 {body}
               </div>

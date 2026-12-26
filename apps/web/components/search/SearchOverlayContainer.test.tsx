@@ -407,6 +407,28 @@ describe('SearchOverlayContainer, desktop dropdown', () => {
     expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass('overflow-y-auto', 'min-h-0', 'scrollbar-no-arrows');
   });
 
+  // One gutter both sides: 8px on the box, 12px on every heading and row.
+  // The right side's 8px is the scrollbar (2px + 6px) where it is ours.
+  it('pads the box evenly and keeps the scrollbar inside that gutter', () => {
+    renderOverlay();
+
+    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass(
+      'px-cluster',
+      'supports-[selector(::-webkit-scrollbar)]:mr-[2px]',
+      'supports-[selector(::-webkit-scrollbar)]:pr-0',
+      'supports-[selector(::-webkit-scrollbar)]:[scrollbar-gutter:stable]',
+    );
+  });
+
+  it('starts the Recent searches heading on the rows\' left line', () => {
+    recents.tracks = [makeTrack()];
+    renderOverlay();
+
+    expect(screen.getByRole('heading', { name: 'Recent searches' })).toHaveClass('px-row');
+    // Compact rows carry the same 12px themselves.
+    expect(screen.getByTestId('track-row-title').closest('.group')).toHaveClass('px-3');
+  });
+
   it('pins the panel to a minimum height, not just a maximum', () => {
     renderOverlay();
 
@@ -884,6 +906,15 @@ describe('SearchOverlayContainer, albums', () => {
     expect(screen.queryByTestId('search-album-card')).toBeNull();
     expect(screen.queryByText('Show all')).toBeNull();
     const artists = screen.getByTestId('search-artists');
+    // One left edge: heading, labels, artist, cover strip and song row all
+    // pad the same 12px inside the box.
+    expect(screen.getByRole('heading', { name: 'Results for "nulls"' })).toHaveClass('px-row');
+    for (const name of ['Artists', 'Albums', 'Songs']) {
+      expect(screen.getByRole('heading', { name })).toHaveClass('px-row');
+    }
+    expect(screen.getByTestId('search-album-strip')).toHaveClass('px-row');
+    expect(artists.querySelector('a')).toHaveClass('px-row');
+    expect(screen.getByTestId('track-row')).toHaveClass('px-row');
     const song = screen.getAllByText('Midnight Drive')[0];
     expect(artists.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(section.compareDocumentPosition(song) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
