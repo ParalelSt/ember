@@ -23,9 +23,10 @@ vi.mock('@/hooks/useTrackActions', () => ({
 const query = vi.hoisted(() => ({
   error: null as (Error & { status?: number }) | null,
   refetch: vi.fn(),
+  artist: undefined as unknown,
 }));
 vi.mock('@/hooks/useLibrary', () => ({
-  useQueryArtist: () => ({ data: undefined, isLoading: false, error: query.error, refetch: query.refetch }),
+  useQueryArtist: () => ({ data: query.artist, isLoading: false, error: query.error, refetch: query.refetch }),
   useQueryAlbum: () => ({ data: undefined, isLoading: false, error: query.error, refetch: query.refetch }),
 }));
 
@@ -46,6 +47,7 @@ async function show(page: 'artist' | 'album') {
 
 beforeEach(() => {
   query.error = null;
+  query.artist = undefined;
   query.refetch.mockReset();
 });
 
@@ -64,5 +66,22 @@ describe.each(['artist', 'album'] as const)('%s page when YouTube Music cannot b
     await show(page);
     expect(screen.getByText(new RegExp(`${page} not found`, 'i'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+  });
+});
+
+describe('artist page Popular list', () => {
+  // overflow-y-auto makes the box scroll on x too, so the list's negative
+  // margin must land inside the box's own padding (no horizontal scrollbar).
+  it('gives the track list\'s negative margin room inside the scroll box', async () => {
+    query.artist = {
+      name: 'Someone',
+      tracks: [{ id: 'yt:a', source: 'youtube', sourceId: 'a', title: 'Song', artist: 'Someone', durationSec: 60 }],
+    };
+    await show('artist');
+    const box = screen.getByTestId('popular-scroll');
+    const list = screen.getByTestId('track-list-heading').parentElement as HTMLElement;
+    expect(list.classList).toContain('-mx-row');
+    expect(box.contains(list)).toBe(true);
+    for (const name of ['overflow-y-auto', '-mx-row', 'px-row']) expect(box.classList).toContain(name);
   });
 });
