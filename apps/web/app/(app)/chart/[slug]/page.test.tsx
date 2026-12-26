@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   playbackFor: null as unknown,
 }));
 
+vi.mock('next/navigation', () => ({ usePathname: () => null }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...r }: React.ComponentProps<'a'>) => <a href={href} {...r}>{children}</a> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/components/OnlineOnly', () => ({ OnlineOnly: ({ children }: { children: React.ReactNode }) => <>{children}</> }));

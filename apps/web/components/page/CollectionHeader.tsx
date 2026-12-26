@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { CollectionCover, type CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { MarqueeText } from '@/components/player/MarqueeText';
-import { Eyebrow } from '@/components/page/Eyebrow';
+import { EyebrowTrail } from '@/components/page/EyebrowTrail';
+import type { TrailFacts } from '@/lib/nav';
 import { cn } from '@/lib/utils';
 
 export type CollectionHeaderVariant = 'collection' | 'album' | 'artist';
@@ -18,6 +19,8 @@ export const HEADER_VARIANTS: Record<CollectionHeaderVariant, { cover: string; r
 
 export interface CollectionHeaderProps {
   eyebrow: string;
+  /** The artist and album this page sits under, for the eyebrow trail. */
+  trail?: TrailFacts;
   title: string;
   /** Joined with " · ". Nodes are allowed so a page can link the artist. */
   meta: ReactNode[];
@@ -58,6 +61,7 @@ export const HEADER_CLASSES = {
  *  cover on desktop (md:flex-row items-end). */
 export function CollectionHeader({
   eyebrow,
+  trail,
   title,
   meta,
   cover,
@@ -99,7 +103,7 @@ export function CollectionHeader({
         </div>
       )}
       <div className={v.text || undefined}>
-        <Eyebrow>{eyebrow}</Eyebrow>
+        <EyebrowTrail eyebrow={eyebrow} facts={trail} title={title} />
         <h1
           className={cn(
             'text-hero-title',

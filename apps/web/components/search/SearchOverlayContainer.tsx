@@ -13,6 +13,7 @@ import { SectionHeader } from '@/components/page/SectionHeader';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSearchQuery } from '@/hooks/useSearchQuery';
 import { useSearchShortcut } from '@/hooks/useSearchShortcut';
+import { useSearchTrip } from '@/hooks/useSearchTrip';
 import { useBackDismiss } from '@/lib/useBackDismiss';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -93,6 +94,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
   const {
     q,
     setQ,
+    restore,
     debouncedQ,
     isOnline,
     trackActions,
@@ -108,6 +110,9 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     searchFailed,
     onPlay,
   } = useSearchQuery();
+  // Opening a result starts a trip at this search; the trail's Search
+  // crumb brings it back as it was left (hooks/useSearchTrip).
+  useSearchTrip({ open, pathname, debouncedQ, restore, setOpen });
   // The mutation function, not the mutation result: the result object is
   // rebuilt every render, the mutate function is not, and the recents list
   // below only rebuilds when its rows do.

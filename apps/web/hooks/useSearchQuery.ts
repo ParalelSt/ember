@@ -70,6 +70,9 @@ export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>):
 export function useSearchQuery(initialQ = '') {
   const [q, setQ] = useState(initialQ);
   const [debouncedQ, setDebouncedQ] = useState(initialQ);
+  // A search brought back as it was left (the trail's Search crumb): its
+  // results come straight from the cache, not refetched under the listener.
+  const [restoredQ, setRestoredQ] = useState<string | null>(null);
   const isOnline = useOnline();
   const trackActions = useTrackActions();
 
@@ -118,6 +121,7 @@ export function useSearchQuery(initialQ = '') {
       refetchMode: 'replace',
     }),
     enabled: isOnline,
+    ...(restoredQ !== null && restoredQ === debouncedQ ? { staleTime: Infinity } : null),
     retry: false,
     // A rate limit passes: ask again on our own, or "Searching too fast"
     // stayed up for good (window focus does not refetch here) until the
@@ -161,6 +165,18 @@ export function useSearchQuery(initialQ = '') {
   // such: an empty list read as "No tracks", as if nothing matched.
   const searchFailed = !!error && !rateLimited && !hasResults;
 
+  // Puts a search back at once, with no debounce: the box says `query` and
+  // the results are that query's, from the cache when it still has them,
+  // in the order they had (the pinned own matches).
+  const restore = useCallback((query: string) => {
+    const next = query.trim();
+    setQ(query);
+    setDebouncedQ(next);
+    setRestoredQ(next);
+    const kept = pinnedCache.get(normalizeForSearch(next));
+    if (kept) setPinned({ q: next, own: kept });
+  }, []);
+
   const onMicClick = () => {
     if (!voice.supported) {
       // Inside the apps a missing recognizer means a shell from before voice
@@ -195,6 +211,7 @@ export function useSearchQuery(initialQ = '') {
   return {
     q,
     setQ,
+    restore,
     debouncedQ,
     isOnline,
     trackActions,

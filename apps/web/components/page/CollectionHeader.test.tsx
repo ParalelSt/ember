@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { CollectionHeader, HEADER_CLASSES } from './CollectionHeader';
 
+vi.mock('next/navigation', () => ({ usePathname: () => null }));
+
 const cover = { src: null, icon: null } as const;
 
 describe('CollectionHeader', () => {

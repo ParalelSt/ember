@@ -269,7 +269,7 @@ export function SearchOverlay({
           </Button>
           <div className="min-w-0 flex-1">{field}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-block pb-block">{body}</div>
+        <div data-testid="search-sheet-scroll" className="min-h-0 flex-1 overflow-y-auto px-block pb-block">{body}</div>
     </section>
   );
 }
