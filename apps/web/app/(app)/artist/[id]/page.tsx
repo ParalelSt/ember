@@ -65,7 +65,7 @@ function ArtistView({ id }: { id: string }) {
         cover={{ src: heroArt, icon: null }}
         description={
           description ? (
-            <ArtistBio text={description} />
+            <ArtistBio key={id} text={description} />
           ) : null
         }
       >

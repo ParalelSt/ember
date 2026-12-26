@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { CollectionHeader, HEADER_CLASSES } from './CollectionHeader';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { ArtistBio } from '@/components/artist/ArtistBio';
+import { ARTIST_PIN_CLASSES, CollectionHeader, HEADER_CLASSES } from './CollectionHeader';
 
 const cover = { src: null, icon: null } as const;
 
@@ -167,5 +168,66 @@ describe('CollectionHeader', () => {
       render(<CollectionHeader eyebrow="Album" title="Kid A" meta={['2000']} cover={cover} />);
       expect(screen.getByTestId('collection-header').querySelector('.mt-stack')).toBeNull();
     });
+  });
+});
+
+describe('CollectionHeader with an expanded artist bio', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const renderHeader = (variant: 'artist' | 'album' | 'collection') =>
+    render(
+      <CollectionHeader
+        variant={variant}
+        eyebrow="Artist"
+        title="Radiohead"
+        meta={[]}
+        cover={cover}
+        description={<ArtistBio text="A very long bio" />}
+      />,
+    );
+
+  function mockLayout() {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-header-cover')) return 104;
+      return 0;
+    });
+  }
+
+  it('pins the photo and text where they were closed, and Less restores', () => {
+    mockLayout();
+    renderHeader('artist');
+    const root = screen.getByTestId('collection-header');
+    for (const cls of ARTIST_PIN_CLASSES.root.split(' ')) expect(root).toHaveClass(cls);
+    expect(root).toHaveClass('md:items-end');
+    expect(root.querySelector('[data-header-cover]')).toHaveClass(ARTIST_PIN_CLASSES.cover);
+    expect(root.querySelector('[data-header-text]')).toHaveClass(ARTIST_PIN_CLASSES.text);
+    expect(root.querySelector('[data-bio-expanded]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(root.querySelector('[data-bio-expanded]')).not.toBeNull();
+    expect(root.style.getPropertyValue('--pin-cover-top')).toBe('104px');
+    expect(root.style.getPropertyValue('--pin-text-top')).toBe('0px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Less' }));
+    expect(root.querySelector('[data-bio-expanded]')).toBeNull();
+  });
+
+  it('pins nothing in the stacked phone layout', () => {
+    mockLayout();
+    renderHeader('artist');
+    const root = screen.getByTestId('collection-header');
+    root.style.flexDirection = 'column';
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(root.style.getPropertyValue('--pin-cover-top')).toBe('0px');
+  });
+
+  it.each(['album', 'collection'] as const)('leaves the %s header alignment alone', (variant) => {
+    renderHeader(variant);
+    const root = screen.getByTestId('collection-header');
+    expect(root.className).not.toContain('data-bio-expanded');
+    expect(root.querySelector('[data-header-cover]')!.className).not.toContain('pin-cover-top');
+    expect(root.querySelector('[data-header-text]')!.className).not.toContain('pin-text-top');
   });
 });

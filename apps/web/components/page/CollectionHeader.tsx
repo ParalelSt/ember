@@ -16,6 +16,16 @@ export const HEADER_VARIANTS: Record<CollectionHeaderVariant, { cover: string; r
   artist: { cover: 'size-art-hero-sm md:size-art-hero', radius: 'rounded-full', text: 'min-w-0 w-full md:w-auto' },
 };
 
+/** An expanded artist bio (ArtistBio sets data-bio-expanded) must push down
+ *  what is below the header, not slide the photo down with md:items-end. So on
+ *  desktop the header switches to top alignment, and the photo and text column
+ *  keep the offsets they had while closed (ArtistBio measures them). */
+export const ARTIST_PIN_CLASSES = {
+  root: 'group/header md:has-[[data-bio-expanded]]:items-start',
+  cover: 'md:group-has-[[data-bio-expanded]]/header:mt-[var(--pin-cover-top,0px)]',
+  text: 'md:group-has-[[data-bio-expanded]]/header:mt-[var(--pin-text-top,0px)]',
+} as const;
+
 export interface CollectionHeaderProps {
   eyebrow: string;
   title: string;
@@ -71,14 +81,20 @@ export function CollectionHeader({
   children,
 }: CollectionHeaderProps) {
   const v = HEADER_VARIANTS[variant];
-  const boxClassName = cn('shrink-0', v.cover, v.radius);
+  const pin = variant === 'artist' ? ARTIST_PIN_CLASSES : undefined;
+  const boxClassName = cn('shrink-0', v.cover, v.radius, pin?.cover);
   const coverClassName = cn('h-full w-full', v.radius);
 
   return (
-    <div className={cn(HEADER_CLASSES.root, 'relative isolate')} data-testid="collection-header">
+    <div
+      className={cn(HEADER_CLASSES.root, 'relative isolate', pin?.root)}
+      data-testid="collection-header"
+      data-collection-header=""
+    >
       {onCoverClick ? (
         <button
           type="button"
+          data-header-cover=""
           onClick={onCoverClick}
           disabled={coverBusy}
           className={cn(
@@ -94,11 +110,11 @@ export function CollectionHeader({
           </span>
         </button>
       ) : (
-        <div className={cn('relative', boxClassName)}>
+        <div data-header-cover="" className={cn('relative', boxClassName)}>
           <CollectionCover {...cover} className={coverClassName} />
         </div>
       )}
-      <div className={v.text || undefined}>
+      <div data-header-text="" className={cn(v.text, pin?.text)}>
         <Eyebrow>{eyebrow}</Eyebrow>
         <h1
           className={cn(
