@@ -19,6 +19,7 @@ vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
 
 const api = vi.hoisted(() => ({
   listLikes: vi.fn(),
+  listLikeIds: vi.fn(),
   like: vi.fn(),
   unlike: vi.fn(),
 }));
@@ -66,7 +67,7 @@ beforeEach(() => {
   player.isPlaying = false;
   auth.user = { id: 'u1' };
   vi.clearAllMocks();
-  api.listLikes.mockResolvedValue({ tracks: [likedTrack] });
+  api.listLikeIds.mockResolvedValue({ ids: [likedTrack.id] });
   api.like.mockResolvedValue({ ok: true });
   api.unlike.mockResolvedValue({ ok: true });
   useOfflineStore.setState({ artFiles: {} });

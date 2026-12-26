@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { keepPreviousData, skipToken, useMutation, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useQueries, useQuery } from '@/hooks/useHydrationSafeQuery';
 import { toast } from 'sonner';
-import { api } from '@/lib/api';
+import { api, type LikedPage } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useOfflineStore } from '@/stores/useOfflineStore';
@@ -28,7 +28,15 @@ export const COLLAB_POLL_MS = 5_000;
 export const PLAYLISTS_POLL_MS = 30_000;
 
 export const QK = {
+  /** Every liked song. Also the root of the keys below, so invalidating it
+   *  refreshes the ids and the pages too. */
   likes: ['likes'] as const,
+  /** The ids of every liked song (the hearts). */
+  likeIds: ['likes', 'ids'] as const,
+  /** One page of Liked songs (the Liked page until the whole list is in),
+   *  and every page (`likedPages`). */
+  likedPage: (page: number) => ['likes', 'page', page] as const,
+  likedPages: ['likes', 'page'] as const,
   history: ['history'] as const,
   playlists: ['playlists'] as const,
   playlist: (id: string) => ['playlist', id] as const,
@@ -84,16 +92,66 @@ export function useQueryUploads() {
   });
 }
 
-/** Liked songs. Offline with none loaded or saved here: the downloaded
- *  Liked songs (the `liked` pin), straight from the device. */
+/** Songs per page on the Liked page: the pager's own page size. */
+export const LIKED_PAGE_SIZE = PLAYLIST_PAGE_SIZE;
+
+/** Every liked song, from the server. */
+export const fetchAllLikes = (): Promise<CollectionTrack[]> => api.listLikes().then((r) => r.tracks);
+
+/** Liked songs, every one of them: the device's saved copy, offline and
+ *  the downloads go by it. Offline with none loaded or saved here: the
+ *  downloaded Liked songs (the `liked` pin), straight from the device. */
 export function useQueryLikes() {
   const { user } = useAuth();
   const query = useQuery({
     queryKey: QK.likes,
-    queryFn: () => api.listLikes().then((r) => r.tracks),
+    queryFn: fetchAllLikes,
     enabled: !!user,
   });
   return useOfflineFallback(query, LIKED_PIN, (tracks) => tracks);
+}
+
+/** The ids of a whole liked list, worked out once per list. */
+const idsOfList = new WeakMap<Track[], string[]>();
+function likedIdsOf(list: Track[]): string[] {
+  let ids = idsOfList.get(list);
+  if (!ids) {
+    ids = list.map((t) => t.id);
+    idsOfList.set(list, ids);
+  }
+  return ids;
+}
+
+/** The ids of every liked song: all a heart needs, a small download. Until
+ *  they are in, the whole list's ids when that is here (loaded first, or an
+ *  older app's saved lists). Offline with neither: the downloaded Liked
+ *  songs' ids. */
+export function useQueryLikeIds() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const query = useQuery({
+    queryKey: QK.likeIds,
+    queryFn: () => api.listLikeIds().then((r) => r.ids),
+    enabled: !!user,
+    placeholderData: () => {
+      const whole = qc.getQueryData<Track[]>(QK.likes);
+      return whole ? likedIdsOf(whole) : undefined;
+    },
+  });
+  return useOfflineFallback(query, LIKED_PIN, (tracks) => tracks.map((t) => t.id));
+}
+
+/** One page of Liked songs and the size of the whole list: what the Liked
+ *  page shows until the whole list is here. The page on screen stays while
+ *  the next one loads. Online only (the page asks only then). */
+export function useQueryLikedPage(page: number, enabled: boolean) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: QK.likedPage(page),
+    queryFn: () => api.listLikesPage(page, LIKED_PAGE_SIZE),
+    placeholderData: keepPreviousData,
+    enabled: enabled && !!user,
+  });
 }
 
 export function useQueryHistory() {
@@ -388,14 +446,16 @@ export function useExecuteToggleLike() {
     mutationFn: async ({ track, wasLiked }: { track: Track; wasLiked: boolean }) =>
       wasLiked ? api.unlike(track.id) : api.like(track),
     onMutate: async ({ track, wasLiked }) => {
+      // Every key under the liked list: the whole list, the ids, the pages.
       await qc.cancelQueries({ queryKey: QK.likes });
-      const prev = qc.getQueryData<Track[]>(QK.likes) ?? [];
-      const next = wasLiked ? prev.filter((t) => t.id !== track.id) : [track, ...prev];
-      qc.setQueryData(QK.likes, next);
-      return { prev };
+      const snapshot = qc.getQueriesData({ queryKey: QK.likes });
+      applyLikeToggle(qc, track, wasLiked);
+      return { snapshot };
     },
     onError: (_e, { wasLiked }, ctx) => {
-      if (ctx?.prev) qc.setQueryData(QK.likes, ctx.prev);
+      // As it was. A key that had nothing stays without (setQueryData
+      // ignores undefined), and the refetch in onSettled settles it.
+      for (const [key, data] of ctx?.snapshot ?? []) qc.setQueryData(key, data);
       // The heart goes back: said, or a like lost to a dropped connection
       // went unnoticed.
       toast.error(wasLiked ? "Couldn't remove that like" : "Couldn't like that song");
@@ -406,20 +466,56 @@ export function useExecuteToggleLike() {
       // The last one to finish refetches.
       if (qc.isMutating({ mutationKey: LIKE_MUTATION_KEY }) > 1) return;
       qc.invalidateQueries({ queryKey: QK.likes });
-      syncLikedPin(qc);
+      void syncLikedPin(qc);
     },
+  });
+}
+
+/** A like or an unlike, shown at once wherever the liked list is cached:
+ *  the whole list, the ids (the hearts) and the Liked page's pages. Only
+ *  what is cached changes: a list that is not here is not made up from one
+ *  song. `track.id` is the id to add or, for an unlike, the liked row's own
+ *  id (useLikeRule hands that in, however this copy spells it). */
+export function applyLikeToggle(qc: QueryClient, track: Track, wasLiked: boolean): void {
+  const id = track.id;
+  const added: CollectionTrack = { ...track, addedAt: new Date().toISOString() };
+  qc.setQueryData<Track[]>(QK.likes, (prev) => {
+    if (prev === undefined) return prev;
+    return wasLiked ? prev.filter((t) => t.id !== id) : [added, ...prev.filter((t) => t.id !== id)];
+  });
+  qc.setQueryData<string[]>(QK.likeIds, (prev) => {
+    if (prev === undefined) return prev;
+    return wasLiked ? prev.filter((x) => x !== id) : [id, ...prev.filter((x) => x !== id)];
+  });
+  // Newest first: a like lands at the top of page 1 (its last song moves
+  // on to page 2), an unlike leaves whichever page held it. Every page's
+  // count of the whole list follows.
+  qc.setQueriesData<LikedPage>({ queryKey: QK.likedPages }, (page) => {
+    if (!page) return page;
+    const had = page.tracks.some((t) => t.id === id);
+    const tracks = wasLiked
+      ? page.tracks.filter((t) => t.id !== id)
+      : page.page === 1
+        ? [added, ...page.tracks.filter((t) => t.id !== id)].slice(0, page.perPage)
+        : page.tracks;
+    const totalItems = Math.max(0, page.totalItems + (wasLiked ? -1 : had ? 0 : 1));
+    return { ...page, tracks, totalItems, totalPages: Math.ceil(totalItems / page.perPage) };
   });
 }
 
 /** Liked songs are pinned for offline: keep the native download synced with
  *  every like/unlike so it never drifts (re-pin only downloads what's
- *  missing and drops what's no longer liked). */
-function syncLikedPin(qc: QueryClient) {
+ *  missing and drops what's no longer liked). The pin is the whole list:
+ *  when it is not here, it is loaded first, and without it nothing is
+ *  re-pinned (a partial list would drop the downloads it leaves out). */
+async function syncLikedPin(qc: QueryClient) {
   if (!nativeOfflinePresent()) return;
   const pin = useOfflineStore.getState().pins.find((p) => p.id === LIKED_PIN);
   if (!pin) return;
   if (useOfflineStore.getState().pinModes[LIKED_PIN] === 'some') return;
-  const likes = qc.getQueryData<Track[]>(QK.likes) ?? [];
+  const likes = qc.getQueryData<Track[]>(QK.likes)
+    ?? (await qc.fetchQuery({ queryKey: QK.likes, queryFn: fetchAllLikes }).catch(() => undefined));
+  if (!likes) return;
   // A re-pin restarts the download service, which flashes its "Preparing
   // downloads" notification even when there is nothing to do. onSettled
   // fires after the invalidated refetch too, so skip the call whenever the
@@ -655,7 +751,7 @@ export function useExecuteBulkLike() {
     onSuccess: async (outcome) => {
       logger.breadcrumb('library', 'likes.bulk', { added: outcome.added, skipped: outcome.skipped.length });
       await qc.invalidateQueries({ queryKey: QK.likes });
-      syncLikedPin(qc);
+      void syncLikedPin(qc);
     },
   });
 }
