@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ArtistBio } from './ArtistBio';
 
 function mockSize(scrollHeight: number, clientHeight: number) {
@@ -7,27 +7,38 @@ function mockSize(scrollHeight: number, clientHeight: number) {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(clientHeight);
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('ArtistBio', () => {
-  it('shows no toggle when the text fits', () => {
+  it('shows a short bio as plain text: no scroll region, no fade', () => {
     mockSize(60, 60);
     render(<ArtistBio text="Short bio" />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByText('Short bio').parentElement!.className).not.toContain('scroll-fade-bottom');
+  });
+
+  it('scrolls a long bio inside a box, with no More or Less button', () => {
+    mockSize(320, 102);
+    render(<ArtistBio text="A very long bio" />);
+    const box = screen.getByRole('region', { name: 'About the artist' });
+    expect(box).toHaveClass('max-h-artist-bio', 'overflow-y-auto', 'scroll-fade-bottom');
+    expect(box.tabIndex).toBe(0);
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('shows More when clamped, and toggles to Less with aria-expanded', () => {
-    mockSize(200, 60);
+  it('drops the fade at the end and brings it back when scrolled up', () => {
+    mockSize(320, 102);
     render(<ArtistBio text="A very long bio" />);
-    const btn = screen.getByRole('button', { name: 'More' });
-    expect(btn.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByText('A very long bio').className).toContain('line-clamp-3');
-    fireEvent.click(btn);
-    const less = screen.getByRole('button', { name: 'Less' });
-    expect(less.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('A very long bio').className).not.toContain('line-clamp-3');
-    fireEvent.click(less);
-    expect(screen.getByRole('button', { name: 'More' })).toBeTruthy();
+    const box = screen.getByRole('region');
+    box.scrollTop = 218;
+    fireEvent.scroll(box);
+    expect(box).not.toHaveClass('scroll-fade-bottom');
+    box.scrollTop = 0;
+    fireEvent.scroll(box);
+    expect(box).toHaveClass('scroll-fade-bottom');
   });
 
   it('re-measures on resize', () => {
@@ -35,9 +46,9 @@ describe('ArtistBio', () => {
     vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { ro = cb; } observe() {} disconnect() {} });
     mockSize(60, 60);
     render(<ArtistBio text="Bio" />);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
     mockSize(200, 60);
-    ro!();
-    return screen.findByRole('button', { name: 'More' }).finally(() => vi.unstubAllGlobals());
+    act(() => ro!());
+    expect(screen.getByRole('region')).toBeInTheDocument();
   });
 });

@@ -67,6 +67,9 @@
      than rounded to a neighbouring token so no cover changes size. */
   --spacing-art-hero: 11rem;
   --spacing-art-hero-sm: 9rem;
+  /* The artist bio box: 4.5 lines of text-sm leading-relaxed, so the cut
+     through a line shows there is more. */
+  --spacing-artist-bio: 6.4rem;
   /* The phone player bar's artwork (PhonePlayerBar.tsx): 56px, between
      art-sm and art-md. */
   --spacing-art-bar: 3.5rem;
@@ -244,6 +247,14 @@
      phone Home rows, components/page/RowShelf.tsx). */
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
+  /* Fades the last lines of a scroll box. A mask, so it works on any
+     background; the first layer keeps the scrollbar strip solid. */
+  .scroll-fade-bottom {
+    mask-image: linear-gradient(#000 0 0), linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent);
+    mask-size: 8px 100%, 100% 100%;
+    mask-position: right top, left top;
+    mask-repeat: no-repeat;
+  }
 
   /* Put `inline-block` back to meaning only "display: inline-block".
      Tailwind 4 derives a logical-width family (`inline-*` -> inline-size)

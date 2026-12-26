@@ -1,36 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-
-/** Records where the header's photo and text column sit while the bio is
- *  closed, so CollectionHeader can hold them there once it is expanded. */
-function pinHeader(from: HTMLElement) {
-  const header = from.closest<HTMLElement>('[data-collection-header]');
-  if (!header) return;
-  // Stacked (phone) layout has nothing to hold in place.
-  const stacked = getComputedStyle(header).flexDirection === 'column';
-  for (const [slot, name] of [['cover', '--pin-cover-top'], ['text', '--pin-text-top']] as const) {
-    const el = header.querySelector<HTMLElement>(`[data-header-${slot}]`);
-    header.style.setProperty(name, `${stacked || !el ? 0 : el.offsetTop}px`);
-  }
-}
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
- * Artist bio, clamped to 3 lines. A More/Less toggle shows only when the text
- * really overflows the clamp (measured, and re-measured on resize).
+ * Artist bio in a box about 4 and a half lines tall (owner, 2026-12-26). A
+ * short bio looks like plain text; a long one scrolls inside the box, so the
+ * page below never moves. While there is more to read the last lines fade out.
  */
 export function ArtistBio({ text }: { text: string }) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
 
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    // Only meaningful while clamped; expanded keeps the last known answer.
-    if (!expanded) setOverflows(el.scrollHeight > el.clientHeight + 1);
-  }, [expanded]);
+    setOverflows(el.scrollHeight > el.clientHeight + 1);
+    setAtEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+  }, []);
 
   useLayoutEffect(measure, [measure, text]);
 
@@ -47,29 +34,16 @@ export function ArtistBio({ text }: { text: string }) {
   }, [measure]);
 
   return (
-    <div className="max-w-2xl" data-bio-expanded={expanded ? '' : undefined}>
-      <p
-        id={id}
-        ref={ref}
-        className={`text-sm text-muted-foreground leading-relaxed ${expanded ? '' : 'line-clamp-3'}`}
-      >
-        {text}
-      </p>
-      {overflows || expanded ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={id}
-          onClick={(e) => {
-            // Measured before the state change, while the layout is still closed.
-            if (!expanded) pinHeader(e.currentTarget);
-            setExpanded(!expanded);
-          }}
-          className="mt-inset text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:underline"
-        >
-          {expanded ? 'Less' : 'More'}
-        </button>
-      ) : null}
+    <div
+      ref={ref}
+      onScroll={measure}
+      // Only a box that really scrolls is a keyboard stop.
+      {...(overflows ? { tabIndex: 0, role: 'region', 'aria-label': 'About the artist' } : {})}
+      className={`max-w-2xl max-h-artist-bio overflow-y-auto text-sm leading-relaxed text-muted-foreground ${
+        overflows ? 'pr-4' : ''
+      } ${overflows && !atEnd ? 'scroll-fade-bottom' : ''}`}
+    >
+      <p>{text}</p>
     </div>
   );
 }
