@@ -4,6 +4,7 @@ import path from 'node:path';
 import type PocketBase from 'pocketbase';
 import { serverLogger } from '@/lib/logger/server';
 import { isDownloading } from '@/lib/sources/youtube';
+import { sweepSaveFiles } from '@/lib/saveFile/build';
 
 /** A track is stale when nobody has played it for this long. */
 export const STALE_AFTER_DAYS = 14;
@@ -33,6 +34,10 @@ export interface CleanupReport {
   orphanScanned: number;
   orphanDeletedFiles: number;
   orphanFreedBytes: number;
+  /** Song files built for "Save song file" (lib/saveFile/build) that nobody
+   *  asked for in a while: they can be built again. */
+  saveFilesDeleted: number;
+  saveFilesFreedBytes: number;
   dryRun: boolean;
 }
 
@@ -206,6 +211,8 @@ export async function runCleanup(pb: PocketBase, { dryRun = false } = {}): Promi
     orphanScanned: 0,
     orphanDeletedFiles: 0,
     orphanFreedBytes: 0,
+    saveFilesDeleted: 0,
+    saveFilesFreedBytes: 0,
     dryRun,
   };
 
@@ -264,6 +271,9 @@ export async function runCleanup(pb: PocketBase, { dryRun = false } = {}): Promi
   report.orphanScanned = orphans.scanned;
   report.orphanDeletedFiles = orphans.deletedFiles;
   report.orphanFreedBytes = orphans.freedBytes;
+  const saveFiles = sweepSaveFiles(MUSIC_DIR, { dryRun });
+  report.saveFilesDeleted = saveFiles.deletedFiles;
+  report.saveFilesFreedBytes = saveFiles.freedBytes;
 
   // serverLogger only records errors; the summary goes to the server console
   // (the terminal running ./start-static.sh) so the host can see what ran.

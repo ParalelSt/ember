@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { NativeStatus, PinStatus } from '@/lib/offlineNative';
+import type { SavedSong } from '@/lib/saveFile/types';
 
 export interface InFlight {
   current: number;
@@ -34,6 +35,14 @@ interface OfflineState {
   /** trackId -> blob: URL of a browser-storage (OPFS) download, rebuilt at
    *  boot by lib/offline. Not persisted: a blob: URL dies with the page. */
   webFiles: Record<string, string>;
+  /** Songs kept as plain files on this device ("Save song file",
+   *  lib/saveFile). Android: from the plugin's status. Desktop: from the
+   *  shell's `saved_list`, and their paths are this store's `trackFiles`
+   *  too, so every "has a copy here" check counts them. */
+  saved: SavedSong[];
+  /** True once this device answered whether it can save song files (the
+   *  desktop app's `saved_list`); an older desktop build never does. */
+  savedReady: boolean;
 
   setHydration: (input: { downloaded: string[]; totalBytes: number }) => void;
   markStopping: (id: string) => void;
@@ -51,6 +60,8 @@ interface OfflineState {
    *  native store still owns the file; the next status() event is the truth. */
   dropTrackFile: (trackId: string) => void;
   setWebFiles: (files: Record<string, string>) => void;
+  /** Desktop: the saved songs, and their files as `trackFiles`. */
+  setDesktopSaved: (saved: SavedSong[]) => void;
 }
 
 /** Persisted slice: downloaded ids, modes, bytes and native file data. Keeps the UI from
@@ -74,6 +85,8 @@ export const useOfflineStore = create<OfflineState>()(
       trackFiles: {},
       artFiles: {},
       webFiles: {},
+      saved: [],
+      savedReady: false,
 
       setHydration: ({ downloaded, totalBytes }) =>
         set({ downloaded, totalBytes, hydrated: true }),
@@ -85,6 +98,9 @@ export const useOfflineStore = create<OfflineState>()(
           // Absent on older native builds: default to {} rather than undefined
           // so every reader can index it without an extra null check.
           artFiles: s.artFiles ?? {},
+          // Absent on builds before saved song files.
+          saved: s.saved ?? [],
+          savedReady: true,
           totalBytes: s.totalBytes,
           hydrated: true,
           downloaded: s.pins.filter((p) => p.total > 0 && p.done === p.total).map((p) => p.id),
@@ -147,6 +163,13 @@ export const useOfflineStore = create<OfflineState>()(
 
       setWebFiles: (webFiles) => set({ webFiles }),
 
+      setDesktopSaved: (saved) =>
+        set({
+          saved,
+          savedReady: true,
+          trackFiles: Object.fromEntries(saved.filter((x) => x.state === 'saved' && x.path).map((x) => [x.id, x.path!])),
+        }),
+
       removeDownload: (playlistId, bytesRemoved) =>
         set((s) => ({
           downloaded: s.downloaded.filter((id) => id !== playlistId),
@@ -162,6 +185,7 @@ export const useOfflineStore = create<OfflineState>()(
         pins: s.pins,
         trackFiles: s.trackFiles,
         artFiles: s.artFiles,
+        saved: s.saved,
       }),
     },
   ),

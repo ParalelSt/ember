@@ -50,6 +50,7 @@ vi.mock('@/components/player/PlayerProvider', () => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/hooks/useLikeToggle', () => ({ useLikeToggle: () => ({ liked: false, toggle: () => {} }) }));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => 'none' }));
 vi.mock('@/lib/offlineNative', () => ({ useTrackArtSrc: () => null }));
 vi.mock('@/lib/useBackDismiss', () => ({ useBackDismiss: () => {} }));
 vi.mock('@/hooks/useLyrics', () => ({ useQueryLyrics: () => ({ data: null }) }));

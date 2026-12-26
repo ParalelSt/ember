@@ -1038,7 +1038,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // with the stream URL as its fallback.
     const cache = useAutoCacheStore.getState().adapter;
     const cachedSrc = local ? null : cache.localSrcFor(track.id);
-    const cacheKey = !local && cache.has(track.id) ? track.id : undefined;
+    // A song saved as a file on desktop (lib/saveFile, its path in
+    // trackFiles) goes by the same key: the engine looks for the saved
+    // file first, then its cache.
+    const savedHere = backendKindRef.current === 'tauri-native' && track.id in downloads.trackFiles;
+    const cacheKey = !local && (savedHere || cache.has(track.id)) ? track.id : undefined;
     localSrcTrackRef.current = local || cachedSrc ? track.id : null;
     cacheSrcTrackRef.current = cachedSrc ? track.id : null;
     // Only a fresh LOCAL load re-arms the one-shot stream fallback; the

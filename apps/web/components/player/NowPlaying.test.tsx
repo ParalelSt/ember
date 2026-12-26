@@ -55,6 +55,9 @@ const blocking = vi.hoisted(() => ({ block: vi.fn(async () => {}), unblock: vi.f
 vi.mock('@/hooks/useBlockedTracks', () => ({
   useBlockedTracks: () => ({ isBlocked: () => blocked.is, block: blocking.block, unblock: blocking.unblock }),
 }));
+const saving = vi.hoisted(() => ({ target: 'none', save: vi.fn(async () => ({ kind: 'downloading' })) }));
+vi.mock('@/lib/saveFile', () => ({ saveLabel: () => 'Save song file', saveSongFile: saving.save }));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target }));
 vi.mock('@/hooks/useLikeToggle', () => ({ useLikeToggle: () => ({ liked: false, toggle: () => {} }) }));
 vi.mock('@/lib/offlineNative', () => ({ useTrackArtSrc: () => null }));
 vi.mock('@/lib/useBackDismiss', () => ({ useBackDismiss: () => {} }));
@@ -154,6 +157,8 @@ beforeEach(() => {
   toasts.success.mockClear();
   toasts.error.mockClear();
   blocked.is = false;
+  saving.target = 'none';
+  saving.save.mockClear();
   useSettingsStore.setState(initialSettings, true);
   useOutputStore.setState(PHONE_WITH_BUDS);
   useCastStore.setState({ path: null, availability: 'none', connection: 'idle', deviceName: null });
@@ -292,6 +297,31 @@ describe('NowPlaying: the More sheet', () => {
     expect(row('share')).toHaveTextContent('Copy link');
     // Like, Lyrics and Devices are on the player, not in the sheet.
     expect(within(sheet()).queryByText(/^(Like|Liked|Lyrics|Devices)$/)).toBeNull();
+  });
+
+  it('Save song file sits right after Add to playlist and saves the song playing', () => {
+    auth.user = { id: 'u1' };
+    saving.target = 'desktop';
+    render(<NowPlaying />);
+    openMore();
+    expect(rows().slice(rows().indexOf('add'), rows().indexOf('add') + 2)).toEqual(['add', 'save-file']);
+    expect(row('save-file')).toHaveTextContent('Save song file');
+    fireEvent.click(row('save-file'));
+    expect(saving.save).toHaveBeenCalledExactlyOnceWith(TRACK);
+    expect(screen.queryByTestId('now-playing-more-sheet')).toBeNull();
+  });
+
+  it.each([
+    ['live radio', { id: 'u1' }, 'desktop', { ...TRACK, source: 'station' }],
+    ['signed out', null, 'desktop', TRACK],
+    ['nowhere to save', { id: 'u1' }, 'none', TRACK],
+  ])('has no Save song file: %s', (_name, user, target, track) => {
+    auth.user = user;
+    saving.target = target;
+    player.current = track;
+    render(<NowPlaying />);
+    openMore();
+    expect(rows()).not.toContain('save-file');
   });
 
   it('Start radio starts radio from the song playing', () => {

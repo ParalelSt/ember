@@ -7,6 +7,7 @@ import { SectionHeader } from '@/components/page/SectionHeader';
 import { StorageBar } from '@/components/settings/StorageBar';
 import { AutoCacheSettings } from '@/components/settings/AutoCacheSettings';
 import { DataSaverSwitch } from '@/components/settings/DataSaverSetting';
+import { SavedSongsList } from '@/components/settings/SavedSongs';
 import {
   ClearDownloadsDialog,
   DOWNLOADS_BROWSER_TEXT,
@@ -20,7 +21,7 @@ import { uiSwitch } from '@/components/providers/uiSwitch';
 /** Settings > Downloads on a phone (desktop draws the same as rows, see
  *  components/settings/desktop/DownloadsSection). */
 function NewDownloadsSettingsPage() {
-  const { pins, totalBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
+  const { pins, downloadsBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
 
   return (
     <section className="space-y-6">
@@ -30,7 +31,7 @@ function NewDownloadsSettingsPage() {
         </p>
       </header>
 
-      <StorageBar downloadsBytes={totalBytes} cacheBytes={cacheBytes} appBytes={appBytes} disk={disk} canEstimate={!native} />
+      <StorageBar downloadsBytes={downloadsBytes} cacheBytes={cacheBytes} appBytes={appBytes} disk={disk} canEstimate={!native} />
 
       {native && pins.length > 0 && (
         <ul className="space-y-2" data-testid="offline-pins">
@@ -49,6 +50,8 @@ function NewDownloadsSettingsPage() {
           ))}
         </ul>
       )}
+
+      <SavedSongsList />
 
       {count === 0 && (
         <EmptyState

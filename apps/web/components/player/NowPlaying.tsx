@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { LikeButton } from '@/components/primitives/LikeButton';
 import {
-  AlbumIcon, ArtistIcon, BlockIcon, RadioIcon, ChevronDownIcon, DevicesIcon, EqualizerIcon, FlagIcon, LinkIcon, ListPlusIcon,
+  AlbumIcon, ArtistIcon, BlockIcon, RadioIcon, ChevronDownIcon, DevicesIcon, DownloadIcon, EqualizerIcon, FlagIcon, LinkIcon, ListPlusIcon,
   LyricsIcon, MoreIcon, MusicIcon, QueueIcon, RepeatIcon, RepeatOneIcon, ShareIcon, ShuffleIcon, TabsIcon,
 } from '@/components/icons';
 import { toast } from 'sonner';
@@ -29,6 +29,7 @@ import { useTrackArtSrc } from '@/lib/offlineNative';
 import { usePlayer } from '@/components/player/PlayerProvider';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useLikeToggle } from '@/hooks/useLikeToggle';
+import { useSaveSongFile } from '@/hooks/useSaveSongFile';
 import { useQueryLyrics } from '@/hooks/useLyrics';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useDesktopPlugins } from '@/hooks/useDesktopPlugins';
@@ -236,6 +237,7 @@ export function NowPlaying() {
   // page it always did.
   const canAdd = !!(current && user && !isUnavailable(current) && !live);
   const blocking = useBlockedTracks();
+  const saveFile = useSaveSongFile(current);
   const items: MoreItem[] = [];
   if (current && !live && !isUnavailable(current)) {
     const seed = current;
@@ -250,6 +252,7 @@ export function NowPlaying() {
     });
   }
   if (canAdd) items.push({ key: 'add', label: 'Add to playlist', Icon: ListPlusIcon, onSelect: () => setAddOpen(true) });
+  if (saveFile.canSave) items.push({ key: 'save-file', label: saveFile.label, Icon: DownloadIcon, onSelect: saveFile.save });
   if (current && tabsEnabled && !live) items.push({ key: 'tabs', label: 'Guitar tabs', Icon: TabsIcon, onSelect: openTabs });
   if (eqAvailable) {
     items.push({ key: 'eq', label: 'Equalizer', detail: eqOn ? 'On' : 'Off', Icon: EqualizerIcon, lit: eqOn, onSelect: () => setEqOpen(true) });

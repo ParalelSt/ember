@@ -16,7 +16,7 @@ vi.mock('@/components/ui/confirm-dialog', () => ({ ConfirmDialog: () => null }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeEach(() => {
-  useOfflineStore.setState({ downloaded: ['a'], pins: [], totalBytes: 150 * 1024 * 1024 });
+  useOfflineStore.setState({ downloaded: ['a'], pins: [], totalBytes: 150 * 1024 * 1024, saved: [] });
   useAutoCacheStore.setState({ stats: { bytes: 42 * 1024 * 1024, count: 3, cap: 0 } });
 });
 
@@ -52,5 +52,20 @@ describe('Settings > Downloads', () => {
   it('with downloads, shows no empty state', () => {
     page();
     expect(screen.queryByRole('heading', { name: 'No downloads yet' })).toBeNull();
+  });
+});
+
+describe('Settings > Downloads: saved song files', () => {
+  it('lists them under Saved songs, counted with the downloads (outside browser storage)', () => {
+    useOfflineStore.setState({
+      saved: [{ id: 'youtube:a', title: 'One More Time', artist: 'Daft Punk', fileName: 'x.m4a', location: '/Users/me/Music/Ember', path: '/p', bytes: 10 * 1024 * 1024, state: 'saved', savedAt: 1 }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DownloadsSettingsPage />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId('saved-songs')).toHaveTextContent('One More Time');
+    expect(screen.getByText(/Downloads 160\.0 MB/)).toBeInTheDocument();
   });
 });

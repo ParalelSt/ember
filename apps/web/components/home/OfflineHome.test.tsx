@@ -18,7 +18,7 @@ const { OfflineHome, OFFLINE_HOME_LINE } = await import('./OfflineHome');
 
 beforeEach(() => {
   device.collections = undefined;
-  useOfflineStore.setState({ pins: [], webFiles: {}, trackFiles: {} });
+  useOfflineStore.setState({ pins: [], webFiles: {}, trackFiles: {}, saved: [] });
 });
 
 describe('OfflineHome', () => {
@@ -89,4 +89,28 @@ it('caps cached songs after excluding recent plays', async () => {
   expect(screen.getAllByText('Cached 0')).toHaveLength(1);
   expect(screen.getByText('Cached 50')).toBeInTheDocument();
   expect(screen.queryByText('Cached 51')).toBeNull();
+});
+
+it('songs saved as files get a shelf of their own, and play from there', async () => {
+  const { makeTrack } = await import('@/test-utils/fakeBackend');
+  const { useAutoCacheStore } = await import('@/stores/useAutoCacheStore');
+  useAutoCacheStore.setState({ cachedIds: new Set(), rows: { tracks: [], recent: [] } });
+  const song = makeTrack({ id: 'youtube:s1', title: 'Kept Song' });
+  const gone = makeTrack({ id: 'youtube:s2', title: 'File Gone' });
+  const base = { artist: 'A', fileName: 'A - x.m4a', location: 'Music/Ember', bytes: 1, savedAt: 1 };
+  useOfflineStore.setState({
+    trackFiles: { [song.id]: '/data/offline/audio/s1.m4a' },
+    saved: [
+      { ...base, id: song.id, title: song.title, state: 'saved', track: song },
+      // No file on the device (yet): not offered.
+      { ...base, id: gone.id, title: gone.title, state: 'saved', track: gone },
+      { ...base, id: 'youtube:s3', title: 'Still saving', state: 'saving', track: makeTrack({ id: 'youtube:s3', title: 'Still saving' }) },
+    ],
+  });
+  render(<OfflineHome />);
+  expect(screen.getByText('Saved songs')).toBeInTheDocument();
+  expect(screen.queryByText('File Gone')).toBeNull();
+  expect(screen.queryByText('Still saving')).toBeNull();
+  (screen.getByText('Kept Song').closest('.cursor-pointer') as HTMLElement).click();
+  expect(playTrack).toHaveBeenCalledWith(song, [song]);
 });
