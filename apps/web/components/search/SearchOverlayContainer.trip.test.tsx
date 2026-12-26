@@ -48,6 +48,7 @@ vi.mock('@/hooks/useTrackActions', () => ({
   }),
 }));
 vi.mock('@/hooks/useRecentSearches', () => ({
+  useExecuteClearRecentSearches: () => vi.fn(),
   useQueryRecentSearches: () => ({ data: [] }),
   useExecuteAddRecentSearch: () => ({ mutate: vi.fn() }),
   useExecuteRemoveRecentSearch: () => ({ mutate: vi.fn() }),
