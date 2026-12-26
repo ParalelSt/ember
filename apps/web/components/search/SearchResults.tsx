@@ -337,6 +337,15 @@ export const SearchResults = memo(function SearchResults({
         const active = currentId === t.id;
         return (
           <Arrival key={row.key} run={run} delayMs={delayFor(i)}>
+            {/* The quick results name their songs like the groups above
+                (the search page has its own Songs header). Rows only join
+                at the end, so the first song stays first and the label
+                stays put. */}
+            {albumLayout === 'quick' && index === 0 && (
+              <div className="pt-cluster">
+                <h3 className="px-row pb-inset text-xs font-semibold uppercase tracking-wider text-muted-foreground">Songs</h3>
+              </div>
+            )}
             <TrackRow
               track={t}
               index={index}

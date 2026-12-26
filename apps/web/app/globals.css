@@ -244,6 +244,14 @@
      phone Home rows, components/page/RowShelf.tsx). */
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
+  /* Chromium ignores the ::-webkit-scrollbar rules wherever the standard
+     scrollbar properties are set (scrollbar-color is inherited from html),
+     and its standard bar draws arrow buttons on Windows. Unset them here so
+     the app's 6px webkit bar, which has none, applies. Firefox keeps the
+     standard thin bar. */
+  @supports selector(::-webkit-scrollbar) {
+    .scrollbar-no-arrows { scrollbar-width: auto; scrollbar-color: auto; }
+  }
 
   /* Put `inline-block` back to meaning only "display: inline-block".
      Tailwind 4 derives a logical-width family (`inline-*` -> inline-size)

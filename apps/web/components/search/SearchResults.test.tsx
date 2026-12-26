@@ -448,4 +448,28 @@ describe('SearchResults: albums', () => {
     expect(first).toHaveTextContent(`Album 1Band · ${album(1).year}`);
     expect(second).toHaveTextContent(/^Album 2Band$/);
   });
+
+  it('quick layout: one Songs label, above the first song row only, styled like the other group labels', () => {
+    renderQuick(albums(2), 'desktop');
+    const label = screen.getByRole('heading', { name: 'Songs' });
+    expect(label.className).toBe(screen.getByRole('heading', { name: 'Albums' }).className);
+    const songRows = rows().filter((r) => within(r).queryByTestId('track-row-play'));
+    expect(songRows[0]).toContainElement(label);
+    expect(screen.getAllByRole('heading', { name: 'Songs' })).toHaveLength(1);
+  });
+
+  it('quick layout: no Songs label without songs', () => {
+    const view = buildSearchView('x', parts({ uploads: [], artists: [], albums: albums(2), songs: [], videos: [] }));
+    render(
+      <SearchResults view={view} platform="desktop" albumLayout="quick" currentId={null} isPlaying={false} likedIds={new Set()} onPlay={vi.fn()} onToggle={vi.fn()} />,
+    );
+    expect(screen.queryByRole('heading', { name: 'Songs' })).toBeNull();
+  });
+
+  it('page layout: only the section header says Songs', () => {
+    renderPage(albums(2), 'desktop');
+    expect(screen.getAllByRole('heading', { name: 'Songs' })).toHaveLength(1);
+    expect(screen.getByTestId('search-songs')).toContainElement(screen.getByRole('heading', { name: 'Songs' }));
+    expect(rows().some((r) => within(r).queryByRole('heading', { name: 'Songs' }))).toBe(false);
+  });
 });

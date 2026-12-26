@@ -399,6 +399,14 @@ describe('SearchOverlayContainer, desktop dropdown', () => {
   // lines. SearchDropdown pins min-height to the same clamp as the
   // existing max-height cap so the panel comes back to that size instead
   // of collapsing around a short recents list.
+  it('scrolls an inner element, so the bar stays off the rounded corners', () => {
+    renderOverlay();
+
+    expect(panel()).toHaveClass('rounded-xl', 'overflow-hidden', 'py-block');
+    expect(panel()).not.toHaveClass('overflow-y-auto');
+    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass('overflow-y-auto', 'min-h-0', 'scrollbar-no-arrows');
+  });
+
   it('pins the panel to a minimum height, not just a maximum', () => {
     renderOverlay();
 
