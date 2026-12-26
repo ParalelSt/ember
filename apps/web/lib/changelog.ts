@@ -26,6 +26,22 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'albums-in-search',
+    version: '0.7.60',
+    date: '2026-12-26',
+    title: 'Albums in search',
+    summary: 'Search now finds albums too, and a new trail at the top always takes you back to where you were.',
+    bullets: [
+      'Search shows albums between artists and songs. Tap one to open it.',
+      'The results that show while you type have separate Artists, Albums and Songs sections.',
+      'A small trail under the search bar shows where you are. Tap Search in it to get your search back just as you left it.',
+      'Liked songs open faster and load more as you scroll. Search, Play and Shuffle still use the whole list.',
+      'Clear all empties your recent searches. It asks first.',
+      'Lyrics are checked against the title, artist and length, so you see the wrong song\'s words less often.',
+      'Tapping the artist\'s name in the full-screen player opens the artist.',
+    ],
+  },
+  {
     id: '2026-12-19',
     version: '0.7.59',
     date: '2026-12-19',

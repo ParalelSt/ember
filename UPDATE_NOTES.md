@@ -1,3 +1,8 @@
+# 0.7.60: Albums in search
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.59: Smoother start (android 0.4.39, ios 0.4.28, windows, macos, linux 0.4.32)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in
