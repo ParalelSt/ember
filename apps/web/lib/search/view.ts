@@ -6,9 +6,9 @@ import type { SearchAlbum, SearchArtist, SearchParts } from './types';
 export const MAX_ARTISTS = 3;
 /** Albums the search page's grid shows before "Show all" reveals the rest. */
 export const ALBUMS_SHOWN = 4;
-/** Albums in the quick results while typing (the desktop dropdown and the
- *  phone search sheet). */
-export const QUICK_ALBUMS = 3;
+/** Album covers in the quick results' sideways row while typing (the desktop
+ *  dropdown and the phone search sheet). */
+export const QUICK_ALBUMS = 4;
 /** YouTube rows in all, as the one-shot search had: songs take up to
  *  SONG_CAP of them and videos fill the rest. */
 export const YOUTUBE_TOTAL = 30;

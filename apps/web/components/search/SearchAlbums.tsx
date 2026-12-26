@@ -3,12 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Artwork } from '@/components/primitives/Artwork';
-import { AlbumIcon, ChevronRightIcon } from '@/components/icons';
+import { AlbumIcon } from '@/components/icons';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { cn } from '@/lib/utils';
 import { ALBUMS_SHOWN, QUICK_ALBUMS } from '@/lib/search/view';
 import type { SearchAlbum } from '@/lib/search/types';
-import { ARTIST_ROW } from './rowStyles';
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -94,32 +93,34 @@ export function SearchAlbumGrid({
 }
 
 /** The quick results' Albums (the desktop dropdown and the phone search
- *  sheet): up to QUICK_ALBUMS compact rows built like the artist rows
- *  there, a small square cover, the title and "Album · Artist", and an
- *  arrow. Each opens the album page. */
-export function SearchAlbumRows({ albums }: { albums: SearchAlbum[] }) {
+ *  sheet, owner's pick "Row of big covers", 2026-12-26): one sideways row of
+ *  up to QUICK_ALBUMS square covers, the title and "Artist · Year" under
+ *  each, so albums never read as song rows. It scrolls when it does not fit
+ *  (snapping on a phone) and never wraps. Each tile opens the album page.
+ *  The padding around the tiles keeps the focus ring from being clipped by
+ *  the scroller. */
+export function SearchAlbumStrip({ albums, snap = false }: { albums: SearchAlbum[]; snap?: boolean }) {
   return (
-    <section aria-label="Albums" data-testid="search-albums" data-layout="rows" className="py-cluster">
+    <section aria-label="Albums" data-testid="search-albums" data-layout="strip" className="py-cluster">
       <h3 className="px-row pb-inset text-xs font-semibold uppercase tracking-wider text-muted-foreground">Albums</h3>
-      <div className="flex flex-col">
+      <div
+        data-testid="search-album-strip"
+        className={cn(
+          'flex gap-row overflow-x-auto overscroll-x-contain px-row py-1 scrollbar-none',
+          snap && 'snap-x snap-mandatory scroll-px-row',
+        )}
+      >
         {albums.slice(0, QUICK_ALBUMS).map((a) => (
           <Link
             key={a.id}
             href={albumHref(a)}
-            data-testid="search-album-row"
-            className={cn(ARTIST_ROW, 'grid-cols-[minmax(0,1fr)_auto]')}
+            data-testid="search-album-tile"
+            className={cn('group flex w-[112px] shrink-0 flex-col gap-cluster rounded-md', snap && 'snap-start', FOCUS)}
           >
-            <span className="flex min-w-0 items-center gap-row">
-              <Cover a={a} className="size-art-xs rounded-sm" iconClass="h-5 w-5" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-semibold">{a.title}</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {a.artist ? `Album · ${a.artist}` : 'Album'}
-                </span>
-              </span>
-            </span>
-            <span aria-hidden className="grid size-8 place-items-center text-muted-foreground">
-              <ChevronRightIcon className="h-4 w-4" />
+            <Cover a={a} className="size-[112px] rounded-md" iconClass="h-8 w-8" />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-semibold group-hover:underline">{a.title}</span>
+              <span className="truncate text-xs text-muted-foreground">{albumByline(a)}</span>
             </span>
           </Link>
         ))}

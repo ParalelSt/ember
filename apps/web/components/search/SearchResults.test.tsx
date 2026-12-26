@@ -411,10 +411,10 @@ describe('SearchResults: albums', () => {
     expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'grid');
   });
 
-  it.each(['desktop', 'phone'] as const)('albumLayout="quick" (%s): 3 rows, no grid and no Show all', (platform) => {
+  const renderQuick = (list: SearchAlbum[], platform: SearchResultsPlatform) =>
     render(
       <SearchResults
-        view={withAlbums(albums(5))}
+        view={withAlbums(list)}
         platform={platform}
         context={{ type: 'search', query: 'x' }}
         trailingPlayControl
@@ -426,13 +426,26 @@ describe('SearchResults: albums', () => {
         onToggle={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'rows');
-    const albumRows = screen.getAllByTestId('search-album-row');
-    expect(albumRows).toHaveLength(3);
-    expect(albumRows[0]).toHaveAttribute('href', '/album/MPREb_1');
-    expect(albumRows[0]).toHaveTextContent('Album 1');
-    expect(albumRows[0]).toHaveTextContent('Album · Band');
+
+  it.each(['desktop', 'phone'] as const)('albumLayout="quick" (%s): one row of 4 covers at most, no grid and no Show all', (platform) => {
+    renderQuick(albums(6), platform);
+    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'strip');
+    const strip = screen.getByTestId('search-album-strip');
+    expect(strip).toHaveClass('flex', 'overflow-x-auto', 'scrollbar-none');
+    expect(strip).not.toHaveClass('flex-wrap', 'flex-col');
+    expect(strip.classList.contains('snap-x')).toBe(platform === 'phone');
+    const tiles = screen.getAllByTestId('search-album-tile');
+    expect(tiles).toHaveLength(4);
+    expect(tiles.map((t) => t.getAttribute('href'))).toEqual([1, 2, 3, 4].map((n) => `/album/MPREb_${n}`));
     expect(screen.queryByTestId('search-album-card')).toBeNull();
     expect(screen.queryByText('Show all')).toBeNull();
+  });
+
+  it('a quick tile shows the title and "Artist · Year", dropping a missing year', () => {
+    renderQuick([album(1, { id: 'MPREb_a/b' }), album(2, { year: null })], 'desktop');
+    const [first, second] = screen.getAllByTestId('search-album-tile');
+    expect(first).toHaveAttribute('href', '/album/MPREb_a%2Fb');
+    expect(first).toHaveTextContent(`Album 1Band · ${album(1).year}`);
+    expect(second).toHaveTextContent(/^Album 2Band$/);
   });
 });

@@ -13,7 +13,7 @@ import { canonicalId } from '@/lib/trackIdentity';
 import { songPageHref } from '@/lib/songPage';
 import type { SearchAlbum, SearchArtist } from '@/lib/search/types';
 import { ARTIST_ROW } from './rowStyles';
-import { SearchAlbumGrid, SearchAlbumRows } from './SearchAlbums';
+import { SearchAlbumGrid, SearchAlbumStrip } from './SearchAlbums';
 import type { SearchView } from '@/lib/search/view';
 import type { PlaybackContext, Track } from '@/types/track';
 
@@ -41,7 +41,7 @@ export interface SearchResultsProps extends TrackActions {
   trailingPlayControl?: boolean;
   /** How the Albums section looks. `grid` (the search page): square covers,
    *  4 then "Show all". `quick` (the results while typing, in the desktop
-   *  dropdown and the phone sheet): up to 3 compact rows. */
+   *  dropdown and the phone sheet): one sideways row of up to 4 covers. */
   albumLayout?: 'grid' | 'quick';
 }
 
@@ -279,7 +279,7 @@ export const SearchResults = memo(function SearchResults({
 
   const renderAlbums = (albums: SearchAlbum[], heading: 'section' | 'label') =>
     albumLayout === 'quick' ? (
-      <SearchAlbumRows albums={albums} />
+      <SearchAlbumStrip albums={albums} snap={!desktop} />
     ) : (
       <SearchAlbumGrid albums={albums} columns={desktop ? 4 : 2} heading={heading} />
     );

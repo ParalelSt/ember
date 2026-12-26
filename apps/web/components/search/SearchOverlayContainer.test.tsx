@@ -841,8 +841,8 @@ describe('SearchOverlayContainer, typing is cheap', () => {
 });
 
 // Albums in the quick results while typing (owner's pick, 2026-12-24): the
-// desktop dropdown and the phone sheet both get an Albums group of up to 3
-// compact rows (a small cover, the title, "Album · Artist"), between the
+// desktop dropdown and the phone sheet both get an Albums row of up to 4
+// big covers (the title and "Artist · Year" under each), between the
 // artists and the songs, each opening its album page.
 describe('SearchOverlayContainer, albums', () => {
   const albums = Array.from({ length: 5 }, (_, i) => ({
@@ -854,7 +854,7 @@ describe('SearchOverlayContainer, albums', () => {
     artworkUrl: null,
   }));
 
-  it.each([true, false])('desktop=%s: up to 3 album rows between artists and songs', async (isDesktop) => {
+  it.each([true, false])('desktop=%s: up to 4 album covers between artists and songs', async (isDesktop) => {
     desktop.value = isDesktop;
     api.chunks = [
       { type: 'uploads', tracks: [] },
@@ -867,12 +867,12 @@ describe('SearchOverlayContainer, albums', () => {
     renderOverlay();
     fireEvent.change(box(), { target: { value: 'nulls' } });
     const section = await screen.findByTestId('search-albums');
-    expect(section).toHaveAttribute('data-layout', 'rows');
-    const rows = screen.getAllByTestId('search-album-row');
-    expect(rows).toHaveLength(3);
-    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/album/MPREb_1', '/album/MPREb_2', '/album/MPREb_3']);
+    expect(section).toHaveAttribute('data-layout', 'strip');
+    const rows = screen.getAllByTestId('search-album-tile');
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/album/MPREb_1', '/album/MPREb_2', '/album/MPREb_3', '/album/MPREb_4']);
     expect(rows[0]).toHaveTextContent('Record 1');
-    expect(rows[0]).toHaveTextContent('Album · The Nulls');
+    expect(rows[0]).toHaveTextContent('The Nulls · 2010');
     expect(screen.queryByTestId('search-album-card')).toBeNull();
     expect(screen.queryByText('Show all')).toBeNull();
     const artists = screen.getByTestId('search-artists');
@@ -892,6 +892,6 @@ describe('SearchOverlayContainer, albums', () => {
     ];
     renderOverlay();
     fireEvent.change(box(), { target: { value: 'record' } });
-    expect(await screen.findByTestId('search-album-row')).toHaveAttribute('href', '/album/MPREb_1');
+    expect(await screen.findByTestId('search-album-tile')).toHaveAttribute('href', '/album/MPREb_1');
   });
 });
