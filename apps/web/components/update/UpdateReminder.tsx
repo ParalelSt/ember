@@ -211,17 +211,22 @@ export function UpdateReminder() {
     setPaused(true);
     if (phase === 'out' || forcing) return;
     drag.current = { x0: e.clientX, t0: Date.now(), id: e.pointerId, moved: false };
-    try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    } catch {
-      /* no capture: the drag still follows moves over the bar */
-    }
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
     const x = e.clientX - d.x0;
     if (!d.moved && Math.abs(x) <= DRAG_SLOP_PX) return;
+    if (!d.moved) {
+      // Capture only once it is a drag. Capturing on pointerdown made
+      // Chromium (the Windows app's WebView2, Chrome) send the click to the
+      // bar instead of the Update button inside it, so a tap did nothing.
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* no capture: the drag still follows moves over the bar */
+      }
+    }
     d.moved = true;
     setDragging(true);
     setDx(x);
