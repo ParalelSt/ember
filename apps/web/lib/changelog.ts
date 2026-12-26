@@ -26,6 +26,16 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'small-improvements-0-7-62',
+    version: '0.7.62',
+    date: '2026-12-26',
+    title: 'Small improvements',
+    summary: 'A small update behind the scenes, with new versions of the apps.',
+    bullets: [
+      'Small improvements behind the scenes. Update the app when it offers the new version.',
+    ],
+  },
+  {
     id: 'small-improvements-0-7-61',
     version: '0.7.61',
     date: '2026-12-26',
