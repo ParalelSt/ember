@@ -48,6 +48,9 @@ export function ReminderMark({ version }: { version: string }) {
 /** Every line the banner can say. The version is already in the chip. */
 export const REMINDER_WORDING = {
   ready: 'New version ready',
+  /** The desktop card's title. Short, so it is never cut off beside the
+   *  version chip (owner pick 2026-12-27). */
+  cardTitle: 'Update ready',
   /** The desktop card's second line. */
   cardLine: 'Takes a few seconds, your song carries on',
   /** The action button next to it. */

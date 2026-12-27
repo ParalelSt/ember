@@ -260,15 +260,6 @@
     mask-position: right top, left top;
     mask-repeat: no-repeat;
   }
-  /* Chromium ignores the ::-webkit-scrollbar rules wherever the standard
-     scrollbar properties are set (scrollbar-color is inherited from html),
-     and its standard bar draws arrow buttons on Windows. Unset them here so
-     the app's 6px webkit bar, which has none, applies. Firefox keeps the
-     standard thin bar. */
-  @supports selector(::-webkit-scrollbar) {
-    .scrollbar-no-arrows { scrollbar-width: auto; scrollbar-color: auto; }
-  }
-
   /* The artist page's wide photo on a desktop (ArtistBackdrop). It spans all
      of <main> (its padding included) and starts 16px under the search bar, so
      the bar never covers a face (owner, 2026-12-27); the breadcrumb lies over

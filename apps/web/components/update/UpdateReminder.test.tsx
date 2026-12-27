@@ -340,7 +340,9 @@ describe('UpdateReminder on a desktop width: the corner card', () => {
     render(<UpdateReminder />);
     offer('0.7.52');
     expect(card()).toHaveAttribute('data-variant', 'card');
-    expect(card()).toHaveTextContent('Ember 0.7.52 is ready');
+    expect(card()).toHaveTextContent('0.7.52');
+    expect(card()).toHaveTextContent('Update ready');
+    expect(card()).not.toHaveTextContent('is ready');
     expect(card()).toHaveTextContent(REMINDER_WORDING.cardLine);
     expect(screen.getByTestId('update-reminder-chip')).toHaveTextContent('0.7.52');
     expect(screen.getByTestId('update-reminder-action')).toHaveTextContent('Update');

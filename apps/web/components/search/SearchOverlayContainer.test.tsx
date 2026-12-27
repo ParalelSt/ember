@@ -409,7 +409,7 @@ describe('SearchOverlayContainer, desktop dropdown', () => {
 
     expect(panel()).toHaveClass('rounded-xl', 'overflow-hidden', 'py-block');
     expect(panel()).not.toHaveClass('overflow-y-auto');
-    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass('overflow-y-auto', 'min-h-0', 'scrollbar-no-arrows');
+    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass('overflow-y-auto', 'min-h-0');
   });
 
   // One gutter both sides: 8px on the box, 12px on every heading and row.

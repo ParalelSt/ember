@@ -292,7 +292,7 @@ export function UpdateReminder() {
           <p className="truncate text-[15px] font-bold leading-5">
             {forcing || applying || failed || !offer.canApply || (pending && offline)
               ? words
-              : `Ember ${offer.version} is ready`}
+              : REMINDER_WORDING.cardTitle}
           </p>
           {words === REMINDER_WORDING.ready && <p className={CARD_LINE}>{REMINDER_WORDING.cardLine}</p>}
         </div>
