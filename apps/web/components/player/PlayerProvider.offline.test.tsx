@@ -110,3 +110,27 @@ describe('a browser-storage download', () => {
     expect(webEngine.load).toHaveBeenLastCalledWith(BLOB, expect.objectContaining({ autoplay: true }));
   });
 });
+
+describe('a song saved as a file on desktop (lib/saveFile)', () => {
+  const SAVED = '/Users/me/Music/Ember/Artist - Song.m4a';
+
+  it('the Rust engine gets the song id as its key: it opens the saved file, online or not', () => {
+    shell.kind = 'tauri';
+    useOfflineStore.setState({ webFiles: {}, trackFiles: { [TRACK.id]: SAVED } });
+    mountAndPlay();
+    expect(nativeEngine.load).toHaveBeenLastCalledWith('/api/uploads/u1/stream', expect.objectContaining({ cacheKey: TRACK.id }));
+
+    setOnline(false);
+    usePlayerStore.setState({ queue: [], index: -1 });
+    nativeEngine.load.mockClear();
+    fireEvent.click(screen.getByText('play'));
+    // Still the native engine: web audio could not read that path anyway.
+    expect(nativeEngine.load).toHaveBeenLastCalledWith('/api/uploads/u1/stream', expect.objectContaining({ cacheKey: TRACK.id }));
+  });
+
+  it('web audio never gets a key for it (it cannot open a file path)', () => {
+    useOfflineStore.setState({ webFiles: {}, trackFiles: { [TRACK.id]: SAVED } });
+    mountAndPlay();
+    expect(webEngine.load).toHaveBeenLastCalledWith('/api/uploads/u1/stream', expect.not.objectContaining({ cacheKey: expect.anything() }));
+  });
+});

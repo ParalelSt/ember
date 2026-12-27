@@ -186,6 +186,23 @@ registers that injection by hand using Capacitor's `JSExport` statics.
 **Upgrade-sensitive**: not a documented contract, re-check on Capacitor
 bumps (falls back to "Connecting to server..." rather than crashing).
 
+Saved song files ("Save song file", see `docs/APPS.md`) ride on the same
+store: each is a track of the pin `saved` (`OfflineStore.SAVED_PIN`), its
+app copy downloaded from the host's tagged file (`/api/tracks/<id>/file`,
+full quality, never Data saver, never from the auto cache), plus a record
+of its copy in `Music/Ember` (`PublicMusic`, MediaStore, Android 10+; on
+Android 9 the export is `skipped` and the song is kept for Ember only).
+`status()` leaves that pin out of `pins` and lists the songs as `saved`
+(`SavedStatus.kt`, the web's `SavedSong` shape); Clear all keeps it. The
+plugin adds `save({ track, fileUrl, fileName })`, `removeSaved({ id,
+deleteFile })` and `retrySaved({ id })`. The drain writes the Music copies
+after the downloads (`OfflineDownloader.exportSaved`); a song already
+downloaded by another pin fetches the tagged file for Music alone. Tests:
+`SavedSongsTest`. "Download file" is `saveAs({ track, fileUrl, fileName,
+mime })`: the system's "Save as" screen (`ACTION_CREATE_DOCUMENT`), then the
+tagged file to the place picked, with no record kept (`SongFile`,
+`SaveAsTest`).
+
 Testing:
 ```bash
 npm run test:offline-ui       # web UI, from apps/web

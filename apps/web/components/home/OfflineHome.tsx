@@ -31,24 +31,28 @@ export function OfflineHome() {
   const history = useRecentSongs(s => s.songs);
   const files = useOfflineStore(s => s.trackFiles);
   const web = useOfflineStore(s => s.webFiles);
+  // Songs saved as files (lib/saveFile): a shelf of their own, since their
+  // pin is not a collection.
+  const savedSongs = useOfflineStore(s => s.saved);
+  const saved = savedSongs.filter(s => s.state === 'saved' && s.track && files[s.id]).map(s => s.track!);
   useEffect(() => { void loadRows(); }, [loadRows, cached, files, web]);
   const recent = (rows?.recent ?? history).filter(t => files[t.id] || web[t.id] || cached.has(t.id)).slice(0, 50);
   const shown = new Set(recent.map(t => t.id));
   const other = rows?.tracks.filter(t => cached.has(t.id) && !shown.has(t.id)).slice(0, 50) ?? [];
-  if (!items.length && !recent.length && !other.length) return <OfflinePlaceholder />;
+  if (!items.length && !saved.length && !recent.length && !other.length) return <OfflinePlaceholder />;
   return (
     <div data-testid="offline-home">
       <p className="mb-stack text-sm text-muted-foreground">{OFFLINE_HOME_LINE}</p>
       {items.length > 0 && <DownloadedShelf items={items} />}
       {/* The same song rows as the online Home: cover tiles, sideways. */}
-      {Object.entries({ 'Recently played': recent, 'Cached songs': other }).map(([title, songs]) => songs.length > 0 && (
+      {Object.entries({ 'Saved songs': saved, 'Recently played': recent, 'Cached songs': other }).map(([title, songs]) => songs.length > 0 && (
         <div key={title} className="mt-stack">
           <TrackShelf
             layout={isDesktop ? 'desktop-row' : 'row'}
             title={title}
             tracks={songs}
             limit={Infinity}
-            rowKey={title === 'Recently played' ? 'offline-recent' : 'offline-cached'}
+            rowKey={title === 'Saved songs' ? 'offline-saved' : title === 'Recently played' ? 'offline-recent' : 'offline-cached'}
             renderCard={(t, list) => (
               <TrackCard
                 track={t}

@@ -20,6 +20,8 @@ mod external;
 mod gate;
 mod output;
 mod repeat;
+mod save_as;
+mod saved;
 mod speech;
 mod theme;
 mod update;
@@ -49,6 +51,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(save_as::dialog_plugin())
         .manage(discord::DiscordPresence::default())
         .manage(applog::LogFile(std::sync::Mutex::new(log_path.clone())))
         .manage(speech::new_backend(log_path.as_deref()))
@@ -89,6 +92,9 @@ pub fn run() {
                 }
             };
             app.manage(cache);
+
+            // Saved song files (src/saved.rs): Music/Ember and their index.
+            app.manage(saved::SavedSongs::open(saved::music_folder(app.handle()), saved::index_path(app.handle())));
 
             // The launch history (src/gate.rs): the version that ran last, so
             // the first launch after an update reports it.
@@ -164,6 +170,12 @@ pub fn run() {
             cache::cache_set_cap,
             cache::cache_stats,
             cache::cache_clear,
+            saved::saved_save,
+            saved::saved_list,
+            saved::saved_remove,
+            saved::saved_show_folder,
+            save_as::save_as,
+            save_as::can_save_as,
             discord::discord_update,
             applog::log_event,
             applog::log_tail,

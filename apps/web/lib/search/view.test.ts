@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Track } from '@/types/track';
-import { addSearchChunk, EMPTY_SEARCH_PARTS, type SearchArtist, type SearchChunk, type SearchParts } from './types';
+import { addSearchChunk, EMPTY_SEARCH_PARTS, type SearchAlbum, type SearchArtist, type SearchChunk, type SearchParts } from './types';
 import { buildSearchView, SONG_CAP, YOUTUBE_TOTAL, type SearchView } from './view';
 
 const t = (id: string, title = id, artist = 'Someone'): Track => ({
@@ -19,9 +19,12 @@ const t = (id: string, title = id, artist = 'Someone'): Track => ({
 const artist = (name: string): SearchArtist => ({ id: `UC${name}`, name, artworkUrl: null });
 const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => t(`${prefix}${i}`));
 
-/** The view as a short readable list: track ids, and "ARTISTS" where the
- *  section is. */
-const shape = (v: SearchView) => v.rows.map((r) => (r.kind === 'artists' ? 'ARTISTS' : r.track.id));
+const album = (title: string): SearchAlbum => ({ id: `MPREb_${title}`, title, artist: 'Band', year: 2020, artworkUrl: null });
+
+/** The view as a short readable list: track ids, and "ARTISTS" / "ALBUMS"
+ *  where those sections are. */
+const shape = (v: SearchView) =>
+  v.rows.map((r) => (r.kind === 'artists' ? 'ARTISTS' : r.kind === 'albums' ? 'ALBUMS' : r.track.id));
 
 const parts = (p: Partial<SearchParts>): SearchParts => ({ ...EMPTY_SEARCH_PARTS, ...p });
 
@@ -156,7 +159,59 @@ describe('buildSearchView: arriving one group at a time', () => {
   });
 });
 
+describe('buildSearchView: albums', () => {
+  it('puts Albums between Artists and the songs (own matches and uploads included)', () => {
+    const v = buildSearchView('revival', parts({
+      uploads: [t('upload:u1')],
+      artists: [artist('Eminem')],
+      albums: [album('Revival'), album('Recovery')],
+      songs: [t('s0')],
+      videos: [t('v0')],
+    }), [t('own1')]);
+    expect(shape(v)).toEqual(['ARTISTS', 'ALBUMS', 'own1', 'upload:u1', 's0', 'v0']);
+    const row = v.rows[1];
+    expect(row.kind === 'albums' && row.albums.map((a) => a.title)).toEqual(['Revival', 'Recovery']);
+    // Albums are not tracks: the queue a played result starts has none.
+    expect(v.tracks.map((x) => x.id)).toEqual(['own1', 'upload:u1', 's0', 'v0']);
+  });
+
+  it('leads the list when no artist was found', () => {
+    const v = buildSearchView('x', parts({ uploads: [], artists: [], albums: [album('A')], songs: [t('s0')], videos: [] }));
+    expect(shape(v)).toEqual(['ALBUMS', 's0']);
+  });
+
+  it('no albums (none found, or an older server that never sends them) is no section', () => {
+    expect(shape(buildSearchView('x', parts({ uploads: [], artists: [], albums: [], songs: [t('s0')], videos: [] })))).toEqual(['s0']);
+    expect(shape(buildSearchView('x', parts({ uploads: [], artists: [], albums: null, songs: [t('s0')], videos: [] })))).toEqual(['s0']);
+  });
+
+  it('the streamed order (albums just ahead of artists) shows them together and never moves a song', () => {
+    const chunks: SearchChunk[] = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums: [album('A')] },
+      { type: 'artists', artists: [artist('Band')] },
+      { type: 'songs', tracks: [t('s0')] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+    let p = EMPTY_SEARCH_PARTS;
+    const steps: string[][] = [];
+    for (const c of chunks) {
+      p = addSearchChunk(p, c);
+      steps.push(shape(buildSearchView('x', p)));
+    }
+    expect(steps[1]).toEqual([]);
+    expect(steps[2]).toEqual(['ARTISTS', 'ALBUMS']);
+    expect(steps.at(-1)).toEqual(['ARTISTS', 'ALBUMS', 's0']);
+  });
+});
+
 describe('addSearchChunk', () => {
+  it('stores albums; a one-shot answer has none', () => {
+    expect(addSearchChunk(EMPTY_SEARCH_PARTS, { type: 'albums', albums: [album('A')] }).albums).toHaveLength(1);
+    expect(addSearchChunk(EMPTY_SEARCH_PARTS, { type: 'legacy', tracks: [] }).albums).toEqual([]);
+  });
+
   it('an older server’s one-shot answer is shown as given, every group done', () => {
     const p = addSearchChunk(EMPTY_SEARCH_PARTS, { type: 'legacy', tracks: many('x', 30) });
     expect(p.done).toBe(true);

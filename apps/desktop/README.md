@@ -117,6 +117,25 @@ its room check and orders eviction by them), `cache_touch` (`key`), `cache_evict
 ACL"), which the web app reads as "automatic caching unavailable, update the
 app".
 
+## Saved song files
+
+"Save song file" (see `docs/APPS.md`) downloads the host's tagged file into
+`Music/Ember` in the user's Music folder (`~/Music/Ember`, Windows' Music
+folder, Linux `XDG_MUSIC_DIR`) and records it in `saved-index.json` in the
+app data folder (`src-tauri/src/saved.rs`, commands `saved_save`,
+`saved_list`, `saved_remove`, `saved_show_folder`). The engine plays the
+saved file before the auto cache or the stream, online or not; the bundled
+offline page lists them. These files are the user's: never evicted, never
+deleted unless Remove asks to. One moved out of Music/Ember is dropped from
+the list (only when the folder is there and the file is not: an unmounted
+drive keeps it), and one found there under its name again is picked up.
+
+"Download file" saves the same file where the user picks in the system's Save
+window and records nothing (`src-tauri/src/save_as.rs`, commands `save_as`
+and `can_save_as`, how the page knows the build has it). The path comes from
+the window only, never from the page. `tauri-plugin-dialog` is registered for
+Rust alone: its script would replace the page's `confirm`.
+
 ## Voice search
 
 The mic in the search box uses the operating system's own recognizer; the

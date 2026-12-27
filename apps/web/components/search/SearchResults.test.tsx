@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MAX_STAGGER_ROWS, SearchResults, STAGGER_MS, type SearchResultsPlatform } from './SearchResults';
 import { buildSearchView } from '@/lib/search/view';
-import { EMPTY_SEARCH_PARTS, type SearchParts } from '@/lib/search/types';
+import { EMPTY_SEARCH_PARTS, type SearchAlbum, type SearchParts } from '@/lib/search/types';
 import type { Track } from '@/types/track';
 
 vi.mock('next/link', () => ({
@@ -120,7 +120,7 @@ describe('SearchResults: the Artists section', () => {
     expect(links[0].querySelector('.rounded-full')).not.toBeNull();
   });
 
-  it('desktop: the artists are list rows, round picture, name, "Artist" and an arrow', () => {
+  it('desktop: the artists are list rows, round picture, name, "Artist" and no icon at the end', () => {
     renderResults(buildSearchView('demetori', parts({ uploads: [], artists, songs: [t('a1')], videos: [] })), 'desktop');
     const section = screen.getByTestId('search-artists');
     expect(section).toHaveAttribute('data-layout', 'rows');
@@ -131,13 +131,13 @@ describe('SearchResults: the Artists section', () => {
       expect(link.className).toContain('items-center');
       expect(link.className).not.toContain('flex-col');
       expect(link.querySelector('.rounded-full')).not.toBeNull();
-      expect(link.querySelector('.phosphor-caret-right')).not.toBeNull();
+      expect(link.querySelector('.phosphor-caret-right')).toBeNull();
       expect(within(link).getByText('Artist')).toBeInTheDocument();
     }
     expect(within(links[1]).getByText('Demetori Tribute')).toBeInTheDocument();
   });
 
-  it('desktop: an artist row is boxed like the song rows, the arrow inside it at the right (owner report)', () => {
+  it('desktop: an artist row is boxed like the song rows, with no icon at the end (owner pick)', () => {
     renderResults(buildSearchView('demetori', parts({ uploads: [], artists, songs: [t('a1')], videos: [] })), 'desktop');
     const link = screen.getAllByTestId('search-artist-row')[0];
     const song = screen.getByTestId('track-row');
@@ -151,14 +151,12 @@ describe('SearchResults: the Artists section', () => {
     expect(link).toHaveClass('gap-row', 'py-cluster');
     expect(song).toHaveClass('gap-3', 'py-2');
     expect(link).toHaveClass('w-full', 'min-w-0');
-    // Two columns, like the overlay's song rows (they play from the right):
-    // the picture and name, then the arrow in a button-sized cell.
-    expect(link.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+    // Only the picture and name: an arrow at the end read as a play button
+    // (owner, 2026-12-26), so there is no icon there.
+    expect(link.className).toContain('grid-cols-[minmax(0,1fr)]');
     expect(link.className).not.toContain('40px');
-    const arrow = within(link).getByTestId('search-artist-arrow');
-    expect(arrow).toHaveClass('size-8', 'place-items-center');
-    expect(arrow.querySelector('.phosphor-caret-right')).not.toBeNull();
-    expect(link.lastElementChild).toBe(arrow);
+    expect(link.children).toHaveLength(1);
+    expect(link.querySelector('.phosphor-caret-right')).toBeNull();
     expect(within(link).getByText('Demetori')).toHaveClass('truncate', 'font-semibold');
   });
 
@@ -326,5 +324,156 @@ describe('SearchResults: the search page (desktop)', () => {
     }
     expect(screen.getByRole('heading', { name: 'Songs' })).toBeTruthy();
     expect(screen.queryByTestId('search-artist-arrow')).toBeNull();
+  });
+});
+
+describe('SearchResults: albums', () => {
+  const album = (n: number, over: Partial<SearchAlbum> = {}): SearchAlbum => ({
+    id: `MPREb_${n}`,
+    title: `Album ${n}`,
+    artist: 'Band',
+    artistId: 'UCband',
+    year: 2020 + n,
+    artworkUrl: null,
+    ...over,
+  });
+  const albums = (n: number) => Array.from({ length: n }, (_, i) => album(i + 1));
+  const withAlbums = (list: SearchAlbum[]) =>
+    buildSearchView('x', parts({
+      uploads: [],
+      artists: [{ id: 'UC1', name: 'Band', artworkUrl: null }],
+      albums: list,
+      songs: [t('a1', 'First')],
+      videos: [],
+    }));
+  const renderPage = (list: SearchAlbum[], platform: SearchResultsPlatform) =>
+    render(
+      <SearchResults
+        view={withAlbums(list)}
+        platform={platform}
+        context={{ type: 'search', query: 'x' }}
+        currentId={null}
+        isPlaying={false}
+        likedIds={new Set()}
+        onPlay={vi.fn()}
+        onToggle={vi.fn()}
+      />,
+    );
+
+  it('search page, desktop: Albums sits between Artists and Songs, 4 across, 4 then Show all', () => {
+    renderPage(albums(6), 'desktop');
+    const sections = screen.getAllByRole('region').map((s) => s.getAttribute('aria-label'));
+    expect(sections).toEqual(['Artists', 'Albums', 'Songs']);
+    const section = screen.getByTestId('search-albums');
+    expect(section).toHaveAttribute('data-layout', 'grid');
+    expect(section.querySelector('.grid-cols-4')).not.toBeNull();
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    const toggle = screen.getByRole('button', { name: 'Show all' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+  });
+
+  it('a card shows the title and "Artist · Year" and opens the album page', () => {
+    renderPage([album(1, { id: 'MPREb_a/b' }), album(2, { year: null })], 'desktop');
+    const [first, second] = screen.getAllByTestId('search-album-card');
+    expect(first).toHaveAttribute('href', '/album/MPREb_a%2Fb');
+    expect(first).toHaveTextContent('Album 1');
+    expect(first).toHaveTextContent('Band · 2021');
+    expect(second).toHaveTextContent(/^Album 2Band$/);
+  });
+
+  it('no Show all when there are 4 albums or fewer', () => {
+    renderPage(albums(4), 'desktop');
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    expect(screen.queryByTestId('search-albums-toggle')).toBeNull();
+  });
+
+  it('search page, phone: 2 columns, right under the artists and above the songs', () => {
+    renderPage(albums(5), 'phone');
+    const section = screen.getByTestId('search-albums');
+    expect(section.querySelector('.grid-cols-2')).not.toBeNull();
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(4);
+    const order = rows().map((r) =>
+      r.querySelector('[data-testid="search-artists"]') ? 'artists' : r.querySelector('[data-testid="search-albums"]') ? 'albums' : 'song',
+    );
+    expect(order).toEqual(['artists', 'albums', 'song']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(5);
+  });
+
+  it.each(['desktop', 'phone'] as const)('albums default to the grid (%s), whatever the row shape', (platform) => {
+    renderResults(withAlbums(albums(5)), platform);
+    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'grid');
+  });
+
+  it('the search page\'s rows and artists keep their own edges', () => {
+    renderResults(buildSearchView('x', parts({ uploads: [], artists: [{ id: 'UCa', name: 'A', artworkUrl: null }], songs: [t('a1')], videos: [] })));
+    expect(screen.getByTestId('track-row')).not.toHaveClass('px-row');
+    expect(within(screen.getByTestId('search-artists')).getByRole('link')).not.toHaveClass('px-row');
+  });
+
+  const renderQuick = (list: SearchAlbum[], platform: SearchResultsPlatform) =>
+    render(
+      <SearchResults
+        view={withAlbums(list)}
+        platform={platform}
+        context={{ type: 'search', query: 'x' }}
+        trailingPlayControl
+        albumLayout="quick"
+        currentId={null}
+        isPlaying={false}
+        likedIds={new Set()}
+        onPlay={vi.fn()}
+        onToggle={vi.fn()}
+      />,
+    );
+
+  it.each(['desktop', 'phone'] as const)('albumLayout="quick" (%s): one row of 4 covers at most, no grid and no Show all', (platform) => {
+    renderQuick(albums(6), platform);
+    expect(screen.getByTestId('search-albums')).toHaveAttribute('data-layout', 'strip');
+    const strip = screen.getByTestId('search-album-strip');
+    expect(strip).toHaveClass('flex', 'overflow-x-auto', 'scrollbar-none');
+    expect(strip).not.toHaveClass('flex-wrap', 'flex-col');
+    expect(strip.classList.contains('snap-x')).toBe(platform === 'phone');
+    const tiles = screen.getAllByTestId('search-album-tile');
+    expect(tiles).toHaveLength(4);
+    expect(tiles.map((t) => t.getAttribute('href'))).toEqual([1, 2, 3, 4].map((n) => `/album/MPREb_${n}`));
+    expect(screen.queryByTestId('search-album-card')).toBeNull();
+    expect(screen.queryByText('Show all')).toBeNull();
+  });
+
+  it('a quick tile shows the title and "Artist · Year", dropping a missing year', () => {
+    renderQuick([album(1, { id: 'MPREb_a/b' }), album(2, { year: null })], 'desktop');
+    const [first, second] = screen.getAllByTestId('search-album-tile');
+    expect(first).toHaveAttribute('href', '/album/MPREb_a%2Fb');
+    expect(first).toHaveTextContent(`Album 1Band · ${album(1).year}`);
+    expect(second).toHaveTextContent(/^Album 2Band$/);
+  });
+
+  it('quick layout: one Songs label, above the first song row only, styled like the other group labels', () => {
+    renderQuick(albums(2), 'desktop');
+    const label = screen.getByRole('heading', { name: 'Songs' });
+    expect(label.className).toBe(screen.getByRole('heading', { name: 'Albums' }).className);
+    const songRows = rows().filter((r) => within(r).queryByTestId('track-row-play'));
+    expect(songRows[0]).toContainElement(label);
+    expect(screen.getAllByRole('heading', { name: 'Songs' })).toHaveLength(1);
+  });
+
+  it('quick layout: no Songs label without songs', () => {
+    const view = buildSearchView('x', parts({ uploads: [], artists: [], albums: albums(2), songs: [], videos: [] }));
+    render(
+      <SearchResults view={view} platform="desktop" albumLayout="quick" currentId={null} isPlaying={false} likedIds={new Set()} onPlay={vi.fn()} onToggle={vi.fn()} />,
+    );
+    expect(screen.queryByRole('heading', { name: 'Songs' })).toBeNull();
+  });
+
+  it('page layout: only the section header says Songs', () => {
+    renderPage(albums(2), 'desktop');
+    expect(screen.getAllByRole('heading', { name: 'Songs' })).toHaveLength(1);
+    expect(screen.getByTestId('search-songs')).toContainElement(screen.getByRole('heading', { name: 'Songs' }));
+    expect(rows().some((r) => within(r).queryByRole('heading', { name: 'Songs' }))).toBe(false);
   });
 });

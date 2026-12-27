@@ -55,6 +55,7 @@ function AlbumView({ id }: { id: string }) {
       <CollectionHeader
         variant="album"
         eyebrow="Album"
+        trail={{ artist: artist ? { id: artistId, name: artist } : null }}
         title={title}
         meta={meta}
         cover={{ src: cover, icon: null, fallback: 'card' }}

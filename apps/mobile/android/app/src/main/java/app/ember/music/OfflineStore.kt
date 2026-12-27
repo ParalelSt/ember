@@ -13,6 +13,11 @@ import java.io.File
  *  Capacitor plugin and the native player all read this layout, so keep it. */
 class OfflineStore(private val root: File) {
     companion object {
+        /** The pin saved song files keep their app copies under. Not shown as
+         *  a collection: the plugin reports it as `saved`, not in `pins`. */
+        const val SAVED_PIN = "saved"
+        const val SAVED_NAME = "Saved songs"
+
         @Volatile private var instance: OfflineStore? = null
         /** One store per process: the plugin and the download service must see
          *  the same in-memory index, or a pin made from the WebView would be
@@ -23,12 +28,53 @@ class OfflineStore(private val root: File) {
 
     data class Pin(val id: String, val name: String, val trackIds: List<String>, val updatedAt: Long)
 
+    /** A song saved as a file ("Save song file"): its app copy is a track of
+     *  the pin SAVED_PIN like any download, and this records the copy in
+     *  Music/Ember. `export` is "pending" until that copy is written, then
+     *  "done", "skipped" (Android 9 and older: no Music copy without a
+     *  permission) or "failed" (with `reason`). `tagged` says the app copy
+     *  itself came from the tagged file, so the Music copy needs no second
+     *  download. */
+    data class Saved(
+        val id: String,
+        val fileUrl: String,
+        val stem: String,
+        val savedAt: Long,
+        val export: String = "pending",
+        val reason: String? = null,
+        val uri: String? = null,
+        val displayName: String? = null,
+        val tagged: Boolean = false,
+        val mime: String? = null,
+    ) {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("fileUrl", fileUrl).put("stem", stem)
+            .put("savedAt", savedAt).put("export", export).put("reason", reason ?: JSONObject.NULL)
+            .put("uri", uri ?: JSONObject.NULL).put("displayName", displayName ?: JSONObject.NULL)
+            .put("tagged", tagged).put("mime", mime ?: JSONObject.NULL)
+
+        companion object {
+            fun fromJson(o: JSONObject): Saved = Saved(
+                id = o.getString("id"),
+                fileUrl = o.optString("fileUrl"),
+                stem = o.optString("stem"),
+                savedAt = o.optLong("savedAt"),
+                export = o.optString("export", "pending"),
+                reason = o.optString("reason").takeIf { !o.isNull("reason") && it.isNotEmpty() },
+                uri = o.optString("uri").takeIf { !o.isNull("uri") && it.isNotEmpty() },
+                displayName = o.optString("displayName").takeIf { !o.isNull("displayName") && it.isNotEmpty() },
+                tagged = o.optBoolean("tagged"),
+                mime = o.optString("mime").takeIf { !o.isNull("mime") && it.isNotEmpty() },
+            )
+        }
+    }
+
     private val indexFile = File(root, "index.json")
     private val audioDir = File(root, "audio")
     private val artDir = File(root, "art")
     // Insertion order matters: pending() hands the downloader work in pin order.
     private val pins = LinkedHashMap<String, Pin>()
     private val tracks = LinkedHashMap<String, JSONObject>()
+    private val saved = LinkedHashMap<String, Saved>()
 
     init {
         audioDir.mkdirs(); artDir.mkdirs()
@@ -53,7 +99,67 @@ class OfflineStore(private val root: File) {
         prune(); save()
     }
 
-    @Synchronized fun removePin(id: String) { pins.remove(id); prune(); save() }
+    @Synchronized fun removePin(id: String) {
+        pins.remove(id)
+        if (id == SAVED_PIN) saved.clear()
+        prune(); save()
+    }
+
+    // --- Saved song files ----------------------------------------------------
+
+    /** Keeps [track] as a saved song: one more track of the SAVED_PIN pin
+     *  (its app copy shares the file with any other pin listing it), and a
+     *  Music/Ember copy still to write. Saving a song already saved changes
+     *  nothing and answers the record it has. */
+    @Synchronized fun addSaved(track: JSONObject, fileUrl: String, stem: String, now: Long = System.currentTimeMillis()): Saved {
+        val id = track.getString("id")
+        saved[id]?.let { return it }
+        tracks[id] = track
+        val pin = pins[SAVED_PIN]
+        val ids = (pin?.trackIds ?: emptyList()) + id
+        pins[SAVED_PIN] = Pin(SAVED_PIN, SAVED_NAME, ids, now)
+        val entry = Saved(id, fileUrl, stem, now)
+        saved[id] = entry
+        save()
+        return entry
+    }
+
+    /** Stops keeping a saved song. Its app copy goes unless another pin lists
+     *  it; the Music/Ember copy is the caller's (PublicMusic.delete). */
+    @Synchronized fun removeSaved(id: String): Saved? {
+        val entry = saved.remove(id) ?: return null
+        val pin = pins[SAVED_PIN]
+        if (pin != null) {
+            val ids = pin.trackIds.filter { it != id }
+            if (ids.isEmpty()) pins.remove(SAVED_PIN) else pins[SAVED_PIN] = pin.copy(trackIds = ids)
+        }
+        prune(); save()
+        return entry
+    }
+
+    @Synchronized fun savedEntries(): List<Saved> = saved.values.toList()
+    @Synchronized fun savedEntry(id: String): Saved? = saved[id]
+
+    /** Saved songs whose app copy is there and whose Music copy is not
+     *  written yet, in save order. */
+    @Synchronized fun pendingExports(): List<Saved> =
+        saved.values.filter { it.export == "pending" && audioFileFor(it.id).exists() }
+
+    /** The app copy of a saved song came from its tagged file. */
+    @Synchronized fun markTagged(id: String, mime: String?) { update(id) { it.copy(tagged = true, mime = mime) } }
+    @Synchronized fun markExported(id: String, uri: String, displayName: String) {
+        update(id) { it.copy(export = "done", uri = uri, displayName = displayName, reason = null) }
+    }
+    @Synchronized fun markExportSkipped(id: String) { update(id) { it.copy(export = "skipped", reason = "old-android") } }
+    @Synchronized fun markExportFailed(id: String, reason: String) { update(id) { it.copy(export = "failed", reason = reason) } }
+    /** Try the Music copy again (Retry). */
+    @Synchronized fun resetExport(id: String) { update(id) { if (it.export == "failed") it.copy(export = "pending", reason = null) else it } }
+
+    private fun update(id: String, change: (Saved) -> Saved) {
+        val e = saved[id] ?: return
+        val next = change(e)
+        if (next != e) { saved[id] = next; save() }
+    }
 
     /** Tracks that still need their audio, in pin order: once per pin, so a
      *  track two pins share is listed under both. The downloader skips the
@@ -97,7 +203,14 @@ class OfflineStore(private val root: File) {
     /** Drop every pin and let prune() delete the files that leaves unreferenced.
      *  Clearing `tracks` first would leave prune() nothing to iterate, so every
      *  downloaded file would stay on disk with no index left to find it by. */
-    @Synchronized fun clearAll() { pins.clear(); prune(); save() }
+    @Synchronized fun clearAll(keepSaved: Boolean = true) {
+        // Saved songs are not downloads to clear: Remove in their own list is
+        // the way out (the owner asked for them never to be cleaned up).
+        val keep = if (keepSaved) pins[SAVED_PIN] else null
+        pins.clear()
+        if (keep != null) pins[SAVED_PIN] = keep else saved.clear()
+        prune(); save()
+    }
 
     /** Progress per pin for the UI: how many of its tracks have audio. */
     @Synchronized fun progress(pin: Pin): Pair<Int, Int> = pin.trackIds.count { audioFileFor(it).exists() } to pin.trackIds.size
@@ -124,6 +237,7 @@ class OfflineStore(private val root: File) {
         val json = JSONObject()
             .put("pins", JSONArray(pins.values.map { p -> JSONObject().put("id", p.id).put("name", p.name).put("trackIds", JSONArray(p.trackIds)).put("updatedAt", p.updatedAt) }))
             .put("tracks", JSONArray(tracks.values.toList()))
+            .put("saved", JSONArray(saved.values.map { it.toJson() }))
         val tmp = File(root, "index.json.tmp")
         runCatching {
             tmp.writeText(json.toString())
@@ -141,6 +255,13 @@ class OfflineStore(private val root: File) {
         for (i in 0 until ps.length()) {
             val p = ps.getJSONObject(i); val ids = p.getJSONArray("trackIds")
             pins[p.getString("id")] = Pin(p.getString("id"), p.optString("name"), (0 until ids.length()).map { ids.getString(it) }, p.optLong("updatedAt"))
+        }
+        val sv = json.optJSONArray("saved") ?: JSONArray()
+        val savedIds = pins[SAVED_PIN]?.trackIds?.toSet() ?: emptySet()
+        for (i in 0 until sv.length()) {
+            val e = runCatching { Saved.fromJson(sv.getJSONObject(i)) }.getOrNull() ?: continue
+            // A record whose song is no longer in the saved pin is stale.
+            if (e.id in savedIds) saved[e.id] = e
         }
     }
 }

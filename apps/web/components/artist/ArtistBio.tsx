@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
  * short bio looks like plain text; a long one scrolls inside the box, so the
  * page below never moves. While there is more to read the last lines fade out.
  */
-export function ArtistBio({ text }: { text: string }) {
+export function ArtistBio({ text, onPhoto = false }: { text: string; /** Over the wide photo: brighter text. */ onPhoto?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [atEnd, setAtEnd] = useState(false);
@@ -39,7 +39,9 @@ export function ArtistBio({ text }: { text: string }) {
       onScroll={measure}
       // Only a box that really scrolls is a keyboard stop.
       {...(overflows ? { tabIndex: 0, role: 'region', 'aria-label': 'About the artist' } : {})}
-      className={`max-w-2xl max-h-artist-bio overflow-y-auto text-sm leading-relaxed text-muted-foreground ${
+      className={`max-w-2xl max-h-artist-bio overflow-y-auto text-sm leading-relaxed ${
+        onPhoto ? 'text-foreground/80' : 'text-muted-foreground'
+      } ${
         overflows ? 'pr-4' : ''
       } ${overflows && !atEnd ? 'scroll-fade-bottom' : ''}`}
     >

@@ -24,7 +24,13 @@ const track = (id: string, title: string): Track => ({
 const youtubeSearch = vi.fn<(q: string, o?: unknown) => Promise<Track[]>>();
 const searchUploads = vi.fn<(pb: unknown, q: string) => Promise<Track[]>>();
 
-type Parts = { songs: Promise<Track[]>; videos: Promise<Track[]>; artists: Promise<{ id: string; name: string; artworkUrl: string | null }[]> };
+type Album = { id: string; title: string; artist: string; artistId?: string | null; year?: number | null; artworkUrl: string | null };
+type Parts = {
+  songs: Promise<Track[]>;
+  videos: Promise<Track[]>;
+  artists: Promise<{ id: string; name: string; artworkUrl: string | null }[]>;
+  albums: Promise<Album[]>;
+};
 const searchTrackParts = vi.fn<(q: string, o?: unknown) => Parts>();
 vi.mock('@/lib/sources/youtube', () => ({
   searchTracks: (q: string, o?: unknown) => youtubeSearch(q, o),
@@ -123,8 +129,13 @@ const streamRequest = (q: string) =>
 /** Every line of a streamed answer, parsed. */
 async function lines(res: Response) {
   const text = await res.text();
-  return text.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; tracks?: Track[]; artists?: unknown[]; status?: number });
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { type: string; tracks?: Track[]; artists?: unknown[]; albums?: unknown[]; status?: number });
 }
+
+const ALBUM: Album = { id: 'MPREb_1', title: 'Revival', artist: 'Eminem', artistId: 'UC2', year: 2017, artworkUrl: null };
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -141,15 +152,17 @@ describe('GET /api/search?stream=1', () => {
       songs: Promise.resolve([track('youtube:aaaaaaaaaaa', 'Song')]),
       videos: Promise.resolve([track('youtube:bbbbbbbbbbb', 'Video')]),
       artists: Promise.resolve([{ id: 'UC1', name: 'Demetori', artworkUrl: null }]),
+      albums: Promise.resolve([ALBUM]),
     });
     const res = await GET(streamRequest('demetori'), undefined as never);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/ndjson/);
     const got = await lines(res);
-    expect(got.map((l) => l.type)).toEqual(['uploads', 'artists', 'songs', 'videos', 'done']);
+    expect(got.map((l) => l.type)).toEqual(['uploads', 'albums', 'artists', 'songs', 'videos', 'done']);
     expect(got[0].tracks?.map((t) => t.id)).toEqual(['upload:u1']);
-    expect(got[1].artists).toEqual([{ id: 'UC1', name: 'Demetori', artworkUrl: null }]);
-    expect(got[3].tracks?.map((t) => t.id)).toEqual(['youtube:bbbbbbbbbbb']);
+    expect(got[1].albums).toEqual([ALBUM]);
+    expect(got[2].artists).toEqual([{ id: 'UC1', name: 'Demetori', artworkUrl: null }]);
+    expect(got[4].tracks?.map((t) => t.id)).toEqual(['youtube:bbbbbbbbbbb']);
     expect(youtubeSearch).not.toHaveBeenCalled();
   });
 
@@ -160,6 +173,7 @@ describe('GET /api/search?stream=1', () => {
       songs: Promise.resolve([track('youtube:aaaaaaaaaaa', 'Song')]),
       videos: videos.promise,
       artists: Promise.resolve([]),
+      albums: Promise.resolve([]),
     });
     const res = await GET(streamRequest('song'), undefined as never);
     const reader = res.body!.getReader();
@@ -187,7 +201,7 @@ describe('GET /api/search?stream=1', () => {
     });
     searchTrackParts.mockImplementation(() => {
       expect(uploadsAsked).toBe(false);
-      return { songs: Promise.resolve([]), videos: Promise.resolve([]), artists: Promise.resolve([]) };
+      return { songs: Promise.resolve([]), videos: Promise.resolve([]), artists: Promise.resolve([]), albums: Promise.resolve([]) };
     });
     await lines(await GET(streamRequest('order'), undefined as never));
     expect(searchTrackParts).toHaveBeenCalledWith('order', { limit: 30 });
@@ -200,11 +214,46 @@ describe('GET /api/search?stream=1', () => {
       songs: Promise.reject(failure),
       videos: Promise.reject(failure),
       artists: Promise.resolve([]),
+      albums: Promise.reject(failure),
     });
     const got = await lines(await GET(streamRequest('Mine'), undefined as never));
-    expect(got.map((l) => l.type)).toEqual(['uploads', 'artists', 'songs', 'videos', 'error', 'done']);
+    expect(got.map((l) => l.type)).toEqual(['uploads', 'albums', 'artists', 'songs', 'videos', 'error', 'done']);
     expect(got[0].tracks).toHaveLength(1);
-    expect(got[4]).toMatchObject({ status: 502 });
+    expect(got[5]).toMatchObject({ status: 502 });
+  });
+
+  it('an album search failing is an empty Albums line: songs still come, and no error', async () => {
+    searchUploads.mockResolvedValue([]);
+    const parts: Parts = {
+      songs: Promise.resolve([track('youtube:aaaaaaaaaaa', 'Song')]),
+      videos: Promise.resolve([]),
+      artists: Promise.resolve([]),
+      albums: Promise.reject(new Error('albums broke')),
+    };
+    parts.albums.catch(() => {});
+    searchTrackParts.mockReturnValue(parts);
+    const got = await lines(await GET(streamRequest('song'), undefined as never));
+    expect(got.map((l) => l.type)).toEqual(['uploads', 'albums', 'artists', 'songs', 'videos', 'done']);
+    expect(got[1].albums).toEqual([]);
+    expect(got[3].tracks?.map((t) => t.id)).toEqual(['youtube:aaaaaaaaaaa']);
+  });
+
+  it('albums still running never hold the songs back for long', async () => {
+    searchUploads.mockResolvedValue([]);
+    const albums = deferred<Album[]>();
+    searchTrackParts.mockReturnValue({
+      songs: Promise.resolve([track('youtube:aaaaaaaaaaa', 'Song')]),
+      videos: Promise.resolve([]),
+      artists: Promise.resolve([]),
+      albums: albums.promise,
+    });
+    const started = Date.now();
+    const got = await lines(await GET(streamRequest('slow albums'), undefined as never));
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(got.map((l) => l.type)).toEqual(['uploads', 'albums', 'artists', 'songs', 'videos', 'done']);
+    expect(got[1].albums).toEqual([]);
+    expect(got[3].tracks).toHaveLength(1);
+    albums.resolve([ALBUM]);
   });
 
   it('still refuses an over-long query and still rate limits before streaming', async () => {

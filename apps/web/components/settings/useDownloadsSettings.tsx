@@ -12,6 +12,7 @@ import { QK } from '@/hooks/useLibrary';
 import { useAutoCacheStore } from '@/stores/useAutoCacheStore';
 import type { PinStatus } from '@/lib/offlineNative';
 import type { Track } from '@/types/track';
+import { savedBytesOutsideDownloads } from '@/lib/saveFile';
 
 /* Settings > Downloads, shared by the phone page (app/(app)/settings/
  * downloads) and the desktop rows section (components/settings/desktop):
@@ -47,6 +48,10 @@ export function useDownloadsSettings() {
   const cacheBytes = useAutoCacheStore((s) => s.stats.bytes);
   const native = useNativeOfflinePresent();
   const count = native ? pins.length : downloaded.length;
+  // Saved song files are downloads too (never the cache); on desktop they
+  // live outside browser storage, so their bytes come on top.
+  const saved = useOfflineStore((s) => s.saved);
+  const downloadsBytes = totalBytes + savedBytesOutsideDownloads(saved, native);
 
   // Native: the plugin re-queues the pin's failed tracks itself from its own
   // index, no track list from JS needed. Browser storage has no such call, so
@@ -79,17 +84,18 @@ export function useDownloadsSettings() {
     }
   };
 
-  return { pins, totalBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear };
+  return { pins, totalBytes, downloadsBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear };
 }
 
 /** "Clear all downloads?", asked before every offline pin is removed. */
 export function ClearDownloadsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const hasSaved = useOfflineStore((s) => s.saved.length > 0);
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Clear all downloads?"
-      description="This removes every offline-pinned playlist from this device. The originals on the server are untouched."
+      description={`This removes every offline-pinned playlist from this device. The originals on the server are untouched.${hasSaved ? ' Saved songs stay: remove them one by one under Saved songs.' : ''}`}
       confirmLabel="Clear downloads"
       variant="destructive"
       onConfirm={async () => {

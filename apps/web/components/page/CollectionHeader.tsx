@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { CollectionCover, type CollectionCoverProps } from '@/components/primitives/CollectionCover';
 import { MarqueeText } from '@/components/player/MarqueeText';
-import { Eyebrow } from '@/components/page/Eyebrow';
+import { EyebrowTrail } from '@/components/page/EyebrowTrail';
+import type { TrailFacts } from '@/lib/nav';
 import { cn } from '@/lib/utils';
 
 export type CollectionHeaderVariant = 'collection' | 'album' | 'artist';
@@ -18,6 +19,8 @@ export const HEADER_VARIANTS: Record<CollectionHeaderVariant, { cover: string; r
 
 export interface CollectionHeaderProps {
   eyebrow: string;
+  /** The artist and album this page sits under, for the eyebrow trail. */
+  trail?: TrailFacts;
   title: string;
   /** Joined with " · ". Nodes are allowed so a page can link the artist. */
   meta: ReactNode[];
@@ -34,6 +37,9 @@ export interface CollectionHeaderProps {
   /** One line that scrolls when the title does not fit (the song page),
    *  instead of wrapping over up to three lines. */
   marqueeTitle?: boolean;
+  /** A picture behind the whole header (the artist page's wide photo). It
+   *  takes the cover's place, so the text starts at the left edge. */
+  backdrop?: ReactNode;
   children?: ReactNode;
 }
 
@@ -58,6 +64,7 @@ export const HEADER_CLASSES = {
  *  cover on desktop (md:flex-row items-end). */
 export function CollectionHeader({
   eyebrow,
+  trail,
   title,
   meta,
   cover,
@@ -68,6 +75,7 @@ export function CollectionHeader({
   description,
   belowTitle,
   marqueeTitle = false,
+  backdrop,
   children,
 }: CollectionHeaderProps) {
   const v = HEADER_VARIANTS[variant];
@@ -75,8 +83,10 @@ export function CollectionHeader({
   const coverClassName = cn('h-full w-full', v.radius);
 
   return (
-    <div className={cn(HEADER_CLASSES.root, 'relative isolate')} data-testid="collection-header">
-      {onCoverClick ? (
+    <div className={cn(HEADER_CLASSES.root, 'relative isolate', backdrop && 'md:min-h-art-xl')} data-testid="collection-header">
+      {backdrop ? (
+        backdrop
+      ) : onCoverClick ? (
         <button
           type="button"
           onClick={onCoverClick}
@@ -99,7 +109,7 @@ export function CollectionHeader({
         </div>
       )}
       <div className={v.text || undefined}>
-        <Eyebrow>{eyebrow}</Eyebrow>
+        <EyebrowTrail eyebrow={eyebrow} facts={trail} title={title} />
         <h1
           className={cn(
             'text-hero-title',

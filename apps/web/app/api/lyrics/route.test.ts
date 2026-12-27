@@ -40,6 +40,21 @@ describe('GET /api/lyrics', () => {
   });
 });
 
+describe('GET /api/lyrics, a rejected match', () => {
+  it('answers 200 with the "none" state when no candidate was this song', async () => {
+    getLyrics.mockResolvedValue({ lyrics: null, source: 'none', url: null });
+    const res = await call('title=You%20Are%20My%20Destiny&artist=Paul%20Anka&durationSec=140');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lyrics: null, source: 'none', url: null });
+  });
+
+  it('passes a matched answer through untouched', async () => {
+    const hit = { lyrics: 'words', source: 'lrclib', url: null, synced: [{ time: 1, text: 'words' }] };
+    getLyrics.mockResolvedValue(hit);
+    expect(await (await call('title=Song&artist=Band')).json()).toEqual(hit);
+  });
+});
+
 describe('GET /api/lyrics rate limit', () => {
   /** getLyrics as it behaves when the answer needs the Genius helper. */
   const viaHelper = async (_t: string, _a: string, _d: unknown, opts?: { beforeHelper?: () => void }) => {

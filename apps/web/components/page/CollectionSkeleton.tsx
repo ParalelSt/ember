@@ -26,7 +26,8 @@ export function CollectionSkeleton({ variant = 'collection', rows = 5 }: Collect
   return (
     <div className="flex flex-col gap-stack">
       <div className={HEADER_CLASSES.root} data-testid="skeleton-header">
-        <Skeleton className={cn('shrink-0', v.cover, v.radius)} />
+        {/* A desktop artist page has a wide photo behind the text, no cover. */}
+        <Skeleton className={cn('shrink-0', v.cover, v.radius, variant === 'artist' && 'md:hidden')} />
         <div className="min-w-0 w-full max-w-sm">
           <Skeleton className="h-3 w-16" />
           <Skeleton className={cn('h-8 w-2/3', HEADER_CLASSES.title)} />

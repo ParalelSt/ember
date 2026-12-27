@@ -10,6 +10,7 @@ vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
 
 const api = vi.hoisted(() => ({
   listLikes: vi.fn(),
+  listLikeIds: vi.fn(),
   like: vi.fn(),
   unlike: vi.fn(),
 }));
@@ -55,7 +56,7 @@ function setup(track: Track | null) {
 beforeEach(() => {
   auth.user = { id: 'u1' };
   vi.clearAllMocks();
-  api.listLikes.mockResolvedValue({ tracks: [likedTrack] });
+  api.listLikeIds.mockResolvedValue({ ids: [likedTrack.id] });
   api.like.mockResolvedValue({ ok: true });
   api.unlike.mockResolvedValue({ ok: true });
 });
@@ -63,7 +64,7 @@ beforeEach(() => {
 describe('useLikeToggle', () => {
   it('does not count a look-alike variant as liked', async () => {
     const { result } = setup(variant);
-    await waitFor(() => expect(api.listLikes).toHaveBeenCalled());
+    await waitFor(() => expect(api.listLikeIds).toHaveBeenCalled());
     expect(result.current.liked).toBe(false);
   });
 
@@ -77,7 +78,7 @@ describe('useLikeToggle', () => {
 
   it('likes a look-alike variant as its own track', async () => {
     const { result } = setup(variant);
-    await waitFor(() => expect(api.listLikes).toHaveBeenCalled());
+    await waitFor(() => expect(api.listLikeIds).toHaveBeenCalled());
     await act(async () => { result.current.toggle(); });
     await waitFor(() => expect(api.like).toHaveBeenCalledWith(variant));
     expect(api.unlike).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ describe('useLikeToggle', () => {
   it('likes a track with no liked variant', async () => {
     const other = makeTrack({ id: 'youtube:c3', sourceId: 'c3', title: 'Second Wind' });
     const { result } = setup(other);
-    await waitFor(() => expect(api.listLikes).toHaveBeenCalled());
+    await waitFor(() => expect(api.listLikeIds).toHaveBeenCalled());
     expect(result.current.liked).toBe(false);
 
     await act(async () => { result.current.toggle(); });
@@ -124,7 +125,7 @@ const plain = tr('youtube:plain', 'Song');
 const official = tr('youtube:vid', 'Song (Official Video)');
 
 describe('the like rule is exact track id only', () => {
-  beforeEach(() => { api.listLikes.mockResolvedValue({ tracks: [slowed, plain] }); });
+  beforeEach(() => { api.listLikeIds.mockResolvedValue({ ids: [slowed.id, plain.id] }); });
 
   it('lights the heart for the exact liked id', async () => {
     const { result } = renderHook(() => useLikeToggle(slowed), { wrapper });
@@ -156,7 +157,7 @@ describe('useLikeRule offline', () => {
   it('a heart offline says it needs a connection and sends nothing', async () => {
     const { setConnectivity, resetConnectivityForTests } = await import('@/stores/useConnectivity');
     const { OFFLINE_LIKE_MESSAGE } = await import('./useLikeToggle');
-    api.listLikes.mockResolvedValue({ tracks: [] });
+    api.listLikeIds.mockResolvedValue({ ids: [] });
     const { result } = renderHook(() => useLikeRule(), { wrapper });
     act(() => setConnectivity('offline'));
     toast.message.mockClear();

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { AddToPlaylistMenu, useAddMenuSlot } from './AddToPlaylistMenu';
 import { canShare, shareTrack } from '../ShareButton';
-import { ArtistIcon, BlockIcon, CloseIcon, MusicIcon, QueueIcon, RadioIcon, RefreshIcon, ShareIcon, TrashIcon } from '@/components/icons';
+import { ArtistIcon, BlockIcon, CloseIcon, DownloadIcon, MusicIcon, QueueIcon, RadioIcon, RefreshIcon, ShareIcon, TrashIcon } from '@/components/icons';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useBlockedTracks } from '@/hooks/useBlockedTracks';
 import { ActionSheetItem, type MenuAction } from '@/components/ui/action-sheet';
@@ -13,6 +13,7 @@ import { addToQueue } from '@/lib/playback/addToQueue';
 import { isLiveTrack } from '@/lib/radio/station';
 import { isUnavailable } from '@/lib/playback/queueNav';
 import { artistPageHref, songPageHref } from '@/lib/songPage';
+import { useSaveSongFile } from '@/hooks/useSaveSongFile';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/track';
 
@@ -86,6 +87,7 @@ function TrackMenuRowActions({
   const { isBlocked, block, unblock } = useBlockedTracks();
   const { shape, run } = useAddMenuSlot();
   const blocked = isBlocked(track);
+  const saveItems = useSaveSongFile(track);
 
   // Blocked: never in radio, mixes or recommendations again (owner request
   // 2026-10-22). The song still plays when picked by hand.
@@ -128,6 +130,7 @@ function TrackMenuRowActions({
     ...(songHref ? [{ key: 'song', label: 'Go to song', icon: MusicIcon, onSelect: go, href: songHref }] : []),
     ...(artistHref ? [{ key: 'artist', label: 'Go to artist', icon: ArtistIcon, onSelect: go, href: artistHref }] : []),
     ...(canShare(track) ? [{ key: 'share', label: 'Share', icon: ShareIcon, onSelect: () => void shareTrack(track) }] : []),
+    ...saveItems.map((i) => ({ ...i, icon: DownloadIcon })),
     ...(onRematch ? [{ key: 'rematch', label: 'Wrong song? Re-match', icon: RefreshIcon, onSelect: onRematch }] : []),
     ...(user ? [{ key: 'block', label: blocked ? 'Unblock song' : 'Block song', icon: BlockIcon, onSelect: toggleBlock }] : []),
     ...(remove && (removeStyle === 'R1' || removeStyle === 'R2') ? [remove] : []),

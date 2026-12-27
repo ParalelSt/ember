@@ -1,8 +1,16 @@
 package app.ember.music
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.webkit.CookieManager
+import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
@@ -10,8 +18,10 @@ import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import org.json.JSONObject
+import java.io.IOException
 
 /** The web UI's handle on offline downloads: pin lists, read status, clear.
  *  Every change is also pushed as an `offline` event so the UI never polls.
@@ -90,7 +100,9 @@ class EmberOfflinePlugin : Plugin() {
 
     private fun status(progress: JSONObject? = OfflineDownloadService.current): JSObject {
         val pins = JSArray()
-        for (p in store.pins()) {
+        // Saved song files are not a collection: their pin is reported as
+        // `saved` below, never among the pins.
+        for (p in store.pins().filter { it.id != OfflineStore.SAVED_PIN }) {
             val (done, total) = store.progress(p)
             pins.put(JSObject().put("id", p.id).put("name", p.name).put("total", total).put("done", done)
                 .put("failed", OfflineDownloadService.failed[p.id]?.size ?: 0)
@@ -110,11 +122,118 @@ class EmberOfflinePlugin : Plugin() {
         val art = JSObject()
         store.artFiles().forEach { (id, f) -> art.put(id, f.absolutePath) }
         val out = JSObject().put("pins", pins).put("trackFiles", files).put("artFiles", art).put("totalBytes", store.totalBytes())
+            .put("saved", savedStatus(store, OfflineDownloadService.failed[OfflineStore.SAVED_PIN], OfflineDownloadService.failedReason[OfflineStore.SAVED_PIN]))
         if (progress != null) out.put("progress", JSObject(progress.toString()))
         return out
     }
 
     @PluginMethod fun status(call: PluginCall) = call.resolve(status())
+
+    /** "Save song file": keeps the song for Ember (pin SAVED_PIN, downloaded
+     *  from `fileUrl`, the tagged file) and puts a copy in Music/Ember named
+     *  `fileName` plus the extension of what the host sends. No permission
+     *  prompt: MediaStore needs none for the app's own files. */
+    @PluginMethod fun save(call: PluginCall) {
+        val track = runCatching { call.getObject("track") }.getOrNull() ?: return reject(call, "save", "track required")
+        val id = track.optString("id").ifEmpty { return reject(call, "save", "track id required") }
+        val fileUrl = call.getString("fileUrl") ?: return reject(call, "save", "fileUrl required")
+        if (!SongFile.isHostRoute(fileUrl)) return reject(call, "save", "fileUrl must be the host's file route")
+        val stem = call.getString("fileName") ?: track.optString("title")
+        if (store.savedEntry(id) == null && !hasRoomToSave(context.filesDir)) return reject(call, "save", "Not enough space")
+        OfflineDownloadService.cancelled.remove(OfflineStore.SAVED_PIN)
+        OfflineDownloadService.failed[OfflineStore.SAVED_PIN]?.remove(id)
+        clearSavedReasonIfDone()
+        if (!saving(call, "save") { store.addSaved(JSONObject(track.toString()), fileUrl, stem) }) return
+        OfflineDownloadService.start(context)
+        call.resolve(status()); notifyListeners("offline", status())
+    }
+
+    /** "Download file": the system's "Save as" screen, then the tagged file
+     *  at `fileUrl` to the place picked there. The file is the user's: Ember
+     *  keeps no record of it. Resolves `{ saved, name }`, or `{ cancelled }`
+     *  when the user picked nothing. */
+    @PluginMethod fun saveAs(call: PluginCall) {
+        val fileUrl = call.getString("fileUrl") ?: return reject(call, "saveAs", "fileUrl required")
+        if (!SongFile.isHostRoute(fileUrl)) return reject(call, "saveAs", "fileUrl must be the host's file route")
+        val stem = call.getString("fileName") ?: runCatching { call.getObject("track") }.getOrNull()?.optString("title").orEmpty()
+        try {
+            startActivityForResult(call, SongFile.saveAsIntent(stem, call.getString("mime")), "saveAsPicked")
+        } catch (e: ActivityNotFoundException) {
+            reject(call, "saveAs", "no app on this phone can choose where to save")
+        }
+    }
+
+    /** Public and not `internal`: Capacitor finds it by its plain name. The
+     *  call is null when the app was restarted under the "Save as" screen and
+     *  Capacitor could not restore it; a restored one still has its data, but
+     *  the page that asked is gone and hears nothing. */
+    @ActivityCallback
+    fun saveAsPicked(call: PluginCall?, result: ActivityResult) {
+        val uri = result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK }
+        if (uri == null) { call?.resolve(JSObject().put("cancelled", true)); return }
+        val ctx = context.applicationContext
+        val fileUrl = call?.getString("fileUrl")?.takeIf(SongFile::isHostRoute)
+        Thread {
+            // The screen made an empty file, or the user chose to replace one
+            // of theirs: that one goes only once writing over it has begun.
+            var mayDelete = runCatching { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize == 0L } }.getOrNull() == true
+            val failed = if (fileUrl == null) "http" else {
+                val baseUrl = ServerConfig.baseUrl(ctx)
+                val api = ServerApi(baseUrl) { CookieManager.getInstance().getCookie(baseUrl) }
+                SongFile.copyTo(api.http, baseUrl + fileUrl) {
+                    val out = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream for the picked file")
+                    mayDelete = true
+                    out
+                }
+            }
+            if (failed == null) {
+                call?.resolve(JSObject().put("saved", true).put("name", pickedName(ctx, uri)))
+            } else {
+                if (mayDelete) runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
+                if (call != null) reject(call, "saveAs", SongFile.message(failed))
+            }
+        }.start()
+    }
+
+    /** The name the picked file has now (the user may have changed it). */
+    private fun pickedName(ctx: Context, uri: Uri): String? = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    /** Stops keeping a saved song; `deleteFile` also deletes its copy in
+     *  Music/Ember (one the app wrote; after a reinstall it may not be the
+     *  app's any more, and then it stays). */
+    @PluginMethod fun removeSaved(call: PluginCall) {
+        val id = call.getString("id") ?: return reject(call, "removeSaved", "id required")
+        val deleteFile = call.getBoolean("deleteFile", false) == true
+        var removed: OfflineStore.Saved? = null
+        if (!saving(call, "removeSaved") { removed = store.removeSaved(id) }) return
+        OfflineDownloadService.failed[OfflineStore.SAVED_PIN]?.remove(id)
+        clearSavedReasonIfDone()
+        val uri = removed?.uri
+        if (deleteFile && uri != null) PublicMusic.delete(context, uri)
+        call.resolve(status()); notifyListeners("offline", status())
+    }
+
+    /** Tries a failed saved song again: its app copy, its Music copy, or both. */
+    @PluginMethod fun retrySaved(call: PluginCall) {
+        val id = call.getString("id") ?: return reject(call, "retrySaved", "id required")
+        if (store.savedEntry(id) == null) return reject(call, "retrySaved", "not saved")
+        OfflineDownloadService.cancelled.remove(OfflineStore.SAVED_PIN)
+        OfflineDownloadService.failed[OfflineStore.SAVED_PIN]?.remove(id)
+        clearSavedReasonIfDone()
+        if (!saving(call, "retrySaved") { store.resetExport(id) }) return
+        OfflineDownloadService.start(context)
+        call.resolve(status()); notifyListeners("offline", status())
+    }
+
+    private fun clearSavedReasonIfDone() {
+        if (OfflineDownloadService.failed[OfflineStore.SAVED_PIN].isNullOrEmpty()) {
+            OfflineDownloadService.failed.remove(OfflineStore.SAVED_PIN)
+            OfflineDownloadService.failedReason.remove(OfflineStore.SAVED_PIN)
+        }
+    }
 
     /** The track JSON of one pin, in pin order. `status()` deliberately carries
      *  only ids and file paths, so the cold-start page (public/offline.html) has
@@ -187,9 +306,11 @@ class EmberOfflinePlugin : Plugin() {
     }
 
     @PluginMethod fun clearAll(call: PluginCall) {
-        store.pins().forEach { OfflineDownloadService.cancelled.add(it.id) }
-        if (!saving(call, "clearAll") { store.clearAll() }) return
-        OfflineDownloadService.failed.clear(); OfflineDownloadService.failedReason.clear()
+        // Saved songs stay (Remove in their own list is the way out).
+        store.pins().filter { it.id != OfflineStore.SAVED_PIN }.forEach { OfflineDownloadService.cancelled.add(it.id) }
+        if (!saving(call, "clearAll") { store.clearAll(keepSaved = true) }) return
+        OfflineDownloadService.failed.keys.retainAll(setOf(OfflineStore.SAVED_PIN))
+        OfflineDownloadService.failedReason.keys.retainAll(setOf(OfflineStore.SAVED_PIN))
         call.resolve(status()); notifyListeners("offline", status())
     }
 

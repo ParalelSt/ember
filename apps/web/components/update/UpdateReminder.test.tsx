@@ -186,6 +186,20 @@ describe('UpdateReminder', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('a tap does not capture the pointer, so Chromium sends the click to Update (Windows app bug)', () => {
+    render(<UpdateReminder />);
+    offer();
+    const bar = screen.getByTestId('update-reminder');
+    const capture = vi.fn();
+    bar.setPointerCapture = capture;
+    fireEvent.pointerDown(screen.getByTestId('update-reminder-action'), { clientX: 200, pointerId: 1 });
+    fireEvent.pointerMove(bar, { clientX: 202, pointerId: 1 });
+    expect(capture).not.toHaveBeenCalled();
+    // A real drag still captures, so the swipe keeps following the pointer.
+    fireEvent.pointerMove(bar, { clientX: 260, pointerId: 1 });
+    expect(capture).toHaveBeenCalledWith(1);
+  });
+
   it('Escape hides it', () => {
     render(<UpdateReminder />);
     offer();

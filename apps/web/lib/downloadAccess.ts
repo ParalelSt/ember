@@ -42,3 +42,43 @@ export function newFetchLimitResponse(userId: string): Response | null {
   recordRateLimitHit(hourKey, NEW_FETCH_LIMITS.hour);
   return null;
 }
+
+/** "Save song file" per member (lib/saveFile): each one is a file built
+ *  with ffmpeg and a whole song sent, so a budget of its own beside the
+ *  new-fetch one (which a save of a song not on the host spends too). */
+export const SAVE_FILE_LIMITS = {
+  hour: { windowMs: 60 * 60_000, max: 30 },
+  day: { windowMs: 24 * 60 * 60_000, max: 200 },
+} satisfies Record<string, RateLimitConfig>;
+
+/** Songs a member was charged for, and when: asking for the same song
+ *  again within the hour (a retry, the client polling a slow build) is not
+ *  another save. */
+const SAVE_CHARGES_KEY = Symbol.for('ember.saveFileCharges');
+const saveCharges: Map<string, number> = ((globalThis as Record<symbol, unknown>)[SAVE_CHARGES_KEY] ??= new Map<string, number>()) as Map<string, number>;
+
+/** 429 when this member is over either save window, else null (and the
+ *  save is counted in both, once per song per hour). */
+export function saveFileLimitResponse(userId: string, songId: string): Response | null {
+  const now = Date.now();
+  const chargeKey = `${userId}\u0000${songId}`;
+  const charged = saveCharges.get(chargeKey);
+  if (charged !== undefined && now - charged < SAVE_FILE_LIMITS.hour.windowMs) return null;
+  const dayKey = `save-file:d:${userId}`;
+  if (!checkRateLimit(dayKey, SAVE_FILE_LIMITS.day, { consume: false }).ok) {
+    return rateLimitResponse(dayKey, SAVE_FILE_LIMITS.day, { consume: false });
+  }
+  const hour = rateLimitResponse(`save-file:h:${userId}`, SAVE_FILE_LIMITS.hour);
+  if (hour) return hour;
+  recordRateLimitHit(dayKey, SAVE_FILE_LIMITS.day);
+  if (saveCharges.size > 10_000) {
+    for (const [k, at] of saveCharges) if (now - at >= SAVE_FILE_LIMITS.hour.windowMs) saveCharges.delete(k);
+  }
+  saveCharges.set(chargeKey, now);
+  return null;
+}
+
+/** Tests only. */
+export function _resetSaveCharges(): void {
+  saveCharges.clear();
+}

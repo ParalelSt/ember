@@ -4,7 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SearchPage from './page';
 import { markPopForTest, resetScrollMemory } from '@/hooks/useScrollMemory';
+import { requestScrollRestore } from '@/lib/scrollRequest';
+import { getTrailOrigin, notePathname, resetInAppHistory } from '@/lib/inAppHistory';
 import type { Track } from '@/types/track';
+
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
 
 // next/link reads the app router context, which no test renders (see
 // components/OnlineOnly.test.tsx).
@@ -22,6 +27,9 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/lib/useOnline', () => ({ useOnline: () => true }));
+
+const desktop = vi.hoisted(() => ({ value: false }));
+vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => desktop.value }));
 
 vi.mock('@/hooks/useVoiceSearch', () => ({
   useVoiceSearch: () => ({ supported: false, listening: false, toggle: vi.fn() }),
@@ -53,24 +61,33 @@ vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions 
 const recents = vi.hoisted(() => ({
   tracks: [] as Track[],
   removeMutate: vi.fn(),
+  clearMutate: vi.fn(),
   addMutate: vi.fn(),
 }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // The UI reads the streamed search; here it streams whatever the one-shot
 // `api.search` mock answers, as one chunk (what an older server sends).
 const api = vi.hoisted(() => {
   const search = vi.fn();
-  return {
+  const mock = {
     search,
-    searchStream: async function* (q: string) {
+    /** Set to stream these chunks instead (a current server's answer). */
+    chunks: null as import('@/lib/search/types').SearchChunk[] | null,
+    searchStream: async function* (q: string): AsyncGenerator<import('@/lib/search/types').SearchChunk> {
+      if (mock.chunks) {
+        yield* mock.chunks;
+        return;
+      }
       yield { type: 'legacy' as const, tracks: (await search(q)).tracks };
     },
   };
+  return mock;
 });
 vi.mock('@/lib/api', () => ({ api }));
 
@@ -102,6 +119,8 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.chunks = null;
+  desktop.value = false;
   recents.tracks = [];
   searchParams.value = new URLSearchParams();
   resetScrollMemory();
@@ -153,6 +172,21 @@ describe('SearchPage', () => {
     expect(screen.getByRole('button', { name: 'More for Midnight Drive' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove from recent searches' }));
     expect(recents.removeMutate).toHaveBeenCalledWith(track.id);
+  });
+
+  it('shows Clear all next to the recent searches heading and clears once confirmed', async () => {
+    recents.tracks = [makeTrack()];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(recents.clearMutate).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(recents.clearMutate).toHaveBeenCalledTimes(1));
+  });
+
+  it('hides Clear all when there are no recent searches', () => {
+    recents.tracks = [];
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
   });
 
   it('scrolls a long recent-searches title instead of cutting it off', () => {
@@ -321,5 +355,71 @@ describe('SearchPage scroll memory', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(scroller.scrollTop).toBe(0);
     scroller.remove();
+  });
+
+  it('leaving with a result starts a trip at this search; its crumb brings the page back at the same spot', async () => {
+    resetInAppHistory();
+    searchParams.value = new URLSearchParams({ q: 'toxic' });
+    const { scroller, setTop } = withScroller();
+    const first = renderPage();
+    setTop(480);
+    first.unmount();
+    notePathname('/album/tox');
+    expect(getTrailOrigin()).toEqual({ kind: 'search', query: 'toxic', from: 'page', scrollTop: 480 });
+
+    // The crumb (components/nav/CrumbStrip) asks for this URL as it was.
+    scroller.scrollTop = 0;
+    requestScrollRestore('/search?q=toxic', 480);
+    renderPage();
+    await waitFor(() => expect(scroller.scrollTop).toBe(480));
+    scroller.remove();
+    resetInAppHistory();
+  });
+});
+
+// Albums (owner's picks, 2026-12-24): their own section between Artists and
+// Songs, a grid of square covers, 2 across on a phone and 4 on a desktop
+// window, 4 then "Show all".
+describe('SearchPage: albums', () => {
+  const albums = Array.from({ length: 6 }, (_, i) => ({
+    id: `MPREb_${i + 1}`,
+    title: `Record ${i + 1}`,
+    artist: 'The Nulls',
+    artistId: 'art1',
+    year: 2010 + i,
+    artworkUrl: null,
+  }));
+  const stream = () => {
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums },
+      { type: 'artists', artists: [{ id: 'art1', name: 'The Nulls', artworkUrl: null }] },
+      { type: 'songs', tracks: [makeTrack()] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+  };
+
+  it.each([
+    [false, 'grid-cols-2'],
+    [true, 'grid-cols-4'],
+  ])('desktop=%s: %s, 4 covers then Show all, each opening its album page', async (isDesktop, columns) => {
+    desktop.value = isDesktop;
+    stream();
+    searchParams.value = new URLSearchParams('q=nulls');
+    renderPage();
+    const section = await screen.findByTestId('search-albums');
+    expect(section.querySelector(`.${columns}`)).not.toBeNull();
+    const cards = screen.getAllByTestId('search-album-card');
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toHaveAttribute('href', '/album/MPREb_1');
+    expect(cards[0]).toHaveTextContent('The Nulls · 2010');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getAllByTestId('search-album-card')).toHaveLength(6);
+    // Between the artists and the songs.
+    const artists = screen.getByTestId('search-artists');
+    const song = screen.getAllByText('Midnight Drive')[0];
+    expect(artists.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(song) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

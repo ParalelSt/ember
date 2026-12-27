@@ -46,7 +46,8 @@ class OfflineDownloadService : Service() {
         fun resumePending(ctx: Context, store: OfflineStore) {
             // Work a drain would actually take: not what this process already
             // gave up on (that waits for Retry), not a cancelled pin.
-            val work = store.pending().any { (pinId, t) -> pinId !in cancelled && failed[pinId]?.contains(t.getString("id")) != true }
+            val work = store.pending().any { (pinId, t) -> pinId !in cancelled && failed[pinId]?.contains(t.getString("id")) != true } ||
+                store.pendingExports().isNotEmpty()
             if (!work) return
             runCatching { start(ctx) }.onFailure {
                 NativeLog.warn("offline", "could not resume pending downloads: " + (it.message ?: it.javaClass.simpleName))
@@ -179,6 +180,10 @@ class OfflineDownloadService : Service() {
                 },
                 saved = { id -> MediaCache.dropDownloaded(MediaCache.shared(this), { it == id }) },
                 audioUrl = { DataSaver.url(it, dataSaver) },
+                // Saved song files: a copy in Music/Ember, where the phone
+                // allows it without a permission (Android 10 and newer).
+                publish = if (PublicMusic.supported()) { name, mime, src -> PublicMusic.write(this, name, mime, src) } else null,
+                unpublish = { uri -> PublicMusic.delete(this, uri) },
             ).drain()
         } finally {
             locks.release()

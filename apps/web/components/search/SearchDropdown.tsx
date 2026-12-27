@@ -170,9 +170,20 @@ export function SearchDropdown({ open, onClose, field, body, leading }: SearchDr
             <div
               data-testid="search-dropdown"
               style={PANEL_MAX_H}
-              className="absolute inset-x-0 top-full z-30 mt-cluster flex flex-col overflow-y-auto rounded-xl bg-popover p-block text-sm text-popover-foreground shadow-soft ring-1 ring-foreground/10"
+              className="absolute inset-x-0 top-full z-30 mt-cluster flex flex-col overflow-hidden rounded-xl bg-popover py-block text-sm text-popover-foreground shadow-soft ring-1 ring-foreground/10"
             >
-              {body}
+              {/* The list scrolls in here, not on the rounded box, so the
+                  scrollbar stays on the straight part of the edge instead of
+                  running into the corners. */}
+              <div
+                data-testid="search-dropdown-scroll"
+                // 8px each side of the rows (rowStyles QUICK_PAD adds the rest).
+                // Where the scrollbar is our 6px one, it takes the right
+                // side's 8px (2px margin + 6px bar), always reserved.
+                className="scrollbar-no-arrows flex min-h-0 flex-1 flex-col overflow-y-auto px-cluster supports-[selector(::-webkit-scrollbar)]:mr-[2px] supports-[selector(::-webkit-scrollbar)]:pr-0 supports-[selector(::-webkit-scrollbar)]:[scrollbar-gutter:stable]"
+              >
+                {body}
+              </div>
             </div>
           )}
         </div>

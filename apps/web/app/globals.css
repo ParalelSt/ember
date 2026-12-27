@@ -255,6 +255,41 @@
     mask-position: right top, left top;
     mask-repeat: no-repeat;
   }
+  /* Chromium ignores the ::-webkit-scrollbar rules wherever the standard
+     scrollbar properties are set (scrollbar-color is inherited from html),
+     and its standard bar draws arrow buttons on Windows. Unset them here so
+     the app's 6px webkit bar, which has none, applies. Firefox keeps the
+     standard thin bar. */
+  @supports selector(::-webkit-scrollbar) {
+    .scrollbar-no-arrows { scrollbar-width: auto; scrollbar-color: auto; }
+  }
+
+  /* The artist page's wide photo on a desktop (ArtistBackdrop). It spans all
+     of <main> (its padding included) and starts behind the search bar and the
+     breadcrumb; 3rem is a little more than the breadcrumb row, and what sticks
+     out above the scroller is never seen. cqw is <main>'s content width: the
+     shell makes it a container while a [data-hero-bleed] is on the page. */
+  .hero-bleed {
+    position: absolute;
+    z-index: -1;
+    top: calc(-1 * (var(--ember-topbar-h, 0px) + var(--spacing-page-lg) + 3rem));
+    bottom: calc(-1 * var(--spacing-stack));
+    left: 50%;
+    width: calc(100cqw + 2 * var(--spacing-page-lg));
+    transform: translateX(-50%);
+  }
+  /* The page colour over the photo: strong for the 44rem the text can reach,
+     then clearing to the right, and solid where the page goes on below. */
+  .hero-scrim {
+    background:
+      linear-gradient(to bottom, transparent 55%, var(--background)),
+      linear-gradient(
+        to right,
+        color-mix(in oklab, var(--background) 88%, transparent),
+        color-mix(in oklab, var(--background) 74%, transparent) 44rem,
+        color-mix(in oklab, var(--background) 10%, transparent) max(100%, 60rem)
+      );
+  }
 
   /* Put `inline-block` back to meaning only "display: inline-block".
      Tailwind 4 derives a logical-width family (`inline-*` -> inline-size)

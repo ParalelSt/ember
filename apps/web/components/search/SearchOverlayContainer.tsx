@@ -8,10 +8,14 @@ import { TrackMenu, renderTrackMenu } from '@/components/track/menus/TrackMenu';
 import { MusicIcon } from '@/components/icons';
 import { SearchOverlay } from '@/components/search/SearchOverlay';
 import { SearchResults } from '@/components/search/SearchResults';
+import { ClearRecentsButton } from '@/components/search/ClearRecentsButton';
 import { SectionHeader } from '@/components/page/SectionHeader';
+import { QUICK_PAD } from '@/components/search/rowStyles';
+import { cn } from '@/lib/utils';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useSearchQuery } from '@/hooks/useSearchQuery';
 import { useSearchShortcut } from '@/hooks/useSearchShortcut';
+import { useSearchTrip } from '@/hooks/useSearchTrip';
 import { useBackDismiss } from '@/lib/useBackDismiss';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -92,11 +96,13 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
   const {
     q,
     setQ,
+    restore,
     debouncedQ,
     isOnline,
     trackActions,
     recentTracks,
     removeRecentTrack,
+    clearRecentTracks,
     voice,
     onMicClick,
     view,
@@ -106,10 +112,14 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     searchFailed,
     onPlay,
   } = useSearchQuery();
+  // Opening a result starts a trip at this search; the trail's Search
+  // crumb brings it back as it was left (hooks/useSearchTrip).
+  useSearchTrip({ open, pathname, debouncedQ, restore, setOpen });
   // The mutation function, not the mutation result: the result object is
   // rebuilt every render, the mutate function is not, and the recents list
   // below only rebuilds when its rows do.
   const removeRecent = removeRecentTrack.mutate;
+  const clearRecents = clearRecentTracks.mutate;
   // Per-row remove handlers, built once per recents list: the rows' menu
   // node carries one, and the memoized rows must not see a new closure
   // every time the player state around them changed.
@@ -148,7 +158,11 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
     () =>
       recentTracks.length > 0 ? (
         <div className="mb-2">
-          <SectionHeader title="Recent searches" className="mb-3" />
+          <SectionHeader
+            title="Recent searches"
+            className={cn('mb-3', QUICK_PAD)}
+            action={<ClearRecentsButton onClear={() => clearRecents()} />}
+          />
           <div className="flex flex-col">
             {recentTracks.map((t) => (
               <TrackRow
@@ -179,7 +193,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           </div>
         </div>
       ) : null,
-    [recentTracks, trackActions, handleToggle, removeHandlers],
+    [recentTracks, trackActions, handleToggle, removeHandlers, clearRecents],
   );
 
   const resultsNode = useMemo(
@@ -198,6 +212,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
           context={{ type: 'search', query: debouncedQ }}
           trailing={renderTrackMenu}
           trailingPlayControl
+          albumLayout="quick"
           {...trackActions}
           onPlay={onPlay}
         />

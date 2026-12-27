@@ -43,6 +43,14 @@ class OfflineDownloader(
     private val saved: (trackId: String) -> Unit = {},
     /** The URL the song's audio is fetched from (Data saver). */
     private val audioUrl: (String) -> String = { it },
+    /** Writes a saved song's file into Music/Ember (PublicMusic.write).
+     *  Null where the phone cannot without a permission (Android 9 and
+     *  older): the song is then kept for Ember only. */
+    private val publish: ((displayName: String, mime: String, src: File) -> PublicMusic.Written)? = null,
+    /** Deletes a file publish wrote (a song removed while it was written). */
+    private val unpublish: (uri: String) -> Unit = {},
+    /** Waits between asks while the host builds a saved song's file. */
+    private val sleep: (ms: Long) -> Unit = { Thread.sleep(it) },
 ) {
     private val failed get() = OfflineDownloadService.failed
     private val failedReason get() = OfflineDownloadService.failedReason
@@ -86,7 +94,70 @@ class OfflineDownloader(
             }
             onDone()
         }
+        exportSaved()
     }
+
+    /** The Music/Ember copies of saved songs whose app copy is there: after
+     *  the downloads, so a song plays in Ember as soon as it can. */
+    fun exportSaved() {
+        for (e in store.pendingExports()) {
+            if (!keepGoing()) return
+            if (publish == null) { store.markExportSkipped(e.id); continue }
+            val pin = store.pins().firstOrNull { it.id == OfflineStore.SAVED_PIN } ?: return
+            val (done, total) = store.progress(pin)
+            onStart(pin, JSONObject().put("id", pin.id).put("done", done).put("total", total)
+                .put("title", store.track(e.id)?.optString("title") ?: ""))
+            var reason = exportOne(e)
+            if (reason == "http") reason = exportOne(e)
+            if (reason != null && store.savedEntry(e.id) != null) {
+                NativeLog.error("offline", "saving to Music failed: $reason", JSONObject().put("trackId", e.id).put("reason", reason))
+                store.markExportFailed(e.id, reason)
+            }
+            onDone()
+        }
+    }
+
+    /** One Music copy. Null on success, else why it failed. */
+    private fun exportOne(e: OfflineStore.Saved): String? {
+        var tmp: File? = null
+        try {
+            val src: File
+            val mime: String?
+            if (e.tagged && store.audioFileFor(e.id).exists()) {
+                src = store.audioFileFor(e.id); mime = e.mime
+            } else {
+                // The app copy came from elsewhere (another pin, the auto
+                // cache): the tagged file is fetched for Music alone.
+                val part = File(cacheDir, "save-" + store.safeId(e.id) + ".part").also { tmp = it }
+                val url = absolute(e.fileUrl)
+                var type: String? = null
+                openSaveFile(url, null).use { res ->
+                    val fail = SongFile.refusal(res)
+                    if (fail != null) return fail
+                    type = res.header("Content-Type")
+                    res.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                }
+                src = part; mime = type
+            }
+            val name = PublicMusic.displayName(e.stem, mime)
+            val written = publish!!(name, PublicMusic.mimeFor(PublicMusic.extFor(mime)), src)
+            // Removed from Saved songs while the copy was written: it goes too.
+            if (store.savedEntry(e.id) == null) { runCatching { unpublish(written.uri) }; return null }
+            store.markExported(e.id, written.uri, written.displayName)
+            return null
+        } catch (ex: Exception) {
+            Log.w(OfflineDownloadService.TAG, "${e.id}: saving to Music: ${ex.message}")
+            return if (SongFile.isOutOfSpace(ex)) "storage" else "http"
+        } finally {
+            tmp?.delete()
+        }
+    }
+
+    private fun absolute(url: String) = if (url.startsWith("http")) url else baseUrl + url
+
+    /** The host's tagged file for a saved song, waited for (SongFile.open). */
+    private fun openSaveFile(url: String, pinId: String?): okhttp3.Response =
+        SongFile.open(clientFor(url), url, sleep) { keepGoing() && (pinId == null || !isCancelled(pinId)) }
 
     /** One track: audio (required) then artwork (best effort).
      *  Returns null on success, or the reason the track failed.
@@ -94,11 +165,21 @@ class OfflineDownloader(
     fun download(pinId: String, track: JSONObject): Any? {
         val id = track.getString("id")
         val stream = track.optString("streamUrl")
-        val url = audioUrl(if (stream.startsWith("http")) stream else baseUrl + stream)
+        // A saved song's app copy is its tagged file, in full quality (never
+        // the Data saver copy): the Music copy is then a plain copy of it.
+        val savedEntry = if (pinId == OfflineStore.SAVED_PIN) store.savedEntry(id) else null
+        val url = if (savedEntry != null) absolute(savedEntry.fileUrl) else audioUrl(if (stream.startsWith("http")) stream else baseUrl + stream)
         val tmp = File(cacheDir, "dl-" + store.safeId(id) + ".part")
+        var mime: String? = null
         try {
-            val reused = runCatching { fromCache(id, tmp) }.getOrDefault(false)
-            if (!reused) clientFor(url).newCall(Request.Builder().url(url).build()).execute().use { res ->
+            val reused = savedEntry == null && runCatching { fromCache(id, tmp) }.getOrDefault(false)
+            val call = { if (savedEntry != null) openSaveFile(url, pinId) else clientFor(url).newCall(Request.Builder().url(url).build()).execute() }
+            if (!reused) call().use { res ->
+                // Still building when the wait ran out: no song to keep.
+                if (savedEntry != null && (res.code == 202 || res.header("Content-Type").orEmpty().startsWith("application/json"))) {
+                    Log.w(OfflineDownloadService.TAG, "$id: the host was still building the file")
+                    return "http"
+                }
                 if (!res.isSuccessful) {
                     Log.w(OfflineDownloadService.TAG, "$id: HTTP ${res.code}")
                     // 401 survived ServerApi's one retry with a fresh cookie, so
@@ -115,6 +196,7 @@ class OfflineDownloader(
                     Log.w(OfflineDownloadService.TAG, "$id: got ${type.ifEmpty { "no content type" }} from ${res.request.url.encodedPath}")
                     return if (landedOnAuth) "auth" else "http"
                 }
+                mime = type
                 res.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
             }
             // Cancelled while these bytes were in flight: they belong to a pin
@@ -122,6 +204,7 @@ class OfflineDownloader(
             // committing a download nobody asked for any more.
             if (isCancelled(pinId)) { tmp.delete(); return CancelledSentinel }
             store.commitAudio(id, tmp)
+            if (savedEntry != null && store.audioFileFor(id).exists()) store.markTagged(id, mime)
             if (store.audioFileFor(id).exists()) runCatching { saved(id) }
             // Uploads carry a relative artwork URL (/api/uploads/<id>/art),
             // the same shape as their streamUrl, so resolve it against the
@@ -151,7 +234,7 @@ class OfflineDownloader(
             return null
         } catch (e: Exception) {
             Log.w(OfflineDownloadService.TAG, "$id: ${e.message}"); tmp.delete()
-            return if (isOutOfSpace(e)) "storage" else "http"
+            return if (SongFile.isOutOfSpace(e)) "storage" else "http"
         }
     }
 
@@ -161,18 +244,4 @@ class OfflineDownloader(
     private fun clientFor(url: String): OkHttpClient =
         if (runCatching { java.net.URI(url).host.equals(java.net.URI(baseUrl).host, ignoreCase = true) }.getOrDefault(false))
             authed else plain
-
-    /** A full disk reaches us as an IOException (or an ErrnoException cause)
-     *  naming ENOSPC. Matching on the message rather than the type matters
-     *  because a dropped connection is an IOException too, and calling that
-     *  "not enough storage" would send the user chasing the wrong problem. */
-    private fun isOutOfSpace(e: Throwable): Boolean {
-        var t: Throwable? = e
-        while (t != null) {
-            val m = t.message.orEmpty()
-            if (m.contains("ENOSPC") || m.contains("No space left", ignoreCase = true)) return true
-            t = t.cause
-        }
-        return false
-    }
 }

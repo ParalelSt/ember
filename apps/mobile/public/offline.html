@@ -775,20 +775,20 @@
         sections = [];
         var pins = (st && st.pins) || [];
         pins.sort(function (a, b) { return (/^liked songs$/i.test(a.name) ? -1 : 0) - (/^liked songs$/i.test(b.name) ? -1 : 0); });
-        for (var i = 0; i < pins.length; i++) {
-          var pin = pins[i];
-          var list = [];
-          try { list = (await plugin.tracks({ id: pin.id })).tracks || []; } catch (e) { list = []; }
+        function addSection(id, name, list) {
           // Only tracks whose file is actually on disk: a pin can be part done.
-          var all = list.map(function (t) {
-            return {
-              ...local(t),
-              pinName: pin.name,
-            };
-          });
-          var playable = all.filter(function (t) { return t.file; });
-          sections.push({ id: pin.id, name: pin.name, tracks: all, downloaded: playable,
-            cover: playable.find(function (t) { return t.art; })?.art || null });
+          var all = list.map(t => ({ ...local(t), pinName: name }));
+          var playable = all.filter(t => t.file);
+          sections.push({ id, name, tracks: all, downloaded: playable,
+            cover: playable.find(t => t.art)?.art || null });
+        }
+        // Saved song files: `saved`, never a pin.
+        var saved = (st?.saved || []).map(x => x.track).filter(Boolean);
+        if (saved.length) addSection('saved', 'Saved songs', saved);
+        for (var i = 0; i < pins.length; i++) {
+          var list = [];
+          try { list = (await plugin.tracks({ id: pins[i].id })).tracks || []; } catch (e) { list = []; }
+          addSection(pins[i].id, pins[i].name, list);
         }
         // Try the server before showing the empty state.
         if (!heard.length && !cached.length && !sections.some(function (s) { return s.downloaded.length; })) return retryScreen();

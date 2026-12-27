@@ -127,3 +127,45 @@ describe('useCollectionPlayback: Shuffle on a list that is not playing, again', 
     expect(firsts.size).toBeGreaterThan(3);
   });
 });
+
+describe('useCollectionPlayback: a page that holds only part of the list (loadAll)', () => {
+  const liked: PlaybackContext = { type: 'liked' } as PlaybackContext;
+  const onPage = [t('l1'), t('l2')];
+  const all = [t('l1'), t('l2'), t('l3'), t('l4')];
+
+  it('Play plays every song, never just the page on screen', async () => {
+    const loadAll = vi.fn(async () => all);
+    const { result } = renderHook(() => useCollectionPlayback(onPage, liked, loadAll));
+    await act(async () => result.current.play());
+    expect(loadAll).toHaveBeenCalled();
+    expect(playTrack).toHaveBeenCalledWith(all[0], all, liked);
+  });
+
+  it('Shuffle deals every song and remembers the whole order', async () => {
+    const { result } = renderHook(() => useCollectionPlayback(onPage, liked, async () => all));
+    await act(async () => result.current.shuffle());
+    const st = usePlayerStore.getState();
+    expect([...st.queue.map((s) => s.id)].sort()).toEqual(['l1', 'l2', 'l3', 'l4']);
+    expect(st.shuffle).toBe(true);
+    expect(st.orderBackup).toEqual(all);
+  });
+
+  it('a newer press wins over one still loading', async () => {
+    let first!: (list: Track[]) => void;
+    const loadAll = vi.fn()
+      .mockImplementationOnce(() => new Promise<Track[]>((r) => { first = r; }))
+      .mockImplementationOnce(async () => all);
+    const { result } = renderHook(() => useCollectionPlayback(onPage, liked, loadAll));
+    act(() => result.current.play());
+    await act(async () => result.current.play());
+    await act(async () => first([t('stale')]));
+    expect(playTrack).toHaveBeenCalledTimes(1);
+    expect(playTrack).toHaveBeenCalledWith(all[0], all, liked);
+  });
+
+  it('when the songs cannot be loaded, nothing plays', async () => {
+    const { result } = renderHook(() => useCollectionPlayback(onPage, liked, async () => { throw new Error('offline'); }));
+    await act(async () => result.current.play());
+    expect(playTrack).not.toHaveBeenCalled();
+  });
+});

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import type { Track } from '@/types/track';
-import type { SearchArtist } from '@/lib/search/types';
+import type { SearchAlbum, SearchArtist } from '@/lib/search/types';
 import { redactSecrets } from '@/lib/import/redact';
 import { serverLogger } from '@/lib/logger/server';
 import { parseMusicCheck, type MusicCheck, type RawMusicCheck } from '@/lib/import/musicCheck';
@@ -13,6 +13,7 @@ import { exceedsMediaLimits, isTooLargeMessage } from '@/lib/mediaLimits';
 import { gainForMeasurement } from '@/lib/loudnessPolicy';
 import { createTtlMemo } from '@/lib/ttlMemo';
 import { forgetDownloadFailure, forgetFailure, recentFailure, rememberUnavailable } from '@/lib/sources/failureMemo';
+import { pickBestLyricsCandidate, scoreLyricsCandidate, LYRICS_MATCH_THRESHOLD } from '@/lib/lyrics/match';
 import { createLyricsDiskCache, defaultLyricsCacheDir, type LyricsDiskCache } from '@/lib/lyricsDiskCache';
 import {
   createPythonPool,
@@ -577,28 +578,39 @@ export function searchTracks(query: string, { limit = 30 } = {}): Promise<Track[
   });
 }
 
-/** The three lookups of one streamed search, each a promise that settles
+/** The four lookups of one streamed search, each a promise that settles
  *  the moment its line arrives from the helper, so the search route can
  *  send songs while videos are still on their way. */
 export interface YoutubeSearchParts {
   songs: Promise<Track[]>;
   videos: Promise<Track[]>;
   artists: Promise<SearchArtist[]>;
+  albums: Promise<SearchAlbum[]>;
 }
 
 type RawSearchLine =
   | { part: 'songs' | 'videos' | 'fallback'; tracks: RawYoutubeTrack[] }
-  | { part: 'artists'; artists: SearchArtist[] };
+  | { part: 'artists'; artists: SearchArtist[] }
+  | { part: 'albums'; albums: SearchAlbum[] };
 
 interface FinishedParts {
   songs: Track[];
   videos: Track[];
   artists: SearchArtist[];
+  albums: SearchAlbum[];
+}
+
+/** An album line's entries, kept only when there is something to open. */
+function readAlbums(value: unknown): SearchAlbum[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (a): a is SearchAlbum => !!a && typeof a.id === 'string' && !!a.id && typeof a.title === 'string' && !!a.title,
+  );
 }
 
 /** Same bounds and rules as SEARCH_CACHE: 5 minutes, 100 queries, and an
  *  answer with no tracks is never kept. Its own map, since an entry here
- *  holds three lists rather than one. */
+ *  holds four lists rather than one. */
 const PARTS_CACHE = new Map<string, { parts: FinishedParts; expires: number }>();
 const PARTS_INFLIGHT = new Map<string, YoutubeSearchParts>();
 
@@ -620,8 +632,8 @@ function deferred<T>() {
   return { promise, resolve, reject, isDone: () => done };
 }
 
-/** The streamed search (`player.py search --stream`): songs, videos and
- *  artists asked in parallel in ONE helper run (one interactive lane slot,
+/** The streamed search (`player.py search --stream`): songs, videos,
+ *  artists and albums asked in parallel in ONE helper run (one interactive lane slot,
  *  same limits and timeout as searchTracks), each part handed over as soon
  *  as it is ready. Videos that found nothing wait for the yt-dlp fallback,
  *  which only runs once songs and videos are both empty. A failed run
@@ -630,7 +642,12 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
   const key = searchKey(query, limit);
   const hit = PARTS_CACHE.get(key);
   if (hit && hit.expires > Date.now()) {
-    return { songs: settled(hit.parts.songs), videos: settled(hit.parts.videos), artists: settled(hit.parts.artists) };
+    return {
+      songs: settled(hit.parts.songs),
+      videos: settled(hit.parts.videos),
+      artists: settled(hit.parts.artists),
+      albums: settled(hit.parts.albums),
+    };
   }
   // The same search already running: listen to its run instead of starting
   // a second helper (a promise can be awaited by any number of listeners).
@@ -640,13 +657,19 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
   const songs = deferred<Track[]>();
   const videos = deferred<Track[]>();
   const artists = deferred<SearchArtist[]>();
-  const got: FinishedParts = { songs: [], videos: [], artists: [] };
+  const albums = deferred<SearchAlbum[]>();
+  const got: FinishedParts = { songs: [], videos: [], artists: [], albums: [] };
 
   const onLine = (value: unknown) => {
     const line = value as RawSearchLine;
     if (line?.part === 'artists') {
       got.artists = Array.isArray(line.artists) ? line.artists : [];
       artists.resolve(got.artists);
+      return;
+    }
+    if (line?.part === 'albums') {
+      got.albums = readAlbums(line.albums);
+      albums.resolve(got.albums);
       return;
     }
     if (line?.part !== 'songs' && line?.part !== 'videos' && line?.part !== 'fallback') return;
@@ -661,7 +684,12 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
     // An empty videos line waits: the fallback may still fill it.
   };
 
-  const handle: YoutubeSearchParts = { songs: songs.promise, videos: videos.promise, artists: artists.promise };
+  const handle: YoutubeSearchParts = {
+    songs: songs.promise,
+    videos: videos.promise,
+    artists: artists.promise,
+    albums: albums.promise,
+  };
   PARTS_INFLIGHT.set(key, handle);
 
   runPython<void>(['search', '--stream', '--limit', String(limit), '--', query], { onLine }).then(
@@ -670,12 +698,13 @@ export function searchTrackParts(query: string, { limit = 30 } = {}): YoutubeSea
       if (!songs.isDone()) songs.resolve([]);
       if (!videos.isDone()) videos.resolve([]);
       if (!artists.isDone()) artists.resolve([]);
+      if (!albums.isDone()) albums.resolve([]);
       if (!got.songs.length && !got.videos.length) return;
       capInsert(PARTS_CACHE, key, { parts: got, expires: Date.now() + SEARCH_TTL_MS }, SEARCH_CACHE_MAX);
     },
     (e: unknown) => {
       PARTS_INFLIGHT.delete(key);
-      for (const part of [songs, videos, artists]) if (!part.isDone()) part.reject(e);
+      for (const part of [songs, videos, artists, albums]) if (!part.isDone()) part.reject(e);
     },
   );
 
@@ -1346,6 +1375,12 @@ function urlCacheExpiry(url: string): number {
   return Date.now() + URL_TTL_MS;
 }
 
+interface RawGeniusCandidate {
+  title?: string;
+  artist?: string;
+  url: string;
+}
+
 interface RawLyrics {
   lyrics?: string | null;
   source?: 'genius' | 'none';
@@ -1429,6 +1464,8 @@ function parseLRC(body: string): LyricsLine[] {
 
 interface RawLrclibHit {
   id?: number;
+  trackName?: string;
+  artistName?: string;
   /** Seconds, the length of the version these lyrics were timed to. */
   duration?: number;
   plainLyrics?: string | null;
@@ -1491,8 +1528,19 @@ async function fetchLrclib(
     return failed;
   }
   if (!res.ok) return failed;
-  const hits = (await res.json().catch(() => null)) as RawLrclibHit[] | null;
+  let hits = (await res.json().catch(() => null)) as RawLrclibHit[] | null;
   if (!Array.isArray(hits)) return failed;
+  if (hits.length === 0) return none;
+
+  // LRCLib's fuzzy search returns neighbours too: keep only hits that are
+  // this song (title, artist, length), best first. None passing means
+  // "no lyrics here", not the closest wrong song.
+  const want = { title: cleanTitle, artist: cleanArtist, durationSec };
+  const scored = hits
+    .map((h) => ({ h, score: scoreLyricsCandidate(want, { title: h.trackName, artist: h.artistName, durationSec: h.duration }) }))
+    .filter((x) => x.score >= LYRICS_MATCH_THRESHOLD)
+    .sort((a, b) => b.score - a.score);
+  hits = scored.map((x) => x.h);
   if (hits.length === 0) return none;
 
   const hasSynced = (h: RawLrclibHit) => !h.instrumental && !!h.syncedLyrics && h.syncedLyrics.trim().length > 0;
@@ -1540,11 +1588,12 @@ export async function getLyrics(
     e.status = 400;
     throw e;
   }
-  // v2 = LRCLib (synced) path added. Bumping ensures any v1-era cached
-  // entries (Genius-only, no `synced`) don't shadow newer lookups. The
-  // length is part of the key: two versions of a song time differently.
+  // v2 = LRCLib (synced) path added. v3 = candidates are checked against
+  // the song (title, artist, length); bumping drops cached answers that may
+  // be another song's words. The length is part of the key: two versions of
+  // a song time differently.
   const seconds = Number.isFinite(durationSec) && (durationSec as number) > 0 ? Math.round(durationSec as number) : 0;
-  const cacheKey = `v2:${cleanArtist}::${cleanTitle}::${seconds}`.toLowerCase();
+  const cacheKey = `v3:${cleanArtist}::${cleanTitle}::${seconds}`.toLowerCase();
   const cached = LYRICS_CACHE.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.result;
 
@@ -1594,7 +1643,25 @@ async function lookupLyrics(
   }
 
   opts.beforeHelper?.();
-  const raw = await runPython<RawLyrics>(['lyrics', '--', cleanTitle, cleanArtist], { timeoutMs: 20000 });
+  // Genius: list the hits, take the one that is this song, then read its
+  // page. No hit passing is an honest "none".
+  const found = await runPython<{ candidates?: RawGeniusCandidate[]; error?: string }>(
+    ['lyrics', '--candidates', '--', cleanTitle, cleanArtist],
+    { timeoutMs: 20000 },
+  );
+  if (found?.error) {
+    const e: PythonError = new Error(found.error);
+    e.status = 502;
+    throw e;
+  }
+  const pick = pickBestLyricsCandidate(
+    { title: cleanTitle, artist: cleanArtist },
+    found?.candidates ?? [],
+    (c) => ({ title: c.title, artist: c.artist }),
+  );
+  const raw = pick
+    ? await runPython<RawLyrics>(['lyrics', '--url', pick.url, '--', cleanTitle, cleanArtist], { timeoutMs: 20000 })
+    : null;
   if (raw?.error) {
     const e: PythonError = new Error(raw.error);
     e.status = 502;

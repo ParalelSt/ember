@@ -36,6 +36,13 @@ export const PERSISTED_QUERY_KEYS: readonly (readonly unknown[])[] = [
   ['listening'], // The compact recent activity list shown in Home's friends row.
 ];
 
+/** Under a persisted key, but never saved: the Liked page's server pages
+ *  only stand in until the whole list (['likes'], saved) is in, and saving
+ *  them would only take room the whole list needs offline. */
+export const NOT_PERSISTED_QUERY_KEYS: readonly (readonly unknown[])[] = [
+  ['likes', 'page'],
+];
+
 export const queryCacheStorageKey = (userId: string) => `${PREFIX}${userId}`;
 
 type CacheBlob = { savedAt: number; state: DehydratedState };
@@ -43,7 +50,7 @@ type Persisted = DehydratedState['queries'][number];
 
 const matches = (key: readonly unknown[], list: readonly (readonly unknown[])[]) =>
   list.some((prefix) => prefix.every((part, i) => key[i] === part));
-const isAllowed = (key: readonly unknown[]) => matches(key, PERSISTED_QUERY_KEYS);
+const isAllowed = (key: readonly unknown[]) => matches(key, PERSISTED_QUERY_KEYS) && !matches(key, NOT_PERSISTED_QUERY_KEYS);
 export const isOfflineCritical = (key: readonly unknown[]) => matches(key, OFFLINE_CRITICAL_KEYS);
 
 const blobSize = (queries: Persisted[], now: number) =>

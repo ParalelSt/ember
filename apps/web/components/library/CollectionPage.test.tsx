@@ -18,6 +18,7 @@ vi.mock('@/components/ui/sheet', () => ({
 
 // next/link reads the app router context, which no test renders (see
 // components/OnlineOnly.test.tsx).
+vi.mock('next/navigation', () => ({ usePathname: () => null }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: ComponentProps<'a'>) => (
     <a href={href} {...rest}>{children}</a>

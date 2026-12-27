@@ -58,6 +58,7 @@ vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: [] }),
   useExecuteAddRecentSearch: () => ({ mutate: vi.fn() }),
   useExecuteRemoveRecentSearch: () => ({ mutate: vi.fn() }),
+  useExecuteClearRecentSearches: () => ({ mutate: vi.fn() }),
 }));
 
 // The shared search hook reads the streamed search; here it streams

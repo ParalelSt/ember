@@ -302,6 +302,16 @@ async function remoteCall<T>(path: string, { method = 'GET', body, signal }: Req
 
 /** A file goes as multipart so it is never turned into a JSON string;
  *  pasted text goes as plain JSON. */
+/** One page of Liked songs (GET /api/likes?page=), newest first, and the
+ *  size of the whole list. */
+export interface LikedPage {
+  tracks: CollectionTrack[];
+  page: number;
+  perPage: number;
+  totalItems: number;
+  totalPages: number;
+}
+
 /** Which songs of a pasted link the person has already liked. */
 export interface LinkLikedCounts {
   count: number;
@@ -659,6 +669,7 @@ export const api = {
   listRecentSearches: () => req<{ tracks: Track[] }>('/recent-searches'),
   addRecentSearch: (track: Track) =>
     req<{ ok: true }>('/recent-searches', { method: 'POST', body: { track } }),
+  clearRecentSearches: () => req<{ ok: true }>('/recent-searches', { method: 'DELETE' }),
   removeRecentSearch: (trackId: string) =>
     req<{ ok: true }>(`/recent-searches/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
   //, Live radio (lib/radio): Radio Browser's stations through the host.
@@ -691,7 +702,13 @@ export const api = {
     });
   },
 
+  /** Every liked song, newest first. */
   listLikes: () => req<{ tracks: CollectionTrack[] }>('/likes'),
+  /** One page of Liked songs (1-based) with the size of the whole list. */
+  listLikesPage: (page: number, perPage: number) =>
+    req<LikedPage>(`/likes?page=${page}&perPage=${perPage}`),
+  /** The ids of every liked song (the hearts). */
+  listLikeIds: () => req<{ ids: string[] }>('/likes/ids'),
   /** Like many songs at once (copying into Liked songs). `confirmed` is the
    *  member's yes to "this likes every one of them": the route refuses
    *  without it. */

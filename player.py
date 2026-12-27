@@ -556,13 +556,23 @@ def _search_artists(query, limit):
     return yt.search(query, filter="artists", limit=limit)
 
 
-def _bigger_thumb(url):
+# How many albums the streamed search hands back: the search page shows 4,
+# then the rest behind "Show all".
+ALBUM_LIMIT = 12
+
+
+def _search_albums(query, limit):
+    return yt.search(query, filter="albums", limit=limit)
+
+
+def _bigger_thumb(url, size=240):
     """Search answers artist pictures at 60 or 120 px; ask Google's image
     server for a size that stays sharp in a round 56 px avatar on a 3x
-    screen. Other hosts are left alone."""
+    screen (or `size` px, for an album cover in a grid). Other hosts are
+    left alone."""
     if not url or "googleusercontent.com" not in url:
         return url
-    return re.sub(r"=w\d+-h\d+", "=w240-h240", url)
+    return re.sub(r"=w\d+-h\d+", f"=w{size}-h{size}", url)
 
 
 def to_artist_json(a):
@@ -577,6 +587,38 @@ def to_artist_json(a):
     return {"id": artist_id, "name": name, "artworkUrl": _bigger_thumb(artwork)}
 
 
+# Words YouTube Music puts before an album's artists ("Album • Eminem").
+# ytmusicapi skips them, but an unlinked one is never an artist.
+_ALBUM_KINDS = {"album", "single", "ep"}
+
+
+def to_album_json(a):
+    """One ytmusicapi album search hit as {id, title, artist, artistId,
+    year, artworkUrl}, or None when it has no browse id or no title (nothing
+    to open). `id` is the browse id the album page (/album/<id>) opens."""
+    album_id = a.get("browseId")
+    title = a.get("title")
+    if not album_id or not title:
+        return None
+    artists = [
+        x for x in (a.get("artists") or [])
+        if isinstance(x, dict) and x.get("name")
+        and (x.get("id") or x["name"].strip().lower() not in _ALBUM_KINDS)
+    ]
+    year = a.get("year")
+    year = int(year) if isinstance(year, (int, str)) and str(year).isdigit() else None
+    thumbs = a.get("thumbnails") or []
+    artwork = thumbs[-1].get("url") if thumbs else None
+    return {
+        "id": album_id,
+        "title": title,
+        "artist": ", ".join(x["name"] for x in artists),
+        "artistId": artists[0].get("id") if artists else None,
+        "year": year,
+        "artworkUrl": _bigger_thumb(artwork, 544),
+    }
+
+
 def _emit(part):
     """One NDJSON line, flushed at once so the web app can show it now."""
     sys.stdout.write(json.dumps(part) + "\n")
@@ -584,25 +626,32 @@ def _emit(part):
 
 
 def cmd_search_stream(args):
-    """`search --stream`: songs, videos and artists searched in parallel,
-    each printed as its own JSON line the moment it is ready:
+    """`search --stream`: songs, videos, artists and albums searched in
+    parallel, each printed as its own JSON line the moment it is ready:
 
         {"part": "songs", "tracks": [...]}
         {"part": "videos", "tracks": [...]}
         {"part": "artists", "artists": [...]}
+        {"part": "albums", "albums": [...]}
         {"part": "fallback", "tracks": [...]}   (only when songs and videos found nothing)
 
     Lines come in whatever order the lookups finish; the web app puts them
     in display order. Same failure rule as the one-shot search: when no
     track was found and songs or videos could not be asked, it fails
-    (exit 1) instead of answering "no results". Artists are extra, so they
-    never decide that."""
-    lookups = {"songs": _search_songs, "videos": _search_videos, "artists": _search_artists}
+    (exit 1) instead of answering "no results". Artists and albums are
+    extra, so they never decide that: a failed one is an empty line."""
+    lookups = {
+        "songs": _search_songs,
+        "videos": _search_videos,
+        "artists": _search_artists,
+        "albums": _search_albums,
+    }
+    limits = {"artists": ARTIST_LIMIT, "albums": ALBUM_LIMIT}
     found_tracks = False
     unreachable = False
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(lookups)) as ex:
         futures = {
-            ex.submit(fn, args.query, ARTIST_LIMIT if kind == "artists" else args.limit): kind
+            ex.submit(fn, args.query, limits.get(kind, args.limit)): kind
             for kind, fn in lookups.items()
         }
         for fut in concurrent.futures.as_completed(futures):
@@ -610,7 +659,7 @@ def cmd_search_stream(args):
             try:
                 items = fut.result() or []
             except Exception as e:
-                if kind != "artists":
+                if kind not in limits:
                     unreachable = unreachable or not isinstance(e, PARSER_ERRORS)
                 print(
                     f"[search] ytmusicapi {kind} failed for query={args.query!r}: {type(e).__name__}: {e}",
@@ -620,6 +669,10 @@ def cmd_search_stream(args):
             if kind == "artists":
                 artists = [a for a in (to_artist_json(i) for i in items) if a][:ARTIST_LIMIT]
                 _emit({"part": "artists", "artists": artists})
+                continue
+            if kind == "albums":
+                albums = [a for a in (to_album_json(i) for i in items) if a][:ALBUM_LIMIT]
+                _emit({"part": "albums", "albums": albums})
                 continue
             seen = set()
             tracks = []
@@ -1127,6 +1180,12 @@ def cmd_album(args):
     }
     json.dump(out, sys.stdout)
 
+def _strip_genius_preamble(text):
+    """Drop the "<N> Contributors[...]<Title> Lyrics" line Genius puts above
+    lyrics that have no [Verse]/[Chorus] headers to anchor on."""
+    return re.sub(r'^\d+\s*Contributors?.*?Lyrics', '', text, count=1, flags=re.S).strip()
+
+
 def cmd_lyrics(args):
     """Fetch lyrics from Genius by direct search + page scrape, no API
     token required. Hits Genius's public /api/search/multi endpoint
@@ -1231,11 +1290,47 @@ def cmd_lyrics(args):
         )
         if m:
             out = out[m.start():].strip()
+        out = _strip_genius_preamble(out)
         # Strip the "<N>Embed" footer Genius appends.
         out = re.sub(r'\d*Embed\s*$', '', out).strip()
         return out or None
 
+    def _candidates(title, artist):
+        """Every song hit (title, artist, url) so the caller can score them
+        instead of trusting the first."""
+        q = quote(f"{title} {artist}".strip())
+        url = f"https://genius.com/api/search/multi?per_page=5&q={q}"
+        data = _json.loads(_fetch(url, accept="application/json"))
+        out = []
+        for s in (data.get("response") or {}).get("sections") or []:
+            if s.get("type") != "song":
+                continue
+            for h in (s.get("hits") or []):
+                r = h.get("result") or {}
+                if not r.get("url"):
+                    continue
+                out.append({
+                    "title": r.get("title") or "",
+                    "artist": (r.get("primary_artist") or {}).get("name") or r.get("artist_names") or "",
+                    "url": r["url"],
+                })
+        return out
+
     try:
+        if getattr(args, "candidates", False):
+            json.dump({"candidates": _candidates(args.title, args.artist)}, sys.stdout)
+            return
+        page_url = getattr(args, "url", None)
+        if page_url:
+            if not page_url.startswith("https://genius.com/"):
+                json.dump({"error": "bad lyrics url"}, sys.stdout)
+                return
+            lyrics = _extract(_fetch(page_url))
+            if not lyrics:
+                json.dump({"lyrics": None, "source": "none"}, sys.stdout)
+                return
+            json.dump({"lyrics": lyrics, "source": "genius", "url": page_url}, sys.stdout)
+            return
         song = _search(args.title, args.artist)
         if not song or not song.get("url"):
             json.dump({"lyrics": None, "source": "none"}, sys.stdout)
@@ -1849,7 +1944,7 @@ def main(argv=None):
     p_search.add_argument("query")
     p_search.add_argument("--limit", type=int, default=30)
     p_search.add_argument("--stream", action="store_true",
-                          help="Print songs, videos and artists as separate JSON lines as each lookup finishes")
+                          help="Print songs, videos, artists and albums as separate JSON lines as each lookup finishes")
 
     p_download = sub.add_parser("download", help="Download by videoId. Prints {filePath} JSON.")
     # nargs='?' so a missing id degrades to a clean JSON error in the handler
@@ -1892,6 +1987,8 @@ def main(argv=None):
     p_album.add_argument("browse_id")
 
     p_lyrics = sub.add_parser("lyrics", help="Genius lyrics for title + artist. Prints JSON.")
+    p_lyrics.add_argument("--candidates", action="store_true", help="List song hits (title, artist, url) without fetching a page.")
+    p_lyrics.add_argument("--url", default=None, help="Fetch the lyrics of this genius.com page.")
     p_lyrics.add_argument("title")
     p_lyrics.add_argument("artist")
 

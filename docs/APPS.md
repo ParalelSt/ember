@@ -552,6 +552,39 @@ airplane-mode recipe). iOS and desktop do not have pinned downloads yet;
 in a browser, Download keeps songs in the browser's own storage (OPFS) and
 they play from there.
 
+## Saved song files (personal use, not advertised)
+
+"Save song file" in the song "..." menu keeps a song as a plain audio file
+the user owns: `Artist - Title.m4a`, tagged with title, artist, album and
+cover, in the same quality as streaming (an m4a source is copied, never
+re-encoded). The host builds the file on demand at
+`/api/tracks/<id>/file` (signed in, 30 songs an hour per member, a retry
+of the same song free, `apps/web/lib/saveFile/`), one build at a time in a
+lane of its own (plays never wait for it). A build that takes more than a
+few seconds answers 202 "building" and the apps ask again, for up to ten
+minutes; the browser checks with `?ready=1` first and shows a toast when
+the host refuses. Built files are one per song in `my_music/save-files/`,
+kept 30 days (the cleanup job sweeps them) and 2 GB in all
+(`SAVE_FILES_MAX_BYTES`, least recently asked for go first). Nothing for
+the host to set up: it uses the ffmpeg it already has.
+
+| Where | What happens | Plays offline |
+|---|---|---|
+| Android app | a copy in `Music/Ember` through MediaStore (no permission prompt, Android 10+; Android 9 keeps it for Ember only), the app's own copy in the offline store (pin `saved`) | yes, like any download; on the bundled offline page under "Saved songs" |
+| Desktop app | `Music/Ember` in the user's Music folder, index `saved-index.json` in the app data folder (`src-tauri/src/saved.rs`) | yes, the engine plays the file first; on the offline page under "Saved songs" |
+| Browser | an ordinary file download ("Download file") | no (the browser keeps no copy) |
+| Android and desktop app, "Download file" | the system's "Save as" window, then the file at the place picked there (Android `EmberOfflinePlugin.saveAs`, desktop `src-tauri/src/save_as.rs`) | no, Ember keeps no record of it |
+| iPhone app, older app builds | the item is hidden | n/a |
+
+"Download file" stands beside "Save song file" in the apps. An app build
+from before it does not show the item: the page looks for the Android plugin
+method, and asks the desktop shell once (`can_save_as`).
+
+Saved songs are never evicted, never counted as cache, and Clear all keeps
+them: Settings > Downloads lists them under "Saved songs", each with Remove
+(and "Also delete the file"). A file the user moves or deletes is dropped
+from the list; Ember never deletes a saved file on its own.
+
 ## Auto cache of upcoming songs (web 0.7.4, shells 0.4.3)
 
 Every platform keeps the song playing and the next two on the device, so a

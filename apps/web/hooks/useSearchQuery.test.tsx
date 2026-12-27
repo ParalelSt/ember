@@ -29,11 +29,12 @@ const trackActions = vi.hoisted(() => ({
 }));
 vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions }));
 
-const recents = vi.hoisted(() => ({ tracks: [] as Track[], removeMutate: vi.fn(), addMutate: vi.fn() }));
+const recents = vi.hoisted(() => ({ tracks: [] as Track[], removeMutate: vi.fn(), clearMutate: vi.fn(), addMutate: vi.fn() }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // The UI reads the streamed search; here it streams whatever the one-shot
@@ -182,6 +183,13 @@ describe('failWhenNothingFound', () => {
     expect(out.map((c) => c.type)).toEqual(['uploads', 'done']);
     const withArtists = await run([{ type: 'artists', artists: [{ id: 'UC1', name: 'A', artworkUrl: null }] }, { type: 'error', status: 502, error: 'x' }]);
     expect(withArtists.map((c) => c.type)).toEqual(['artists']);
+  });
+
+  it('albums that arrived count as found; an empty Albums line does not', async () => {
+    const album = { id: 'MPREb_1', title: 'Revival', artist: 'Eminem', artworkUrl: null };
+    const withAlbums = await run([{ type: 'albums', albums: [album] }, { type: 'error', status: 502, error: 'x' }]);
+    expect(withAlbums.map((c) => c.type)).toEqual(['albums']);
+    await expect(run([{ type: 'albums', albums: [] }, { type: 'error', status: 502, error: 'down' }])).rejects.toMatchObject({ status: 502 });
   });
 });
 

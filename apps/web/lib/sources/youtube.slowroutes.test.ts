@@ -182,8 +182,11 @@ describe('getLyrics', () => {
     expect(await firstResult).toBe('refused');
     // The waiter was not handed the refusal: it asked the helper itself.
     await vi.waitFor(() => expect(spawned).toHaveLength(1));
-    expect(spawned[0].args.slice(0, 2)).toEqual(['lyrics', '--']);
-    finish(0, { lyrics: 'genius words', source: 'genius', url: 'https://g.test/x' });
+    expect(spawned[0].args.slice(0, 2)).toEqual(['lyrics', '--candidates']);
+    finish(0, { candidates: [{ title: 'Gate Song', artist: 'Gate Band', url: 'https://genius.com/x' }] });
+    await vi.waitFor(() => expect(spawned).toHaveLength(2));
+    expect(spawned[1].args.slice(0, 3)).toEqual(['lyrics', '--url', 'https://genius.com/x']);
+    finish(1, { lyrics: 'genius words', source: 'genius', url: 'https://genius.com/x' });
     expect((await second).lyrics).toBe('genius words');
   });
 });

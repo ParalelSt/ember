@@ -333,3 +333,23 @@ describe('orphan sweep and the Data saver copy', () => {
     expect(fs.readdirSync(dir)).toEqual([`${VIDEO_B}.low.webm`]);
   });
 });
+
+describe('saved song files (lib/saveFile/build)', () => {
+  it('a built file nobody asked for in 30 days goes, a recent one stays', async () => {
+    const dir = tmpMusicDir();
+    const saved = path.join(dir, 'save-files');
+    fs.mkdirSync(saved);
+    writeCacheFile(saved, `${VIDEO_A}.m4a`, { ageDays: 40 });
+    writeCacheFile(saved, `${VIDEO_B}.m4a`, { ageDays: 2 });
+    const { runCleanup } = await freshCleanup(dir);
+    const { pb } = fakePocketBase({ tracks: [] });
+
+    const report = await runCleanup(pb);
+
+    expect(report.saveFilesDeleted).toBe(1);
+    expect(report.saveFilesFreedBytes).toBeGreaterThan(0);
+    expect(fs.readdirSync(saved)).toEqual([`${VIDEO_B}.m4a`]);
+    // Not mistaken for orphaned cache files either.
+    expect(report.orphanScanned).toBe(0);
+  });
+});

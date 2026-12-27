@@ -6,24 +6,38 @@ import { fromError, jsonError, upsertCatalogTrack } from '@/lib/upsertTrack';
 import { withRequestLog } from '@/lib/logger/withRequestLog';
 import { isUniqueHit } from '@/lib/pocketbase/uniqueHit';
 
-export const GET = withRequestLog('likes', async () => {
+/** Liked songs, newest first. With `?page=` (1-based, `perPage` up to 100,
+ *  50 by default) just that page and the count of the whole list: the Liked
+ *  page paints its first page at once. Without it, every liked song: the
+ *  apps' own copy, the car's browse tree and the offline download need the
+ *  whole list. */
+export const GET = withRequestLog('likes', async (request?: NextRequest) => {
   try {
     const { pb, user } = await requireUser();
-    const records = await pb.collection('likes').getFullList({
+    const params = request?.nextUrl?.searchParams;
+    const paged = !!params?.has('page');
+    const page = Math.max(1, Math.floor(Number(params?.get('page'))) || 1);
+    const perPage = Math.min(100, Math.max(1, Math.floor(Number(params?.get('perPage'))) || 50));
+    const options = {
       // liked_at is what a transfer sets, so imported songs sort into the
       // list where they belong (ensure_likes_fields.pb.js); `created` is the
       // tie-break and covers a row written before the backfill ran.
       filter: `user = "${user.id}"`,
       sort: '-liked_at,-created',
       expand: 'track',
-    });
+    };
+    const result = paged
+      ? await pb.collection('likes').getList(page, perPage, options)
+      : { items: await pb.collection('likes').getFullList(options), totalItems: -1, totalPages: -1 };
     // addedAt: when it was liked (a transfer backdates liked_at; a row from
     // before the backfill only has `created`), for "Date added".
-    const tracks = records.flatMap((r): CollectionTrack[] => {
+    const tracks = result.items.flatMap((r): CollectionTrack[] => {
       const track = mapTrackRow(((r.expand?.track as unknown) ?? null) as TrackRecord | null);
       return track ? [{ ...track, addedAt: String(r.liked_at || r.created || '') }] : [];
     });
-    return Response.json({ tracks });
+    return Response.json(
+      paged ? { tracks, page, perPage, totalItems: result.totalItems, totalPages: result.totalPages } : { tracks },
+    );
   } catch (e) {
     if (e instanceof UnauthorizedError) return unauthorizedResponse();
     return fromError(e);

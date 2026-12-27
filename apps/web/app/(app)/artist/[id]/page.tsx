@@ -1,22 +1,24 @@
 'use client';
 
-import { use } from 'react';
+import { use, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { TrackList } from '@/components/track/TrackList';
 import { renderTrackMenu } from '@/components/track/menus/TrackMenu';
 import { useTrackActions } from '@/hooks/useTrackActions';
 import { ArtistBio } from '@/components/artist/ArtistBio';
+import { ArtistBackdrop } from '@/components/artist/ArtistBackdrop';
 import { AlbumShelf } from '@/components/artist/AlbumShelf';
 import { PlayButton } from '@/components/primitives/PlayButton';
 import { CollectionHeader } from '@/components/page/CollectionHeader';
 import { ActionBar } from '@/components/page/ActionBar';
 import { useQueryArtist } from '@/hooks/useLibrary';
 import { OnlineOnly } from '@/components/OnlineOnly';
-import { pickThumbnail } from '@/lib/artwork';
+import { pickThumbnail, pickWideThumbnail } from '@/lib/artwork';
 import { EmptyState } from '@/components/page/EmptyState';
 import { BrowseError } from '@/components/page/BrowseError';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { RowNavProvider } from '@/components/page/RowNavContext';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useScrollTopOnChange } from '@/hooks/useScrollTopOnChange';
 import { rowHref } from '@/lib/homeRows';
 import dynamic from 'next/dynamic';
@@ -37,12 +39,17 @@ function ArtistView({ id }: { id: string }) {
   const rowParam = useSearchParams().get('row');
   useScrollTopOnChange(rowParam);
   const { data, isLoading, error, refetch } = useQueryArtist(id);
+  const isDesktop = useIsDesktop();
+  // A wide photo that would not load: back to the round one.
+  const [brokenArt, setBrokenArt] = useState<string | null>(null);
 
   if (error) return <BrowseError error={error} kind="Artist" onRetry={() => void refetch()} />;
   if (isLoading || !data) return <EmptyState>Loading…</EmptyState>;
 
   const { name, description, thumbnails = [], tracks = [], albums = [], singles = [] } = data;
   const heroArt = pickThumbnail(thumbnails);
+  const wideArt = isDesktop ? pickWideThumbnail(thumbnails) : null;
+  const backdrop = wideArt && wideArt !== brokenArt ? wideArt : null;
   const path = `/artist/${id}`;
   const artistContext = { type: 'artist' as const, artistName: name, artistId: id };
 
@@ -63,9 +70,10 @@ function ArtistView({ id }: { id: string }) {
         title={name}
         meta={[]}
         cover={{ src: heroArt, icon: null }}
+        backdrop={backdrop ? <ArtistBackdrop src={backdrop} onError={() => setBrokenArt(backdrop)} /> : undefined}
         description={
           description ? (
-            <ArtistBio key={id} text={description} />
+            <ArtistBio key={id} text={description} onPhoto={!!backdrop} />
           ) : null
         }
       >

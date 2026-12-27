@@ -11,6 +11,7 @@ import {
   useQueryRecentSearches,
   useExecuteAddRecentSearch,
   useExecuteRemoveRecentSearch,
+  useExecuteClearRecentSearches,
 } from '@/hooks/useRecentSearches';
 import { useTrackActions } from '@/hooks/useTrackActions';
 import { useOnline } from '@/lib/useOnline';
@@ -48,7 +49,7 @@ function statusOf(error: unknown): number | undefined {
 
 /** Passes the chunks through, and turns the server's `error` line into a
  *  thrown error only when nothing at all came back (as the one-shot search
- *  did): uploads or artists that did arrive stay on screen. */
+ *  did): uploads, artists or albums that did arrive stay on screen. */
 export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>): AsyncGenerator<SearchChunk> {
   let found = false;
   for await (const chunk of chunks) {
@@ -56,7 +57,15 @@ export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>):
       if (!found) throw Object.assign(new Error(chunk.error), { status: chunk.status });
       continue;
     }
-    if (chunk.type === 'artists' ? chunk.artists.length > 0 : 'tracks' in chunk && chunk.tracks.length > 0) found = true;
+    if (
+      chunk.type === 'artists'
+        ? chunk.artists.length > 0
+        : chunk.type === 'albums'
+          ? chunk.albums.length > 0
+          : 'tracks' in chunk && chunk.tracks.length > 0
+    ) {
+      found = true;
+    }
     yield chunk;
   }
 }
@@ -69,12 +78,16 @@ export async function* failWhenNothingFound(chunks: AsyncIterable<SearchChunk>):
 export function useSearchQuery(initialQ = '') {
   const [q, setQ] = useState(initialQ);
   const [debouncedQ, setDebouncedQ] = useState(initialQ);
+  // A search brought back as it was left (the trail's Search crumb): its
+  // results come straight from the cache, not refetched under the listener.
+  const [restoredQ, setRestoredQ] = useState<string | null>(null);
   const isOnline = useOnline();
   const trackActions = useTrackActions();
 
   const { data: recentTracks = [] } = useQueryRecentSearches();
   const addRecentTrack = useExecuteAddRecentSearch();
   const removeRecentTrack = useExecuteRemoveRecentSearch();
+  const clearRecentTracks = useExecuteClearRecentSearches();
 
   // Spoken words fill the input live; the debounce below turns them into a
   // search exactly like typing.
@@ -116,6 +129,7 @@ export function useSearchQuery(initialQ = '') {
       refetchMode: 'replace',
     }),
     enabled: isOnline,
+    ...(restoredQ !== null && restoredQ === debouncedQ ? { staleTime: Infinity } : null),
     retry: false,
     // A rate limit passes: ask again on our own, or "Searching too fast"
     // stayed up for good (window focus does not refetch here) until the
@@ -159,6 +173,18 @@ export function useSearchQuery(initialQ = '') {
   // such: an empty list read as "No tracks", as if nothing matched.
   const searchFailed = !!error && !rateLimited && !hasResults;
 
+  // Puts a search back at once, with no debounce: the box says `query` and
+  // the results are that query's, from the cache when it still has them,
+  // in the order they had (the pinned own matches).
+  const restore = useCallback((query: string) => {
+    const next = query.trim();
+    setQ(query);
+    setDebouncedQ(next);
+    setRestoredQ(next);
+    const kept = pinnedCache.get(normalizeForSearch(next));
+    if (kept) setPinned({ q: next, own: kept });
+  }, []);
+
   const onMicClick = () => {
     if (!voice.supported) {
       // Inside the apps a missing recognizer means a shell from before voice
@@ -193,11 +219,13 @@ export function useSearchQuery(initialQ = '') {
   return {
     q,
     setQ,
+    restore,
     debouncedQ,
     isOnline,
     trackActions,
     recentTracks,
     removeRecentTrack,
+    clearRecentTracks,
     voice,
     onMicClick,
     data,

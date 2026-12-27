@@ -1,3 +1,25 @@
+# 0.7.63: Windows Update button
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
+# 0.7.62: Small improvements (android 0.4.40, windows, macos, linux 0.4.33)
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).** New apps: Android 0.4.40 (versionCode 45), Windows 0.4.33,
+macOS 0.4.33, Linux 0.4.33. Unchanged: iOS 0.4.28. Tags: `android-v0.4.40`,
+`windows-v0.4.33`, `macos-v0.4.33`, `linux-v0.4.33`.
+
+# 0.7.61: Small improvements
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
+# 0.7.60: Albums in search
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.59: Smoother start (android 0.4.39, ios 0.4.28, windows, macos, linux 0.4.32)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in

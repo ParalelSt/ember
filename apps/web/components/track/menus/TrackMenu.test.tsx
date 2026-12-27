@@ -77,10 +77,28 @@ vi.mock('./AddToPlaylistMenu', () => ({
   ),
 }));
 vi.mock('@/components/player/PlayerProvider', () => ({ usePlayer: () => ({ playTrack, startRadio }) }));
+const toastPlain = vi.fn();
 vi.mock('sonner', () => ({
-  toast: { success: (m: string, o?: unknown) => toastSuccess(m, o), error: (m: string) => toastError(m) },
+  toast: Object.assign((m: string) => toastPlain(m), {
+    success: (m: string, o?: unknown) => toastSuccess(m, o),
+    error: (m: string) => toastError(m),
+  }),
 }));
-vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+// Where "Save song file" goes on this device (lib/saveFile); a plain
+// browser by default, as in the real happy-dom page.
+const saving = vi.hoisted(() => ({
+  target: 'browser' as 'android' | 'desktop' | 'browser' | 'none',
+  canSaveAs: false,
+  save: vi.fn<(t: unknown) => Promise<{ kind: string; location?: string }>>(async () => ({ kind: 'downloading' })),
+  saveAs: vi.fn<(t: unknown) => Promise<'saved' | 'cancelled'>>(async () => 'saved'),
+}));
+vi.mock('@/lib/saveFile', async (orig) => ({
+  ...(await orig<typeof import('@/lib/saveFile')>()),
+  saveSongFile: (t: unknown) => saving.save(t),
+  saveSongFileAs: (t: unknown) => saving.saveAs(t),
+}));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target, useCanSaveAs: () => saving.canSaveAs }));
+vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => ({ user: auth.user }) }));
 const blocking = vi.hoisted(() => ({ ids: new Set<string>(), block: vi.fn(async () => {}), unblock: vi.fn(async () => {}) }));
 vi.mock('@/hooks/useBlockedTracks', () => ({
   useBlockedTracks: () => ({
@@ -92,6 +110,7 @@ vi.mock('@/hooks/useBlockedTracks', () => ({
 
 const { TrackMenu } = await import('./TrackMenu');
 const { usePlayerStore } = await import('@/stores/usePlayerStore');
+const auth = vi.hoisted(() => ({ user: { id: 'u1' } as { id: string } | null }));
 
 const make = (id: string): Track => ({
   id,
@@ -116,6 +135,12 @@ beforeEach(() => {
   startRadio.mockReset();
   toastSuccess.mockReset();
   toastError.mockReset();
+  toastPlain.mockReset();
+  saving.target = 'browser';
+  saving.canSaveAs = false;
+  saving.save.mockReset().mockResolvedValue({ kind: 'downloading' });
+  saving.saveAs.mockReset().mockResolvedValue('saved');
+  auth.user = { id: 'u1' };
   usePlayerStore.setState({ queue: [], index: -1, baseCount: 0 });
 });
 
@@ -302,5 +327,93 @@ describe('TrackMenu start radio', () => {
   it('is not offered for a song known to be unavailable', () => {
     render(<TrackMenu track={{ ...track, unavailableAt: '2026-01-01' } as Track} />);
     expect(screen.queryByRole('menuitem', { name: /Start radio/ })).toBeNull();
+  });
+});
+
+describe('TrackMenu: Save song file (lib/saveFile)', () => {
+  const item = () => screen.queryByRole('menuitem', { name: /Save song file|Download file/ });
+
+  it('in the Android or desktop app: "Save song file", saved where the app keeps them', async () => {
+    for (const target of ['android', 'desktop'] as const) {
+      saving.target = target;
+      saving.save.mockResolvedValueOnce(target === 'android' ? { kind: 'saving' } : { kind: 'saved', location: '/Users/me/Music/Ember' });
+      const { unmount } = render(<TrackMenu track={track} />);
+      expect(item()).toHaveTextContent('Save song file');
+      fireEvent.click(item()!);
+      expect(saving.save).toHaveBeenLastCalledWith(track);
+      unmount();
+    }
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2));
+    expect(toastSuccess.mock.calls[0][0]).toBe('Saving "Song" to Music/Ember');
+    expect(toastSuccess.mock.calls[1][0]).toBe('Saved "Song" to /Users/me/Music/Ember');
+  });
+
+  it('in a browser: "Download file", honestly a plain download', async () => {
+    render(<TrackMenu track={track} />);
+    expect(item()).toHaveTextContent('Download file');
+    fireEvent.click(item()!);
+    // The host may take a while to build the file: said at once.
+    expect(toastPlain).toHaveBeenCalledWith('Preparing "Song" for download');
+    await vi.waitFor(() => expect(toastPlain).toHaveBeenCalledWith('Downloading "Song" as a file'));
+  });
+
+  it('an app with a Save window: "Download file" directly before "Save song file"', async () => {
+    saving.target = 'android';
+    saving.canSaveAs = true;
+    render(<TrackMenu track={track} />);
+    const names = screen.getAllByRole('menuitem').map((el) => el.textContent?.trim());
+    const at = names.indexOf('Download file');
+    expect(at).toBeGreaterThan(-1);
+    expect(names.slice(at, at + 2)).toEqual(['Download file', 'Save song file']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download file' }));
+    expect(toastPlain).toHaveBeenCalledWith('Preparing "Song" for download');
+    await vi.waitFor(() => expect(toastSuccess.mock.calls[0]?.[0]).toBe('Saved "Song"'));
+    expect(saving.saveAs).toHaveBeenCalledExactlyOnceWith(track);
+    expect(saving.save).not.toHaveBeenCalled();
+  });
+
+  it('a song already saved says where it is', async () => {
+    saving.target = 'android';
+    saving.save.mockResolvedValueOnce({ kind: 'already', location: 'Music/Ember' });
+    render(<TrackMenu track={track} />);
+    fireEvent.click(item()!);
+    await vi.waitFor(() => expect(toastPlain).toHaveBeenCalledWith('"Song" is already saved in Music/Ember'));
+  });
+
+  it('a save that failed says why', async () => {
+    saving.target = 'desktop';
+    saving.save.mockRejectedValueOnce(new Error('Not enough space to save the song.'));
+    render(<TrackMenu track={track} />);
+    fireEvent.click(item()!);
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith('Not enough space to save the song.'));
+  });
+
+  it('not offered where nothing can be saved, signed out, or for songs without a file', () => {
+    saving.target = 'none';
+    const a = render(<TrackMenu track={track} />);
+    expect(item()).toBeNull();
+    a.unmount();
+
+    saving.target = 'browser';
+    auth.user = null;
+    const b = render(<TrackMenu track={track} />);
+    expect(item()).toBeNull();
+    b.unmount();
+
+    auth.user = { id: 'u1' };
+    for (const t of [
+      { ...track, source: 'station' as const },
+      { ...track, source: 'jamendo' as const },
+      { ...track, unavailableAt: '2026-01-01' },
+    ]) {
+      const r = render(<TrackMenu track={t} />);
+      expect(item()).toBeNull();
+      r.unmount();
+    }
+  });
+
+  it('an upload can be saved too', () => {
+    render(<TrackMenu track={{ ...track, id: 'upload:u1', source: 'upload', sourceId: 'u1' }} />);
+    expect(item()).toHaveTextContent('Download file');
   });
 });

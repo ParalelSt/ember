@@ -65,6 +65,25 @@ describe('searchTrackParts', () => {
     child.emit('close', 0);
   });
 
+  it('settles albums from their own line, dropping entries with nothing to open', async () => {
+    const parts = await start('albums line');
+    const album = { id: 'MPREb_1', title: 'Revival', artist: 'Eminem', artistId: 'UC2', year: 2017, artworkUrl: null };
+    child.stdout.emit('data', line({ part: 'albums', albums: [album, { id: '', title: 'x' }, { id: 'MPREb_2' }] }));
+    await expect(parts.albums).resolves.toEqual([album]);
+    child.emit('close', 0);
+  });
+
+  it('albums are empty when the run ends without their line, and rejected when it fails', async () => {
+    const ended = await start('no albums line');
+    child.stdout.emit('data', line({ part: 'songs', tracks: [raw('aaaaaaaaaaa')] }));
+    child.emit('close', 0);
+    await expect(ended.albums).resolves.toEqual([]);
+    const failed = await start('albums failing run');
+    child.stderr.emit('data', Buffer.from('ERROR: search is unavailable right now, try again shortly\n'));
+    child.emit('close', 1);
+    await expect(failed.albums).rejects.toMatchObject({ status: 502 });
+  });
+
   it('normalizes and de-duplicates tracks like the one-shot search', async () => {
     const parts = await start('normalize');
     child.stdout.emit('data', line({ part: 'videos', tracks: [raw('bbbbbbbbbbb'), raw('bbbbbbbbbbb')] }));
@@ -106,6 +125,7 @@ describe('searchTrackParts', () => {
     const parts = await start('cached parts');
     child.stdout.emit('data', line({ part: 'songs', tracks: [raw('aaaaaaaaaaa', 'Kept')] }));
     child.stdout.emit('data', line({ part: 'artists', artists: [{ id: 'UC1', name: 'A', artworkUrl: null }] }));
+    child.stdout.emit('data', line({ part: 'albums', albums: [{ id: 'MPREb_1', title: 'Kept album', artist: 'A', artworkUrl: null }] }));
     child.emit('close', 0);
     await parts.songs;
     await tick();
@@ -113,6 +133,7 @@ describe('searchTrackParts', () => {
     expect(vi.mocked(spawn)).toHaveBeenCalledTimes(1);
     expect((await again.songs).map((t) => t.title)).toEqual(['Kept']);
     expect(await again.artists).toEqual([{ id: 'UC1', name: 'A', artworkUrl: null }]);
+    expect((await again.albums).map((a) => a.title)).toEqual(['Kept album']);
   });
 
   it('never caches an answer with no tracks', async () => {

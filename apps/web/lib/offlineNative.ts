@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { opfsWritable } from '@/lib/opfs';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import type { Track } from '@/types/track';
+import type { SavedSong } from '@/lib/saveFile/types';
 
 export interface PinStatus {
   id: string;
@@ -27,6 +28,10 @@ export interface NativeStatus {
   artFiles?: Record<string, string>;
   totalBytes: number;
   progress?: { id: string; done: number; total: number; title: string };
+  /** Songs saved as files ("Save song file"). Their pin (`saved`) is not
+   *  in `pins`; their app copies are in `trackFiles`. Absent on builds
+   *  before it. */
+  saved?: SavedSong[];
 }
 
 /** One native diagnostic (see android NativeLog.kt), forwarded into the client
@@ -39,6 +44,13 @@ export interface NativeLogEvent {
   data?: unknown;
   /** Milliseconds since epoch, from the device clock. */
   ts?: number;
+}
+
+/** What an app's Save window came to: `cancelled` when the user closed it. */
+export interface SaveAsReply {
+  cancelled?: boolean;
+  /** The name the file got. */
+  name?: string | null;
 }
 
 interface EmberOfflinePlugin {
@@ -55,6 +67,19 @@ interface EmberOfflinePlugin {
   clearAll(): Promise<NativeStatus>;
   /** Re-queues only the failed tracks of a pin; resolves with the fresh status. */
   retry(o: { id: string }): Promise<NativeStatus>;
+  /** "Save song file": keeps the song for Ember (pin `saved`) and puts a
+   *  tagged copy, fetched from `fileUrl`, in Music/Ember as `fileName` plus
+   *  the extension its type says. Absent before saved song files. */
+  save?(o: { track: Track; fileUrl: string; fileName: string }): Promise<NativeStatus>;
+  /** "Download file": asks where to save in the system's own window, then
+   *  puts the tagged file there. `mime` is the type the host said it has.
+   *  Nothing is kept for Ember. Absent before it. */
+  saveAs?(o: { track: Track; fileUrl: string; fileName: string; mime?: string }): Promise<SaveAsReply>;
+  /** Stops keeping a saved song; `deleteFile` also deletes its copy in
+   *  Music/Ember. */
+  removeSaved?(o: { id: string; deleteFile: boolean }): Promise<NativeStatus>;
+  /** Tries a failed save again. */
+  retrySaved?(o: { id: string }): Promise<NativeStatus>;
 }
 type Cap = { Plugins?: { EmberOffline?: EmberOfflinePlugin }; convertFileSrc?: (p: string) => string };
 const cap = (): Cap | null => (typeof window === 'undefined' ? null : ((window as unknown as { Capacitor?: Cap }).Capacitor ?? null));
@@ -79,6 +104,16 @@ export const nativeUnpin = (id: string) => plugin()!.unpin({ id });
 export const nativeCancel = (id: string) => plugin()!.cancel({ id });
 export const nativeClearAll = () => plugin()!.clearAll();
 export const nativeRetry = (id: string) => plugin()!.retry({ id });
+/** Whether this Android app can save song files (an APK from before it
+ *  cannot, and a WebView offers no plain download either). */
+export const nativeCanSave = (): boolean => typeof plugin()?.save === 'function';
+export const nativeSave = (track: Track, fileUrl: string, fileName: string) => plugin()!.save!({ track, fileUrl, fileName });
+/** Whether this Android app can save a file where the user picks. */
+export const nativeCanSaveAs = (): boolean => typeof plugin()?.saveAs === 'function';
+export const nativeSaveAs = (track: Track, fileUrl: string, fileName: string, mime?: string) =>
+  plugin()!.saveAs!({ track, fileUrl, fileName, mime });
+export const nativeRemoveSaved = (id: string, deleteFile: boolean) => plugin()!.removeSaved!({ id, deleteFile });
+export const nativeRetrySaved = (id: string) => plugin()!.retrySaved!({ id });
 export function subscribeNative(cb: (s: NativeStatus) => void): void { plugin()?.addListener('offline', cb); }
 /** Native diagnostics. Subscribing is also what drains the events the plugin
  *  buffered before this page existed, so call it once, early. */

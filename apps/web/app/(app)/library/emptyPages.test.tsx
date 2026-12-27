@@ -33,14 +33,17 @@ vi.mock('@/hooks/useCollectionPlayback', () => ({ useCollectionPlayback: () => (
 vi.mock('@/hooks/useCollectionSort', () => ({ useCollectionSort: () => ['added', vi.fn()] }));
 vi.mock('@/hooks/useTrackSelection', () => ({ useTrackSelection: () => ({}) }));
 vi.mock('@/hooks/useOfflinePin', () => ({ useOfflinePin: () => null }));
-vi.mock('@/lib/playlistCopy', () => ({ DEFAULT_LIKED_SORT: 'added', sortCollection: (t: unknown) => t }));
+vi.mock('@/lib/playlistCopy', () => ({ DEFAULT_LIKED_SORT: 'added', sameSort: (a: unknown, b: unknown) => a === b, sortCollection: (t: unknown) => t }));
 vi.mock('@/hooks/useLibrary', () => ({
-  QK: { likes: ['likes'] },
+  QK: { likes: ['likes'], likedPage: (n: number) => ['likes', 'page', n] },
+  LIKED_PAGE_SIZE: 50,
+  fetchAllLikes: vi.fn(),
   useQueryLikes: () => ({ data: [], isLoading: false, isError: false }),
+  useQueryLikedPage: () => ({ data: undefined, isLoading: false, isFetching: false }),
   useQueryHistory: () => ({ data: [], isLoading: false, isError: false }),
   useExecuteReplaceLike: () => ({}),
 }));
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), prefetchQuery: vi.fn(), ensureQueryData: vi.fn() }) }));
 
 const { default: LikedPage } = await import('./liked/page');
 const { default: RecentPage } = await import('./recent/page');

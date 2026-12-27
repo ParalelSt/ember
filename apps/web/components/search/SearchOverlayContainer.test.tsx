@@ -25,6 +25,9 @@ vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => desktop.value }));
 
 import { PhonePlayerBar } from '@/components/player/PhonePlayerBar';
 
+// Dialogs render inline in tests (the Clear all question).
+vi.mock('@/components/ui/dialog', () => import('@/test-utils/dialogMock'));
+
 vi.mock('@/components/ui/slider', () => ({
   Slider: () => <input type="range" aria-label="progress" readOnly />,
 }));
@@ -76,12 +79,14 @@ vi.mock('@/hooks/useTrackActions', () => ({ useTrackActions: () => trackActions 
 const recents = vi.hoisted(() => ({
   tracks: [] as Track[],
   removeMutate: vi.fn(),
+  clearMutate: vi.fn(),
   addMutate: vi.fn(),
 }));
 vi.mock('@/hooks/useRecentSearches', () => ({
   useQueryRecentSearches: () => ({ data: recents.tracks }),
   useExecuteAddRecentSearch: () => ({ mutate: recents.addMutate }),
   useExecuteRemoveRecentSearch: () => ({ mutate: recents.removeMutate }),
+  useExecuteClearRecentSearches: () => ({ mutate: recents.clearMutate }),
 }));
 
 // A fetch that never resolves by default: proves opening and typing never
@@ -91,12 +96,19 @@ vi.mock('@/hooks/useRecentSearches', () => ({
 // `api.search` mock answers, as one chunk (what an older server sends).
 const api = vi.hoisted(() => {
   const search = vi.fn<(q: string) => Promise<{ tracks: Track[] }>>();
-  return {
+  const mock = {
     search,
-    searchStream: async function* (q: string) {
+    /** Set to stream these chunks instead (a current server's answer). */
+    chunks: null as import('@/lib/search/types').SearchChunk[] | null,
+    searchStream: async function* (q: string): AsyncGenerator<import('@/lib/search/types').SearchChunk> {
+      if (mock.chunks) {
+        yield* mock.chunks;
+        return;
+      }
       yield { type: 'legacy' as const, tracks: (await search(q)).tracks };
     },
   };
+  return mock;
 });
 vi.mock('@/lib/api', () => ({ api }));
 
@@ -150,6 +162,7 @@ function neverResolves() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.chunks = null;
   api.search.mockImplementation(neverResolves);
   recents.tracks = [];
   trackActions.currentId = null;
@@ -391,6 +404,37 @@ describe('SearchOverlayContainer, desktop dropdown', () => {
   // lines. SearchDropdown pins min-height to the same clamp as the
   // existing max-height cap so the panel comes back to that size instead
   // of collapsing around a short recents list.
+  it('scrolls an inner element, so the bar stays off the rounded corners', () => {
+    renderOverlay();
+
+    expect(panel()).toHaveClass('rounded-xl', 'overflow-hidden', 'py-block');
+    expect(panel()).not.toHaveClass('overflow-y-auto');
+    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass('overflow-y-auto', 'min-h-0', 'scrollbar-no-arrows');
+  });
+
+  // One gutter both sides: 8px on the box, 12px on every heading and row.
+  // The right side's 8px is the scrollbar (2px + 6px) where it is ours.
+  it('pads the box evenly and keeps the scrollbar inside that gutter', () => {
+    renderOverlay();
+
+    expect(screen.getByTestId('search-dropdown-scroll')).toHaveClass(
+      'px-cluster',
+      'supports-[selector(::-webkit-scrollbar)]:mr-[2px]',
+      'supports-[selector(::-webkit-scrollbar)]:pr-0',
+      'supports-[selector(::-webkit-scrollbar)]:[scrollbar-gutter:stable]',
+    );
+  });
+
+  it('starts the Recent searches heading on the rows\' left line', () => {
+    recents.tracks = [makeTrack()];
+    renderOverlay();
+
+    // The heading sits in a row with Clear all; the row carries the inset.
+    expect(screen.getByRole('heading', { name: 'Recent searches' }).parentElement).toHaveClass('px-row');
+    // Compact rows carry the same 12px themselves.
+    expect(screen.getByTestId('track-row-title').closest('.group')).toHaveClass('px-3');
+  });
+
   it('pins the panel to a minimum height, not just a maximum', () => {
     renderOverlay();
 
@@ -829,5 +873,70 @@ describe('SearchOverlayContainer, typing is cheap', () => {
     // new query, the new answer renders.
     await waitFor(() => expect(resultsRenders.count).toBeGreaterThan(renders), { timeout: 3000 });
     expect((await screen.findAllByText('Midnight Drive'))[0]).toBeInTheDocument();
+  });
+});
+
+// Albums in the quick results while typing (owner's pick, 2026-12-24): the
+// desktop dropdown and the phone sheet both get an Albums row of up to 4
+// big covers (the title and "Artist · Year" under each), between the
+// artists and the songs, each opening its album page.
+describe('SearchOverlayContainer, albums', () => {
+  const albums = Array.from({ length: 5 }, (_, i) => ({
+    id: `MPREb_${i + 1}`,
+    title: `Record ${i + 1}`,
+    artist: 'The Nulls',
+    artistId: 'art1',
+    year: 2010 + i,
+    artworkUrl: null,
+  }));
+
+  it.each([true, false])('desktop=%s: up to 4 album covers between artists and songs', async (isDesktop) => {
+    desktop.value = isDesktop;
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums },
+      { type: 'artists', artists: [{ id: 'art1', name: 'The Nulls', artworkUrl: null }] },
+      { type: 'songs', tracks: [makeTrack()] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+    renderOverlay();
+    fireEvent.change(box(), { target: { value: 'nulls' } });
+    const section = await screen.findByTestId('search-albums');
+    expect(section).toHaveAttribute('data-layout', 'strip');
+    const rows = screen.getAllByTestId('search-album-tile');
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['/album/MPREb_1', '/album/MPREb_2', '/album/MPREb_3', '/album/MPREb_4']);
+    expect(rows[0]).toHaveTextContent('Record 1');
+    expect(rows[0]).toHaveTextContent('The Nulls · 2010');
+    expect(screen.queryByTestId('search-album-card')).toBeNull();
+    expect(screen.queryByText('Show all')).toBeNull();
+    const artists = screen.getByTestId('search-artists');
+    // One left edge: heading, labels, artist, cover strip and song row all
+    // pad the same 12px inside the box.
+    expect(screen.getByRole('heading', { name: 'Results for "nulls"' })).toHaveClass('px-row');
+    for (const name of ['Artists', 'Albums', 'Songs']) {
+      expect(screen.getByRole('heading', { name })).toHaveClass('px-row');
+    }
+    expect(screen.getByTestId('search-album-strip')).toHaveClass('px-row');
+    expect(artists.querySelector('a')).toHaveClass('px-row');
+    expect(screen.getByTestId('track-row')).toHaveClass('px-row');
+    const song = screen.getAllByText('Midnight Drive')[0];
+    expect(artists.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(song) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('an album-only answer still counts as results, not "no results"', async () => {
+    api.chunks = [
+      { type: 'uploads', tracks: [] },
+      { type: 'albums', albums: albums.slice(0, 1) },
+      { type: 'artists', artists: [] },
+      { type: 'songs', tracks: [] },
+      { type: 'videos', tracks: [] },
+      { type: 'done' },
+    ];
+    renderOverlay();
+    fireEvent.change(box(), { target: { value: 'record' } });
+    expect(await screen.findByTestId('search-album-tile')).toHaveAttribute('href', '/album/MPREb_1');
   });
 });

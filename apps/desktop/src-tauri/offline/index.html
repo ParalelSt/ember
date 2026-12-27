@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- Shown by the desktop shell when the Ember server is out of reach at
      launch (src/connect.rs). The shell keeps trying on its own and loads the
-     server as soon as it answers; Retry asks it to try now. -->
+     server as soon as it answers; Retry asks it to try now. Saved song
+     files (src/saved.rs) are listed and play from here with no server. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -22,12 +23,27 @@
   }
   button:hover { background: #303038; }
   button:disabled { opacity: 0.6; cursor: default; }
+  #saved { margin-top: 32px; text-align: left; width: min(420px, 90vw); }
+  #saved h2 { font-size: 15px; margin: 0 0 8px; color: #a8a8b3; font-weight: 600; }
+  #saved ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+  #saved li button {
+    display: block; width: 100%; text-align: left; border-radius: 8px;
+    border: 0; background: transparent; padding: 8px 10px;
+  }
+  #saved li button:hover, #saved li button[aria-current="true"] { background: #25252b; }
+  #saved .artist { display: block; color: #a8a8b3; font-size: 13px; }
+  #toggle { margin-top: 12px; }
 </style>
 </head>
 <body>
 <main>
   <p id="msg">Can't reach Ember, retrying...</p>
   <button id="retry" type="button">Retry</button>
+  <section id="saved" hidden>
+    <h2>Saved songs</h2>
+    <ul id="savedList"></ul>
+    <button id="toggle" type="button" hidden>Pause</button>
+  </section>
 </main>
 <script>
 (function () {
@@ -44,6 +60,43 @@
       btn.disabled = false;
     }, 3000);
   });
+
+  // Saved song files (src/saved.rs) play from the computer with no server:
+  // the engine opens the file for the track id given as cacheKey.
+  var t = window.__TAURI_INTERNALS__;
+  var list = document.getElementById('savedList');
+  var toggle = document.getElementById('toggle');
+  var playing = false;
+  toggle.addEventListener('click', function () {
+    playing = !playing;
+    toggle.textContent = playing ? 'Pause' : 'Play';
+    t.invoke(playing ? 'audio_play' : 'audio_pause').catch(function () {});
+  });
+  function play(song, row) {
+    t.invoke('audio_load', { url: 'saved:' + song.trackId, autoplay: true, startAt: 0, cookie: null, cacheKey: song.trackId, token: null })
+      .then(function () {
+        Array.prototype.forEach.call(list.querySelectorAll('button'), function (b) { b.removeAttribute('aria-current'); });
+        row.setAttribute('aria-current', 'true');
+        playing = true; toggle.textContent = 'Pause'; toggle.hidden = false;
+      }, function () {});
+  }
+  if (t) t.invoke('saved_list').then(function (songs) {
+    if (!Array.isArray(songs) || !songs.length) return;
+    songs.forEach(function (song) {
+      var li = document.createElement('li');
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.textContent = song.title || song.fileName;
+      var artist = document.createElement('span');
+      artist.className = 'artist';
+      artist.textContent = song.artist || '';
+      row.appendChild(artist);
+      row.addEventListener('click', function () { play(song, row); });
+      li.appendChild(row);
+      list.appendChild(li);
+    });
+    document.getElementById('saved').hidden = false;
+  }, function () {});
 })();
 </script>
 </body>

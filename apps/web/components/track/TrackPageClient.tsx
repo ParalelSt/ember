@@ -63,6 +63,10 @@ function TrackView({ videoId }: { videoId: string }) {
       <div className="flex flex-col gap-stack">
         <CollectionHeader
           eyebrow="Song"
+          trail={{
+            artist: { id: track.artistId, name: track.artist },
+            album: track.album ? { id: track.albumId, name: track.album } : null,
+          }}
           marqueeTitle
           title={track.title}
           meta={meta}

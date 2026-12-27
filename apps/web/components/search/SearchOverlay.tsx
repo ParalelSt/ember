@@ -7,6 +7,7 @@ import { ChevronLeftIcon, CloseIcon, MicIcon, SearchIcon } from '@/components/ic
 import { EmptyState } from '@/components/page/EmptyState';
 import { SectionHeader } from '@/components/page/SectionHeader';
 import { SearchDropdown } from '@/components/search/SearchDropdown';
+import { QUICK_PAD } from '@/components/search/rowStyles';
 import { cn } from '@/lib/utils';
 
 /** Which chrome the same search UI wears.
@@ -221,7 +222,7 @@ export function SearchOverlay({
     )
   ) : (
     <>
-      <SectionHeader title={`Results for "${debouncedQ}"`} className="mt-6 mb-4" />
+      <SectionHeader title={`Results for "${debouncedQ}"`} className={cn('mt-6 mb-4', QUICK_PAD)} />
       {showOffline && (
         <EmptyState className="text-sm">
           No connection. This will run when you are back online.
@@ -269,7 +270,7 @@ export function SearchOverlay({
           </Button>
           <div className="min-w-0 flex-1">{field}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-block pb-block">{body}</div>
+        <div data-testid="search-sheet-scroll" className="min-h-0 flex-1 overflow-y-auto px-cluster pb-block">{body}</div>
     </section>
   );
 }

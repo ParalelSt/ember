@@ -11,6 +11,7 @@ import { BackToTop } from '@/components/nav/BackToTop';
 import { ScrollToTopOnNavigate } from '@/components/nav/ScrollToTopOnNavigate';
 import { DesktopTopBar } from '@/components/nav/DesktopTopBar';
 import { RouteBackButton } from '@/components/nav/RouteBackButton';
+import { CrumbStrip } from '@/components/nav/CrumbStrip';
 import { PlayerBar } from '@/components/player/PlayerBar';
 import { NowPlaying } from '@/components/player/NowPlaying';
 import { LYRICS_PANEL_W, LyricsPanel } from '@/components/player/LyricsPanel';
@@ -26,6 +27,7 @@ import { ApproveSheetHost } from '@/components/auth/ApproveSheetHost';
 import { RedesignIntroHost } from '@/components/intro/RedesignIntroHost';
 import { OfflineBanner } from '@/components/nav/OfflineBanner';
 import { hydrateOfflineStore } from '@/lib/offline';
+import { hydrateSaveAs, hydrateSavedSongs } from '@/lib/saveFile';
 import { startLyricsSync } from '@/lib/offline/lyrics';
 import { useShellRoutes } from '@/hooks/useShellRoutes';
 import { logger } from '@/lib/logger/client';
@@ -85,6 +87,9 @@ function NewAppShell({ children }: { children: ReactNode }) {
     void hydrateOfflineStore().catch((e: unknown) =>
       logger.warn('offline', 'hydrate failed', { message: e instanceof Error ? e.message : String(e) }),
     );
+    // The desktop app's saved song files (Android's come with the status).
+    void hydrateSavedSongs();
+    void hydrateSaveAs();
     // Downloaded songs keep their lyrics on the device (lib/offline/lyrics).
     return startLyricsSync();
   }, []);
@@ -113,6 +118,8 @@ function NewAppShell({ children }: { children: ReactNode }) {
       <div className="flex-1 min-h-0 flex flex-col min-w-0">
         <div data-phone-search-area className="relative flex-1 min-h-0 flex flex-col">
           <TopBar onMenu={() => setDrawerOpen(true)} menuDot={hasNew} />
+          {/* Phones: the page's breadcrumb, right under the top bar. */}
+          {!isDesktop && <CrumbStrip desktop={false} />}
           {/* Offline or Ember unreachable: one line saying so (nothing online). */}
           <OfflineBanner />
           {/* The content column. --ember-scroller-h is published HERE rather
@@ -153,7 +160,7 @@ function NewAppShell({ children }: { children: ReactNode }) {
               {/* Fills what is left under the bar, so a short page does not
                   scroll by the bar's height. */}
               <div className="flex min-w-0 min-h-[calc(100%-var(--ember-topbar-h,0px))]">
-                <main className="flex-1 min-w-0 p-page md:p-page-lg">
+                <main className="flex-1 min-w-0 p-page md:p-page-lg has-[[data-hero-bleed]]:[container-type:inline-size]">
                   {/* pb-section: room past the page's last row, so scrolled
                       to the end nothing is left under Back to top. A page
                       that marks itself data-home-wide (the desktop Home)
@@ -162,6 +169,9 @@ function NewAppShell({ children }: { children: ReactNode }) {
                     {/* Phones have no top bar: the same back button opens
                         the sub page, top left, above its header. */}
                     {!isDesktop && <RouteBackButton placement="page" />}
+                    {/* Desktop: the page's breadcrumb, first line under the
+                        top bar. */}
+                    {isDesktop && <CrumbStrip desktop />}
                     {children}
                   </div>
                 </main>

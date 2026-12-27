@@ -26,6 +26,52 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'windows-update-button-0-7-63',
+    version: '0.7.63',
+    date: '2026-12-26',
+    title: 'Windows Update button',
+    summary: 'A possible fix for the Update button in the Windows app.',
+    bullets: [
+      'Possible fix, not tested: the Update button in the Windows app\'s update pop-up should now work when you click it.',
+    ],
+  },
+  {
+    id: 'small-improvements-0-7-62',
+    version: '0.7.62',
+    date: '2026-12-26',
+    title: 'Small improvements',
+    summary: 'A small update behind the scenes, with new versions of the apps.',
+    bullets: [
+      'Small improvements behind the scenes. Update the app when it offers the new version.',
+    ],
+  },
+  {
+    id: 'small-improvements-0-7-61',
+    version: '0.7.61',
+    date: '2026-12-26',
+    title: 'Small improvements',
+    summary: 'A small update behind the scenes.',
+    bullets: [
+      'Small improvements behind the scenes. There is nothing you need to do.',
+    ],
+  },
+  {
+    id: 'albums-in-search',
+    version: '0.7.60',
+    date: '2026-12-26',
+    title: 'Albums in search',
+    summary: 'Search now finds albums too, and a new trail at the top always takes you back to where you were.',
+    bullets: [
+      'Search shows albums between artists and songs. Tap one to open it.',
+      'The results that show while you type have separate Artists, Albums and Songs sections.',
+      'A small trail under the search bar shows where you are. Tap Search in it to get your search back just as you left it.',
+      'Liked songs open faster and load more as you scroll. Search, Play and Shuffle still use the whole list.',
+      'Clear all empties your recent searches. It asks first.',
+      'Lyrics are checked against the title, artist and length, so you see the wrong song\'s words less often.',
+      'Tapping the artist\'s name in the full-screen player opens the artist.',
+    ],
+  },
+  {
     id: '2026-12-19',
     version: '0.7.59',
     date: '2026-12-19',

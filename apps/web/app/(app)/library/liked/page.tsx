@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CollectionPage } from '@/components/library/CollectionPage';
@@ -18,10 +18,19 @@ import { useOnline } from '@/lib/useOnline';
 import { useCollectionPlayback } from '@/hooks/useCollectionPlayback';
 import { useCollectionSort } from '@/hooks/useCollectionSort';
 import { useTrackSelection } from '@/hooks/useTrackSelection';
-import { DEFAULT_LIKED_SORT, sortCollection } from '@/lib/playlistCopy';
+import { DEFAULT_LIKED_SORT, sameSort, sortCollection } from '@/lib/playlistCopy';
 import { formatAddedDate } from '@/lib/format';
 import { useOfflinePin } from '@/hooks/useOfflinePin';
-import { useExecuteReplaceLike, useQueryLikes, QK } from '@/hooks/useLibrary';
+import { api } from '@/lib/api';
+import { useHydrating } from '@/hooks/useHydrationSafeQuery';
+import {
+  fetchAllLikes,
+  LIKED_PAGE_SIZE,
+  useExecuteReplaceLike,
+  useQueryLikedPage,
+  useQueryLikes,
+  QK,
+} from '@/hooks/useLibrary';
 import { EmptyState } from '@/components/page/EmptyState';
 import { HeartIcon, UploadIcon } from '@/components/icons';
 import type { ImportItem } from '@/lib/import/types';
@@ -38,15 +47,77 @@ const addedLabel = (t: Track) => formatAddedDate((t as Partial<CollectionTrack>)
 function NewLikedPage() {
   const { user } = useAuth();
   const isOnline = useOnline();
-  const { data: rawTracks = NO_TRACKS, isLoading, isError } = useQueryLikes();
-  const context = contextFor(REF);
+  const qc = useQueryClient();
+  // The whole list drives the page whenever it is here: saved on the device
+  // (so offline too, every song that was known), or loaded in the background
+  // (the player loads it anyway). Sort, search, select, Play, Shuffle and the
+  // download all work from it.
+  const full = useQueryLikes();
+  const whole = full.data;
   // Sort is a view, remembered on this device: Play and Shuffle follow the
   // order on screen.
   const [sort, setSort] = useCollectionSort('liked', DEFAULT_LIKED_SORT);
-  const tracks = useMemo(() => sortCollection(rawTracks, sort, DEFAULT_LIKED_SORT), [rawTracks, sort]);
+  // Until the whole list is in, online and in the server's own order (newest
+  // first), the server's pages of 50 paint at once, however long the list.
+  // Another sort waits for the whole list: a page cannot be sorted alone.
+  const [pageNo, setPageNo] = useState(1);
+  // Not while hydrating: the saved whole list is held back for that one
+  // render, and a page asked for then would be thrown away the next.
+  const hydrating = useHydrating();
+  const paging = !hydrating && isOnline && !whole && sameSort(sort, DEFAULT_LIKED_SORT);
+  const pageQ = useQueryLikedPage(pageNo, paging);
+  const pageInfo = paging ? pageQ.data : undefined;
+  const rawTracks = whole ?? pageInfo?.tracks ?? NO_TRACKS;
+  const isLoading = !whole && !pageInfo && (full.isLoading || (paging && pageQ.isLoading));
+  const isError = !whole && !pageInfo && full.isError && !(paging && pageQ.isFetching);
+  const context = contextFor(REF);
+  const tracks = useMemo(
+    () => (whole ? sortCollection(whole, sort, DEFAULT_LIKED_SORT) : rawTracks),
+    [whole, rawTracks, sort],
+  );
+  const totalSongs = pageInfo ? pageInfo.totalItems : tracks.length;
   const selection = useTrackSelection(tracks);
-  const playback = useCollectionPlayback(tracks, context);
-  const download = useOfflinePin(REF, titleFor(REF), rawTracks);
+  // On a page: every song, from the whole list (loaded now if need be).
+  const loadAll = whole ? undefined : () => qc.ensureQueryData({ queryKey: QK.likes, queryFn: fetchAllLikes });
+  const playback = useCollectionPlayback(tracks, context, loadAll);
+  // The download is every liked song: it goes by the whole list only.
+  const pin = useOfflinePin(REF, titleFor(REF), whole ?? NO_TRACKS);
+  // Asked for on a page: it waits for the whole list, then runs.
+  const pendingDownload = useRef(false);
+  const download = pin && !whole && pageInfo
+    ? {
+        ...pin,
+        disabled: pin.disabled && pageInfo.totalItems === 0,
+        onDownload: () => {
+          pendingDownload.current = true;
+          void full.refetch().then((r) => {
+            if (!r.data && pendingDownload.current) {
+              pendingDownload.current = false;
+              toast.error(`Couldn't download "${titleFor(REF)}", please try again.`);
+            }
+          });
+        },
+      }
+    : pin;
+  useEffect(() => {
+    if (!pendingDownload.current || !whole || !pin) return;
+    pendingDownload.current = false;
+    void pin.onDownload();
+  }, [whole, pin]);
+  // Songs were unliked from the last page: step back to the new last one.
+  const lastPage = Math.max(1, Math.ceil(totalSongs / LIKED_PAGE_SIZE));
+  if (pageInfo && pageNo > lastPage) setPageNo(lastPage);
+  // The next page, ready before it is asked for.
+  const nextPageNo = pageNo + 1;
+  const hasNext = !!pageInfo && nextPageNo <= lastPage;
+  useEffect(() => {
+    if (!hasNext) return;
+    void qc.prefetchQuery({
+      queryKey: QK.likedPage(nextPageNo),
+      queryFn: () => api.listLikesPage(nextPageNo, LIKED_PAGE_SIZE),
+      staleTime: 30_000,
+    });
+  }, [hasNext, qc, nextPageNo]);
   const trackActions = useTrackActions();
   const replaceLike = useExecuteReplaceLike();
   const [pendingReplace, setPendingReplace] = useState<Track | null>(null);
@@ -58,14 +129,13 @@ function NewLikedPage() {
   const importActions = useImportActions(job?.id, null);
   const review = useImportReview(items);
   const itemFor = useMemo(() => importItemFinder(items), [items]);
-  const qc = useQueryClient();
   const progressKey = job ? `${job.status}:${job.cursor}:${job.accepted}` : '';
   useEffect(() => {
     if (progressKey) void qc.invalidateQueries({ queryKey: QK.likes });
   }, [progressKey, qc]);
 
   if (!user) return <EmptyState>Sign in to see your library</EmptyState>;
-  if (isLoading && !tracks.length && isOnline) return <EmptyState>Loading…</EmptyState>;
+  if (isLoading && isOnline) return <EmptyState>Loading…</EmptyState>;
   if (isError && !tracks.length) return <EmptyState>Couldn&apos;t load this collection. Please try again.</EmptyState>;
 
   const offlineEmpty = !isOnline && tracks.length === 0;
@@ -96,7 +166,7 @@ function NewLikedPage() {
     <CollectionPage
       eyebrow="Playlist"
       title={titleFor(REF)}
-      meta={[countLabel(tracks.length)]}
+      meta={[countLabel(totalSongs)]}
       cover={{ src: null, icon: iconFor(REF) }}
       tracks={tracks}
       context={context}
@@ -115,7 +185,34 @@ function NewLikedPage() {
         href: LIKED_TRANSFER_HREF,
         onSelect: () => {},
       }] : undefined}
-      selection={selection}
+      // Select (Copy songs to…) works on every song: offered once the whole
+      // list is in.
+      selection={pageInfo ? undefined : selection}
+      remote={
+        pageInfo
+          ? {
+              page: pageInfo.page,
+              total: pageInfo.totalItems,
+              onPage: setPageNo,
+              // Search waits for every song (CollectionPage says so); the
+              // whole list is already on its way, or tried again here.
+              onNeedAll: () => {
+                if (!full.isFetching) void full.refetch();
+              },
+              // A tapped song plays with every liked song queued behind it.
+              onPlayRow: (t: Track) => {
+                void qc.ensureQueryData({ queryKey: QK.likes, queryFn: fetchAllLikes }).then(
+                  (all) => {
+                    const start = all.find((x) => x.id === t.id);
+                    if (start) trackActions.onPlay(start, all, context);
+                    else trackActions.onPlay(t, tracks, context);
+                  },
+                  () => toast.error("Couldn't load these songs right now"),
+                );
+              },
+            }
+          : undefined
+      }
       addedLabel={addedLabel}
       selectionBar={
         <CopySongsBar

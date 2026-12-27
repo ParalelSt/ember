@@ -55,6 +55,14 @@ const blocking = vi.hoisted(() => ({ block: vi.fn(async () => {}), unblock: vi.f
 vi.mock('@/hooks/useBlockedTracks', () => ({
   useBlockedTracks: () => ({ isBlocked: () => blocked.is, block: blocking.block, unblock: blocking.unblock }),
 }));
+const saving = vi.hoisted(() => ({
+  target: 'none',
+  canSaveAs: false,
+  save: vi.fn(async () => ({ kind: 'downloading' })),
+  saveAs: vi.fn(async () => 'cancelled'),
+}));
+vi.mock('@/lib/saveFile', () => ({ saveLabel: () => 'Save song file', saveSongFile: saving.save, saveSongFileAs: saving.saveAs }));
+vi.mock('@/hooks/useSaveTarget', () => ({ useSaveTarget: () => saving.target, useCanSaveAs: () => saving.canSaveAs }));
 vi.mock('@/hooks/useLikeToggle', () => ({ useLikeToggle: () => ({ liked: false, toggle: () => {} }) }));
 vi.mock('@/lib/offlineNative', () => ({ useTrackArtSrc: () => null }));
 vi.mock('@/lib/useBackDismiss', () => ({ useBackDismiss: () => {} }));
@@ -154,6 +162,10 @@ beforeEach(() => {
   toasts.success.mockClear();
   toasts.error.mockClear();
   blocked.is = false;
+  saving.target = 'none';
+  saving.canSaveAs = false;
+  saving.save.mockClear();
+  saving.saveAs.mockClear();
   useSettingsStore.setState(initialSettings, true);
   useOutputStore.setState(PHONE_WITH_BUDS);
   useCastStore.setState({ path: null, availability: 'none', connection: 'idle', deviceName: null });
@@ -195,6 +207,19 @@ describe('NowPlaying: the song page', () => {
     act(() => titleOpener()!());
     expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/track/v1'));
+  });
+
+  // Tapping the artist name under the title: same close-then-go as the
+  // cover, so the close's history step back cannot undo the navigation.
+  const artistOpener = () =>
+    (summaryRendered.mock.calls.at(-1) as unknown as [{ onArtistOpen?: (href: string) => void }] | undefined)?.[0].onArtistOpen;
+
+  it('tapping the artist name closes the view, then opens the artist page', async () => {
+    render(<NowPlaying />);
+    act(() => artistOpener()!('/artist/UC9'));
+    expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
+    expect(nav.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/artist/UC9'));
   });
 
   it('a song with no page (an upload) keeps a plain cover and title', () => {
@@ -279,6 +304,44 @@ describe('NowPlaying: the More sheet', () => {
     expect(row('share')).toHaveTextContent('Copy link');
     // Like, Lyrics and Devices are on the player, not in the sheet.
     expect(within(sheet()).queryByText(/^(Like|Liked|Lyrics|Devices)$/)).toBeNull();
+  });
+
+  it('Save song file sits right after Add to playlist and saves the song playing', () => {
+    auth.user = { id: 'u1' };
+    saving.target = 'desktop';
+    render(<NowPlaying />);
+    openMore();
+    expect(rows().slice(rows().indexOf('add'), rows().indexOf('add') + 2)).toEqual(['add', 'save-file']);
+    expect(row('save-file')).toHaveTextContent('Save song file');
+    fireEvent.click(row('save-file'));
+    expect(saving.save).toHaveBeenCalledExactlyOnceWith(TRACK);
+    expect(screen.queryByTestId('now-playing-more-sheet')).toBeNull();
+  });
+
+  it('Download file sits before Save song file where the app can ask for a place', () => {
+    auth.user = { id: 'u1' };
+    saving.target = 'desktop';
+    saving.canSaveAs = true;
+    render(<NowPlaying />);
+    openMore();
+    expect(rows().slice(rows().indexOf('add'), rows().indexOf('add') + 3)).toEqual(['add', 'download-file', 'save-file']);
+    expect(row('download-file')).toHaveTextContent('Download file');
+    fireEvent.click(row('download-file'));
+    expect(saving.saveAs).toHaveBeenCalledExactlyOnceWith(TRACK);
+    expect(saving.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['live radio', { id: 'u1' }, 'desktop', { ...TRACK, source: 'station' }],
+    ['signed out', null, 'desktop', TRACK],
+    ['nowhere to save', { id: 'u1' }, 'none', TRACK],
+  ])('has no Save song file: %s', (_name, user, target, track) => {
+    auth.user = user;
+    saving.target = target;
+    player.current = track;
+    render(<NowPlaying />);
+    openMore();
+    expect(rows()).not.toContain('save-file');
   });
 
   it('Start radio starts radio from the song playing', () => {

@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DATA_SAVER_DESCRIPTION, DATA_SAVER_NAME, useDataSaverControls } from '@/components/settings/DataSaverSetting';
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './rows';
+import { SavedSongsRows } from '@/components/settings/SavedSongs';
 
 /** The automatic cache as rows: its switch, then what it holds with Clear. */
 function AutoCacheRows() {
@@ -70,11 +71,11 @@ function DataSaverRow() {
 /** Desktop Settings > Downloads as rows: the same stores, retry and clear
  *  as the phone page (app/(app)/settings/downloads). */
 export function DownloadsSection() {
-  const { pins, totalBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
+  const { pins, downloadsBytes, cacheBytes, appBytes, disk, native, count, retry, pendingClear, setPendingClear } = useDownloadsSettings();
   return (
     <div className="flex flex-col gap-section">
       <SettingsGroup title="Storage" footer={native ? DOWNLOADS_NATIVE_TEXT : DOWNLOADS_BROWSER_TEXT}>
-        <StorageBar bare downloadsBytes={totalBytes} cacheBytes={cacheBytes} appBytes={appBytes} disk={disk} canEstimate={!native} />
+        <StorageBar bare downloadsBytes={downloadsBytes} cacheBytes={cacheBytes} appBytes={appBytes} disk={disk} canEstimate={!native} />
       </SettingsGroup>
 
       <SettingsGroup title="Downloads" testId="offline-pins">
@@ -125,6 +126,8 @@ export function DownloadsSection() {
           }
         />
       </SettingsGroup>
+
+      <SavedSongsRows />
 
       <AutoCacheRows />
 
