@@ -265,14 +265,21 @@
   }
 
   /* The artist page's wide photo on a desktop (ArtistBackdrop). It spans all
-     of <main> (its padding included) and starts behind the search bar and the
-     breadcrumb; 3rem is a little more than the breadcrumb row, and what sticks
-     out above the scroller is never seen. cqw is <main>'s content width: the
+     of <main> (its padding included) and starts 16px under the search bar, so
+     the bar never covers a face (owner, 2026-12-27); the breadcrumb lies over
+     its top edge. cqw is <main>'s content width: the
      shell makes it a container while a [data-hero-bleed] is on the page. */
+  /* The header it sits behind: tall enough that the photo (about 2.4:1)
+     loses little of its height, on any window. 3.5rem reaches from the
+     header up over the breadcrumb row (40px) and 16px of <main>'s padding. */
+  .hero-header {
+    --hero-above: 3.5rem;
+    min-height: calc(clamp(22rem, 36cqw, 34rem) - var(--hero-above) - var(--spacing-stack));
+  }
   .hero-bleed {
     position: absolute;
     z-index: -1;
-    top: calc(-1 * (var(--ember-topbar-h, 0px) + var(--spacing-page-lg) + 3rem));
+    top: calc(-1 * var(--hero-above));
     bottom: calc(-1 * var(--spacing-stack));
     left: 50%;
     width: calc(100cqw + 2 * var(--spacing-page-lg));
@@ -282,6 +289,7 @@
      then clearing to the right, and solid where the page goes on below. */
   .hero-scrim {
     background:
+      linear-gradient(to bottom, var(--background), transparent 1.5rem),
       linear-gradient(to bottom, transparent 55%, var(--background)),
       linear-gradient(
         to right,

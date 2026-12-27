@@ -83,7 +83,7 @@ export function CollectionHeader({
   const coverClassName = cn('h-full w-full', v.radius);
 
   return (
-    <div className={cn(HEADER_CLASSES.root, 'relative isolate', backdrop && 'md:min-h-art-xl')} data-testid="collection-header">
+    <div className={cn(HEADER_CLASSES.root, 'relative isolate', backdrop && 'hero-header')} data-testid="collection-header">
       {backdrop ? (
         backdrop
       ) : onCoverClick ? (

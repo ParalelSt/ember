@@ -50,6 +50,8 @@ describe('artist page header photo', () => {
     // Google refuses some of these requests when they name the page.
     expect(screen.getByTestId('artist-backdrop').querySelector('img')).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(roundCover()).toBeNull();
+    // The class that starts the photo under the search bar and keeps it tall.
+    expect(screen.getByTestId('collection-header').className).toContain('hero-header');
     expect(screen.getByRole('heading', { level: 1, name: 'Queen' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play top tracks' })).toBeInTheDocument();
   });
