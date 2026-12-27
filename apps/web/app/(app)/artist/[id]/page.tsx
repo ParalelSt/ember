@@ -89,7 +89,9 @@ function ArtistView({ id }: { id: string }) {
       <div className="flex flex-col gap-section">
         <section>
           <SectionHeader title="Popular" className="mb-block" />
-          <div className="max-h-80 overflow-y-auto rounded-md">
+          {/* A vertical scroll box also scrolls sideways, and the list pulls
+              -mx-row past its parent: the box takes that room itself. */}
+          <div data-testid="popular-scroll" className="-mx-row max-h-80 overflow-y-auto rounded-md px-row">
             <TrackList
               tracks={tracks}
               context={artistContext}
