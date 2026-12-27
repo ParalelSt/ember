@@ -38,6 +38,15 @@ function NewSettingsLayout({ children }: { children: ReactNode }) {
             </div>
           </>
         }
+        desktopFooter={
+          <>
+            <AppUpdateCard />
+            <UpdatesCard row />
+            <div className="text-xs text-muted-foreground/60">
+              <BuildStamp build={process.env.NEXT_PUBLIC_APP_VERSION ?? 'unknown'} />
+            </div>
+          </>
+        }
       />
     </div>
   );

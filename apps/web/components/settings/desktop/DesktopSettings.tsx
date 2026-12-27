@@ -47,11 +47,20 @@ const SECTIONS: Section[] = [
   { id: 'help', label: 'Help', icon: InfoIcon, render: () => <HelpSection /> },
 ];
 
-/** A section's content, every one drawn as rows (rows C). */
-function SectionBody({ section }: { section: Section }) {
+/** A section's content, every one drawn as rows (rows C), and under it the
+ *  rows every section ends with (`footer`), on the same left and right edge. */
+function SectionBody({ section, footer }: { section: Section; footer?: ReactNode }) {
+  const width = section.wide ? 'max-w-5xl' : 'max-w-3xl';
   return (
-    <div data-settings-section-body={section.id} className={section.wide ? 'max-w-5xl' : 'max-w-3xl'}>
-      {section.render()}
+    <div className="flex flex-col gap-section">
+      <div data-settings-section-body={section.id} className={width}>
+        {section.render()}
+      </div>
+      {footer && (
+        <div data-settings-footer className={cn('flex flex-col gap-block', width)}>
+          {footer}
+        </div>
+      )}
     </div>
   );
 }
@@ -71,7 +80,7 @@ function MenuItem({ href, label, icon: Icon, active }: { href: string; label: st
 
 /** Desktop Settings (owner pick: layout A): a slim menu styled like the app
  *  sidebar, the open section beside it under one heading. */
-function MenuLayout({ sections, active }: { sections: Section[]; active: Section }) {
+function MenuLayout({ sections, active, footer }: { sections: Section[]; active: Section; footer?: ReactNode }) {
   return (
     <div data-settings-layout="menu" className="flex items-start gap-section">
       <div className="w-52 shrink-0">
@@ -84,7 +93,7 @@ function MenuLayout({ sections, active }: { sections: Section[]; active: Section
       </div>
       <div className="min-w-0 flex-1 pt-cluster">
         <h2 className="mb-stack text-section-title">{active.label}</h2>
-        <SectionBody section={active} />
+        <SectionBody section={active} footer={footer} />
       </div>
     </div>
   );
@@ -92,7 +101,7 @@ function MenuLayout({ sections, active }: { sections: Section[]; active: Section
 
 /** Desktop Settings. /settings itself, or a section desktop does not have
  *  (/settings/library, a phone page), opens Account. */
-export function DesktopSettings() {
+export function DesktopSettings({ footer }: { footer?: ReactNode } = {}) {
   const path = usePathname() ?? '/settings';
   const router = useRouter();
   const segment = path.split('/')[2];
@@ -102,7 +111,7 @@ export function DesktopSettings() {
     if (needsSection) router.replace('/settings/profile');
   }, [needsSection, router]);
 
-  return <MenuLayout sections={SECTIONS} active={active ?? SECTIONS[0]} />;
+  return <MenuLayout sections={SECTIONS} active={active ?? SECTIONS[0]} footer={footer} />;
 }
 
 /** Settings' frame: desktop (lg and up) gets the menu layout, phones and
@@ -112,17 +121,19 @@ export function DesktopSettings() {
  *  never shows it for a moment before the menu layout replaces it. The
  *  wrapper stays once the width is known, so the phone layout is not
  *  mounted twice. `footer` (the build stamp) follows the same rule, or it
- *  would sit at the top of an empty page until then. */
-export function SettingsFrame({ phone, footer }: { phone: ReactNode; footer?: ReactNode }) {
+ *  would sit at the top of an empty page until then. `desktopFooter` is the
+ *  same thing drawn as rows, inside the open section's column. */
+export function SettingsFrame({
+  phone,
+  footer,
+  desktopFooter,
+}: {
+  phone: ReactNode;
+  footer?: ReactNode;
+  desktopFooter?: ReactNode;
+}) {
   const desktop = useSettingsDesktop();
-  if (desktop) {
-    return (
-      <>
-        <DesktopSettings />
-        {footer}
-      </>
-    );
-  }
+  if (desktop) return <DesktopSettings footer={desktopFooter} />;
   return (
     <div data-settings-frame={desktop === null ? 'pending' : 'phone'} className={desktop === null ? 'lg:hidden' : undefined}>
       {phone}

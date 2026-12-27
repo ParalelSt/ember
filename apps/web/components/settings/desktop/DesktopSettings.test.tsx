@@ -25,6 +25,7 @@ vi.mock('@/components/RequestDialog', () => ({ RequestDialog: () => null }));
 vi.mock('@/hooks/useBlockedTracks', () => ({ useBlockedTracks: () => ({ blocked: [], unblock: vi.fn() }) }));
 vi.mock('@/hooks/useDesktopPlugins', () => ({ useDesktopPlugins: () => true }));
 vi.mock('@/hooks/usePartyEligible', () => ({ usePartyEligible: () => true }));
+import { DesktopSettings } from './DesktopSettings';
 import SettingsLayout from '@/app/(app)/settings/layout';
 
 const SECTIONS = ['Account', 'Devices', 'Appearance', 'Plugins', 'Downloads', 'Uploads', 'Help'];
@@ -196,5 +197,17 @@ describe('a hard load draws one layout, never the phone one first (layout-shift 
     expect(box.querySelector('[data-testid="routed"]')).toBe(before);
     act(() => root.unmount());
     box.remove();
+  });
+});
+
+describe('the rows every section ends with', () => {
+  it('sit in the open section\'s column, after its content', () => {
+    render(<DesktopSettings footer={<div data-testid="foot">Updates</div>} />);
+    const body = document.querySelector('[data-settings-section-body]') as HTMLElement;
+    const footer = screen.getByTestId('foot').parentElement as HTMLElement;
+    expect(footer).toHaveAttribute('data-settings-footer');
+    expect(footer.previousElementSibling).toBe(body);
+    expect(footer.className).toContain('max-w-');
+    expect(body.className).toContain(footer.className.match(/max-w-\S+/)![0]);
   });
 });

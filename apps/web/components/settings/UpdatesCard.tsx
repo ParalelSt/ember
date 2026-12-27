@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { RefreshIcon } from '@/components/icons';
+import { SettingsGroup, SettingsRow } from '@/components/settings/desktop/rows';
 import { appUpdateWaitsForTap } from '@/lib/appUpdate';
 import { checkForUpdates, requestUpdate } from '@/lib/update/apply';
 import { isDesktopPlatform } from '@/lib/update/check';
@@ -34,8 +35,9 @@ function cardPlatform(info: DeviceInfo): boolean {
  *  the web build's versions, where updates are, a quiet Check for updates,
  *  and Update when there is one. The same update the reminder at the top
  *  offers (components/update/UpdateReminder), so a tap here also waits for
- *  the song playing to end. */
-export function UpdatesCard() {
+ *  the song playing to end. `row` draws it as one more row of desktop
+ *  Settings (owner, 2026-12-27: the card did not fit in there). */
+export function UpdatesCard({ row = false }: { row?: boolean }) {
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const state = useUpdateStore();
 
@@ -64,24 +66,38 @@ export function UpdatesCard() {
     .filter(Boolean)
     .join(', ');
 
+  const text = (
+    <>
+      {versions ? `${versions}. ` : null}
+      <span data-testid="updates-line">{updatesLine(state)}</span>
+    </>
+  );
+  const buttons = (
+    <>
+      {canUpdate && (
+        <Button variant="ember" onClick={() => void requestUpdate()}>
+          Update
+        </Button>
+      )}
+      <Button variant="outline" disabled={busy} onClick={() => void checkForUpdates(undefined, { manual: true })}>
+        <RefreshIcon className={busy ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+        Check for updates
+      </Button>
+    </>
+  );
+
+  if (row) {
+    return (
+      <SettingsGroup testId="updates-row">
+        <SettingsRow title="Updates" description={text} control={buttons} />
+      </SettingsGroup>
+    );
+  }
   return (
     <div data-testid="updates-card" className="mt-section max-w-2xl rounded-2xl bg-card p-stack shadow-soft">
       <div className="font-semibold">Updates</div>
-      <p className="mt-inset text-sm text-muted-foreground">
-        {versions ? `${versions}. ` : null}
-        <span data-testid="updates-line">{updatesLine(state)}</span>
-      </p>
-      <div className="mt-block flex flex-wrap gap-cluster">
-        {canUpdate && (
-          <Button variant="ember" onClick={() => void requestUpdate()}>
-            Update
-          </Button>
-        )}
-        <Button variant="outline" disabled={busy} onClick={() => void checkForUpdates(undefined, { manual: true })}>
-          <RefreshIcon className={busy ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
-          Check for updates
-        </Button>
-      </div>
+      <p className="mt-inset text-sm text-muted-foreground">{text}</p>
+      <div className="mt-block flex flex-wrap gap-cluster">{buttons}</div>
     </div>
   );
 }
