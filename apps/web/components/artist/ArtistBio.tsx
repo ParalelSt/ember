@@ -45,7 +45,8 @@ export function ArtistBio({ text, onPhoto = false }: { text: string; /** Over th
         overflows ? 'pr-4' : ''
       } ${overflows && !atEnd ? 'scroll-fade-bottom' : ''}`}
     >
-      <p>{text}</p>
+      {/* The text ends in long web addresses: break them, no sideways bar. */}
+      <p className="wrap-anywhere">{text}</p>
     </div>
   );
 }

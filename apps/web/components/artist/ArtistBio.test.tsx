@@ -52,3 +52,10 @@ describe('ArtistBio', () => {
     expect(screen.getByRole('region')).toBeInTheDocument();
   });
 });
+
+describe('ArtistBio long web addresses', () => {
+  it('breaks them instead of growing a sideways scrollbar', () => {
+    render(<ArtistBio text="From https://creativecommons.org/licenses/by-sa/3.0" />);
+    expect(screen.getByText(/creativecommons/).className).toContain('wrap-anywhere');
+  });
+});

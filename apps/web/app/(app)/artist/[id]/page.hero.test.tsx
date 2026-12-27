@@ -47,6 +47,8 @@ describe('artist page header photo', () => {
   it('desktop: the wide photo sits behind the header, with no round cover', async () => {
     await show();
     expect(screen.getByTestId('artist-backdrop').querySelector('img')).toHaveAttribute('src', 'https://img/1920');
+    // Google refuses some of these requests when they name the page.
+    expect(screen.getByTestId('artist-backdrop').querySelector('img')).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(roundCover()).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Queen' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play top tracks' })).toBeInTheDocument();
