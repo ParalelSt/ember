@@ -1,3 +1,10 @@
+# 0.7.64: New artist pages (android 0.4.41, ios 0.4.29, windows, macos, linux 0.4.34)
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).** New apps: Android 0.4.41 (versionCode 46), iOS 0.4.29,
+Windows 0.4.34, macOS 0.4.34, Linux 0.4.34. Tags: `android-v0.4.41`,
+`ios-v0.4.29`, `windows-v0.4.34`, `macos-v0.4.34`, `linux-v0.4.34`.
+
 # 0.7.63: Windows Update button
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in

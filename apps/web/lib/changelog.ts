@@ -26,6 +26,21 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'new-artist-pages',
+    version: '0.7.64',
+    date: '2026-12-27',
+    title: 'New artist pages',
+    summary: 'Artist pages have a new look on computers.',
+    bullets: [
+      'On a computer, the artist\'s photo now fills the top of the page.',
+      'Long artist descriptions scroll in their own box, so the songs stay in place.',
+      'The sideways scrollbar under Popular is gone.',
+      'Scrollbars on computers are thin and red everywhere, without arrow buttons on Windows.',
+      'In the computer apps, Updates in Settings lines up with the other settings.',
+      'The title of the update pop-up is no longer cut off.',
+    ],
+  },
+  {
     id: 'windows-update-button-0-7-63',
     version: '0.7.63',
     date: '2026-12-26',
