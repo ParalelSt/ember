@@ -43,8 +43,8 @@ function makeTrack(over: Partial<Track> = {}): Track {
   };
 }
 
-// A fixed instant so formatAgo's "X minutes ago" output is deterministic;
-// formatAgo takes `now` as an optional second argument, and this component
+// A fixed instant so formatSince's "X minutes ago" output is deterministic;
+// formatSince takes `now` as an optional second argument, and this component
 // calls it with only the iso string, so the test pins Date.now() instead.
 const NOW = new Date('2026-01-01T12:00:00Z').getTime();
 
@@ -57,7 +57,7 @@ function renderWithClient() {
   );
 }
 
-// Mock Date.now only (not fake timers): the component's own formatAgo call
+// Mock Date.now only (not fake timers): the component's own formatSince call
 // needs a fixed "now", but react-query and @testing-library's waitFor both
 // depend on real timers to resolve promises and poll, so faking those too
 // would hang every await below.
@@ -175,6 +175,20 @@ describe('FriendsListening row layout (the phone Home)', () => {
     expect(screen.getByRole('list')).toHaveClass('flex', 'overflow-x-auto', 'snap-x');
     expect(screen.getByText('Robin · 5 min ago')).toBeInTheDocument();
     expect(screen.getByText('Midnight Drive')).toHaveClass('line-clamp-2');
+  });
+
+  it('says hours and days for old plays, never a big count of minutes', async () => {
+    api.listening.mockResolvedValue({
+      items: [
+        { userName: 'Robin', playedAt: new Date(NOW - 3 * 3_600_000).toISOString(), track: makeTrack() },
+        // 45843 minutes, as seen in the row (ordinarymeh, 2026-12-25).
+        { userName: 'Sam', playedAt: new Date(NOW - 45_843 * 60_000).toISOString(), track: makeTrack({ id: 't2' }) },
+      ],
+    });
+    renderRow();
+    expect(await screen.findByText('Robin · 3 hours ago')).toBeInTheDocument();
+    expect(screen.getByText(/^Sam · 3[12] days ago$/)).toBeInTheDocument();
+    expect(screen.queryByText(/\d{3,} min ago/)).not.toBeInTheDocument();
   });
 
   it('plays the tapped track', async () => {

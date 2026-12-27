@@ -6,7 +6,7 @@ import { usePlayer } from '@/components/player/PlayerProvider';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { MusicIcon } from '@legacy/components/icons';
 import { TrackCard } from '@legacy/components/track/TrackCard';
-import { formatAgo } from '@/lib/format';
+import { formatSince } from '@/lib/format';
 
 const POLL_MS = 30_000;
 
@@ -31,7 +31,7 @@ export function FriendsListening() {
       <h2 className="text-xl font-bold tracking-tight mb-4">Friends are listening to</h2>
       <div className="flex gap-4 overflow-x-auto pb-2 -mx-1 px-1 scrollbar-thin">
         {data.map((item, i) => {
-          const ago = formatAgo(item.playedAt);
+          const ago = formatSince(item.playedAt);
           // Fixed width + shrink-0 so the row scrolls horizontally instead
           // of wrapping; TrackCard itself is width-agnostic (it fills
           // whatever box it's given, same as it does in a shelf's grid

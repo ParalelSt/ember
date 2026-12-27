@@ -43,8 +43,8 @@ function makeTrack(over: Partial<Track> = {}): Track {
   };
 }
 
-// A fixed instant so formatAgo's "X minutes ago" output is deterministic;
-// formatAgo takes `now` as an optional second argument, and this component
+// A fixed instant so formatSince's "X minutes ago" output is deterministic;
+// formatSince takes `now` as an optional second argument, and this component
 // calls it with only the iso string, so the test pins Date.now() instead.
 const NOW = new Date('2026-01-01T12:00:00Z').getTime();
 
@@ -57,7 +57,7 @@ function renderWithClient() {
   );
 }
 
-// Mock Date.now only (not fake timers): the component's own formatAgo call
+// Mock Date.now only (not fake timers): the component's own formatSince call
 // needs a fixed "now", but react-query and @testing-library's waitFor both
 // depend on real timers to resolve promises and poll, so faking those too
 // would hang every await below.

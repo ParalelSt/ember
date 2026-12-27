@@ -43,20 +43,7 @@ export function formatCount(n: number, noun: string, plural?: string): string {
   return `${n} ${n === 1 ? noun : (plural ?? `${noun}s`)}`;
 }
 
-/** Ported from `FriendsListening`'s `agoLabel` exactly: minutes only, no
- *  hour/day buckets. `now` is injectable so tests are deterministic. */
-export function formatAgo(iso: string, now: number = Date.now()): string {
-  // PocketBase sends `2026-06-12 10:00:00.000Z`; Safari's engine reads only
-  // the ISO `T` form and would answer "NaN min ago".
-  const at = new Date(String(iso ?? '').replace(' ', 'T')).getTime();
-  if (Number.isNaN(at)) return '';
-  const mins = Math.max(0, Math.round((now - at) / 60000));
-  if (mins < 1) return 'now';
-  if (mins === 1) return '1 min ago';
-  return `${mins} min ago`;
-}
-
-/** Like formatAgo for things seen days apart: "just now", "12 min ago",
+/** Short, for things seen days apart: "just now", "12 min ago",
  *  "3 h ago", "5 d ago". */
 export function formatLastSeen(iso: string, now: number = Date.now()): string {
   const at = new Date(String(iso ?? '').replace(' ', 'T')).getTime();
@@ -94,10 +81,10 @@ export function calendarDaysAgo(at: number, now: number): number {
   return Math.round((startOfDay(now) - startOfDay(at)) / 86_400_000);
 }
 
-/** How long ago, in the words Settings > Devices uses: "just now",
- *  "5 min ago", "3 hours ago", "yesterday", "12 days ago". Past a day it
- *  counts calendar days, so "yesterday" is never two days back. Takes
- *  PocketBase's `2026-06-12 10:00:00.000Z` as well as ISO. Empty for an
+/** How long ago, in the words Settings > Devices and the friends row
+ *  use: "just now", "5 min ago", "3 hours ago", "yesterday", "12 days ago".
+ *  Past a day it counts calendar days, so "yesterday" is never two days back.
+ *  Takes PocketBase's `2026-06-12 10:00:00.000Z` as well as ISO. Empty for an
  *  unreadable date. */
 export function formatSince(value: string | null | undefined, now: number = Date.now()): string {
   const at = new Date(String(value ?? '').replace(' ', 'T')).getTime();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatAddedDate, formatAgo, formatLastSeen, formatSince, formatBytes, formatCount, formatTime, formatTotalDuration } from './format';
+import { formatAddedDate, formatLastSeen, formatSince, formatBytes, formatCount, formatTime, formatTotalDuration } from './format';
 import { pinTz } from '@/test-utils/tz';
 
 describe('formatTime', () => {
@@ -98,39 +98,6 @@ describe('formatCount', () => {
   });
 });
 
-describe('formatAgo', () => {
-  const now = new Date('2026-01-01T12:00:00Z').getTime();
-
-  it('reports "now" for under thirty seconds (rounds to 0 minutes)', () => {
-    expect(formatAgo(new Date(now - 20_000).toISOString(), now)).toBe('now');
-  });
-
-  it('uses singular for exactly one minute', () => {
-    expect(formatAgo(new Date(now - 60_000).toISOString(), now)).toBe('1 min ago');
-  });
-
-  it('uses plural minutes, uncapped (no hour/day buckets, matching the ported source)', () => {
-    expect(formatAgo(new Date(now - 5 * 60_000).toISOString(), now)).toBe('5 min ago');
-    expect(formatAgo(new Date(now - 120 * 60_000).toISOString(), now)).toBe('120 min ago');
-    expect(formatAgo(new Date(now - 2 * 24 * 60 * 60_000).toISOString(), now)).toBe('2880 min ago');
-  });
-
-  describe('when `now` is omitted', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    it('defaults to the current time instead of reading the real clock', () => {
-      const iso = new Date(now - 20_000).toISOString();
-      expect(formatAgo(iso)).toBe('now');
-    });
-  });
-});
-
 describe('formatAddedDate', () => {
   // The listener's own day: these read in UTC, the zones below in theirs.
   pinTz('UTC');
@@ -165,9 +132,9 @@ describe('formatAddedDate', () => {
   });
 });
 
-describe('formatAgo with PocketBase dates', () => {
+describe('formatSince with PocketBase dates', () => {
   it('reads the space-separated PocketBase date even where the engine only takes ISO (Safari)', async () => {
-    const { formatAgo } = await import('./format');
+    const { formatSince } = await import('./format');
     const RealDate = Date;
     // JavaScriptCore answers Invalid Date for "YYYY-MM-DD HH:MM:SS".
     class StrictDate extends RealDate {
@@ -179,16 +146,16 @@ describe('formatAgo with PocketBase dates', () => {
     vi.stubGlobal('Date', StrictDate);
     try {
       const now = RealDate.parse('2026-10-05T21:10:00.000Z');
-      expect(formatAgo('2026-10-05 21:00:00.000Z', now)).toBe('10 min ago');
+      expect(formatSince('2026-10-05 21:00:00.000Z', now)).toBe('10 min ago');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
   it('says nothing about a date it cannot read, never "NaN min ago"', async () => {
-    const { formatAgo } = await import('./format');
-    expect(formatAgo('', 0)).not.toMatch(/NaN/);
-    expect(formatAgo('soon', 0)).not.toMatch(/NaN/);
+    const { formatSince } = await import('./format');
+    expect(formatSince('', 0)).not.toMatch(/NaN/);
+    expect(formatSince('soon', 0)).not.toMatch(/NaN/);
   });
 });
 
