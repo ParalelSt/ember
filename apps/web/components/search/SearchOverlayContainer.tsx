@@ -63,7 +63,7 @@ export function SearchOverlayContainer({ leading }: { leading?: ReactNode } = {}
   // The phone sheet covers the screen, so Back closing it is the only sane
   // gesture. The desktop panel covers nothing and is not a place you
   // navigated to, so it leaves history alone.
-  useBackDismiss(open && !isDesktop, close);
+  useBackDismiss(open && !isDesktop, close, 'search');
 
   // Going somewhere else closes the panel: it hangs over one page, it is
   // not a mode you stay in.

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useOfflineStore } from '@/stores/useOfflineStore';
 import { makeTrack } from '@/test-utils/fakeBackend';
-import { CONSOLE_SEEN_MAX, logger } from './client';
+import { CONSOLE_SEEN_MAX, RING_MAX, logger } from './client';
 
 beforeEach(() => {
   usePlayerStore.setState({
@@ -207,11 +207,53 @@ describe('ClientLogger: warn', () => {
 });
 
 describe('ClientLogger: ring buffer', () => {
-  it('holds at most 400 entries, dropping the oldest first', () => {
-    for (let i = 0; i < 450; i++) logger.breadcrumb('test', `entry ${i}`);
+  it('holds at most RING_MAX (500) entries, dropping the oldest first', () => {
+    expect(RING_MAX).toBe(500);
+    for (let i = 0; i < 550; i++) logger.breadcrumb('test', `entry ${i}`);
     const { current } = logger.snapshot();
-    expect(current).toHaveLength(400);
-    expect(current[current.length - 1].message).toBe('entry 449');
+    expect(current).toHaveLength(500);
+    expect(current[0].message).toBe('entry 50');
+    expect(current[current.length - 1].message).toBe('entry 549');
+  });
+
+  it('a flood of 1,000 console warnings keeps only its share; the playback steps survive', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 20; i++) fresh.breadcrumb('playback', `step ${i}`);
+    for (let i = 0; i < 1000; i++) fresh.breadcrumb('console', `noise ${i}`, { level: 'warn' });
+    const { current } = fresh.snapshot();
+    expect(current.filter((e) => e.category === 'playback')).toHaveLength(20);
+    const consoleEntries = current.filter((e) => e.category === 'console');
+    expect(consoleEntries).toHaveLength(caps.console);
+    // The newest of the flood are the ones kept.
+    expect(consoleEntries.at(-1)!.message).toBe('noise 999');
+    expect(consoleEntries[0].message).toBe(`noise ${1000 - caps.console}`);
+  });
+
+  it('caps cache and click crumbs on their own, but never nav crumbs or errors', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 300; i++) {
+      fresh.breadcrumb('cache', `prefetch ${i}`);
+      fresh.breadcrumb('ui', 'click', { label: `b${i}` });
+    }
+    for (let i = 0; i < 150; i++) fresh.breadcrumb('ui', 'nav', { label: `n${i}` });
+    const { current } = fresh.snapshot();
+    expect(current.filter((e) => e.category === 'cache')).toHaveLength(caps.cache);
+    expect(current.filter((e) => e.message === 'click')).toHaveLength(caps.click);
+    expect(current.filter((e) => e.message === 'nav')).toHaveLength(150);
+  });
+
+  it('keeps the counts right when the ring itself drops capped entries', async () => {
+    vi.resetModules();
+    const { logger: fresh, CATEGORY_CAPS: caps } = await import('./client');
+    for (let i = 0; i < 50; i++) fresh.breadcrumb('cache', `old ${i}`);
+    // Pushes the 50 cache crumbs out of the ring's front.
+    for (let i = 0; i < 600; i++) fresh.breadcrumb('test', `t ${i}`);
+    for (let i = 0; i < caps.cache; i++) fresh.breadcrumb('cache', `new ${i}`);
+    const cache = fresh.snapshot().current.filter((e) => e.category === 'cache');
+    expect(cache).toHaveLength(caps.cache);
+    expect(cache[0].message).toBe('new 0');
   });
 });
 
@@ -315,5 +357,101 @@ describe('ClientLogger: stale chunk load failure', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     expect(auto).toHaveBeenCalledTimes(1);
     expect(fresh.snapshot().current.at(-1)).toMatchObject({ kind: 'error' });
+  });
+});
+
+describe('ClientLogger: no tokens or codes in a report', () => {
+  const TOKEN = 'Ab3_dE-fGh1jK2lMn3oPq4rSt5uVw6xYz7AbCdEfGhI';
+  const CODE = 'Zx9-yW8_vU7tS6rQ5pO4nM3lK2jI1hGf';
+
+  it('shapes route crumbs, click routes and the context route; an entity page keeps only its id', () => {
+    logger.boot();
+    const start = window.location.pathname;
+    const btn = document.createElement('button');
+    btn.setAttribute('aria-label', 'Approve');
+    document.body.appendChild(btn);
+    try {
+      history.pushState({}, '', `/link/${TOKEN}`);
+      btn.click();
+      history.pushState({}, '', `/playlist/join/${CODE}`);
+      btn.click();
+      const snap = logger.snapshot();
+      window.dispatchEvent(new Event('pagehide'));
+      const all = JSON.stringify(snap) + (window.localStorage.getItem('ember.logs.last') ?? '');
+      expect(all).not.toContain(TOKEN);
+      expect(all).not.toContain(CODE);
+      const routes = snap.current.filter((e) => e.category === 'route').map((e) => e.message);
+      expect(routes).toEqual(expect.arrayContaining(['/link/:id', '/playlist/join/:id']));
+      expect(snap.context.route).toBe('/playlist/join/:id');
+      const clicks = snap.current.filter((e) => e.category === 'ui' && e.message === 'click');
+      expect(clicks.map((e) => (e.data as { route: string }).route)).toEqual(['/link/:id', '/playlist/join/:id']);
+
+      history.pushState({}, '', '/album/MPREb_abc');
+      const album = logger.snapshot().current.at(-1)!;
+      expect(album).toMatchObject({ category: 'route', message: '/album/:id', data: { id: 'MPREb_abc' } });
+    } finally {
+      document.body.removeChild(btn);
+      history.pushState({}, '', start);
+    }
+  });
+
+  it('shapes the raw routes an older build left in the previous session archive', async () => {
+    window.localStorage.setItem('ember.logs.last', JSON.stringify([
+      { ts: 1, kind: 'breadcrumb', level: 'info', category: 'route', message: `/link/${TOKEN}`, sessionId: 'old' },
+      { ts: 2, kind: 'breadcrumb', level: 'info', category: 'route', message: '/album/MPREb_abc', sessionId: 'old' },
+      { ts: 3, kind: 'breadcrumb', level: 'info', category: 'ui', message: 'click', data: { label: 'Join', route: `/playlist/join/${CODE}` }, sessionId: 'old' },
+    ]));
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    const { previous } = fresh.snapshot();
+    expect(JSON.stringify(previous)).not.toContain(TOKEN);
+    expect(JSON.stringify(previous)).not.toContain(CODE);
+    expect(previous.map((e) => e.message)).toEqual(['/link/:id', '/album/:id', 'click']);
+    expect(previous[1].data).toEqual({ id: 'MPREb_abc' });
+    expect(previous[2].data).toEqual({ label: 'Join', route: '/playlist/join/:id' });
+  });
+});
+
+describe('ClientLogger: lifecycle and network crumbs', () => {
+  const setVisibility = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('hidden then visible with the time away, and the hidden crumb reaches the archive', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    setVisibility('hidden');
+    expect(window.localStorage.getItem('ember.logs.last')).toContain('"hidden"');
+    vi.advanceTimersByTime(42_000);
+    setVisibility('visible');
+    const crumbs = fresh.snapshot().current.filter((e) => e.category === 'lifecycle');
+    expect(crumbs.map((e) => e.message)).toEqual(['hidden', 'visible']);
+    expect(crumbs[1].data).toEqual({ awayMs: 42_000 });
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('online, offline, pause and resume, each at most once a second', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { logger: fresh } = await import('./client');
+    fresh.boot();
+    for (let i = 0; i < 5; i++) {
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    }
+    document.dispatchEvent(new Event('pause'));
+    document.dispatchEvent(new Event('resume'));
+    vi.advanceTimersByTime(1500);
+    window.dispatchEvent(new Event('offline'));
+    const msgs = fresh.snapshot().current
+      .filter((e) => e.category === 'network' || e.category === 'lifecycle')
+      .map((e) => e.message);
+    expect(msgs).toEqual(['browser offline', 'browser online', 'app pause', 'app resume', 'browser offline']);
+    expect(fresh.snapshot().current.every((e) => e.kind !== 'error')).toBe(true);
   });
 });

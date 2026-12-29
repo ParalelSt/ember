@@ -144,3 +144,25 @@ describe('req(): an answer that is not from Ember', () => {
     expect(err.message).toBe('network error');
   });
 });
+
+describe('req(): logged paths', () => {
+  it('keeps the query keys but never the search text, in the message or the entry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'boom' }, 500)));
+    await expect(api.search('my secret song')).rejects.toThrow('boom');
+    const [, message, entry] = vi.mocked(logger.error).mock.calls[0];
+    expect(message).toBe('GET /search?q= → 500');
+    expect(entry).toMatchObject({ path: '/search?q=' });
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toMatch(/secret/);
+  });
+
+  it('strips the query from a network failure too', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const p = api.search('private words');
+    const settled = expect(p).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(5000);
+    await settled;
+    const all = JSON.stringify([...vi.mocked(logger.error).mock.calls, ...vi.mocked(logger.warn).mock.calls]);
+    expect(all).toContain('GET /search?q= network error');
+    expect(all).not.toMatch(/private/);
+  });
+});

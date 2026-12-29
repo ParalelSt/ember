@@ -47,6 +47,12 @@ const PB_AUTH_RE = /\bpb_auth=[^;\s]+/gi;
 const QUERY_VALUE_RE = /([?&][^\s?&]*?[A-Za-z0-9_]+=)[^\s&]+/g;
 const LONG_HEX_RE = /\b[0-9a-f]{32,}\b/gi;
 const LONG_BASE64_RE = /\b(?=[A-Za-z0-9+/]{40,}(?:=|\b))[A-Za-z0-9+/]{40,}={0,2}\b/g;
+// base64url (`-` and `_` instead of `+` and `/`): a QR sign-in token is 43
+// such characters, an invite code 32. The plain rule above stops at every `-`,
+// so most tokens went through in pieces. Only a run of 32 or more that mixes
+// upper case, lower case and digits counts, so kebab-case file names in a
+// stack and snake_case words stay readable.
+const LONG_BASE64URL_RE = /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g;
 
 /** Line-by-line scrubber for raw text logs (the desktop shell's tail, the
  *  server log window) that never pass through `scrub`'s object walk. Applies
@@ -66,6 +72,7 @@ export function scrubText(text: string): string {
       out = out.replace(QUERY_VALUE_RE, `$1${SCRUBBED_MARKER}`);
       out = out.replace(LONG_HEX_RE, SCRUBBED_MARKER);
       out = out.replace(LONG_BASE64_RE, SCRUBBED_MARKER);
+      out = out.replace(LONG_BASE64URL_RE, SCRUBBED_MARKER);
       return out;
     })
     .join('\n');

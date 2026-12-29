@@ -99,12 +99,27 @@ export function providerFor(env: OutputEnv): OutputProvider | null {
 }
 
 function apply(s: OutputSnapshot | null): void {
-  const set = useOutputStore.getState().set;
+  const before = useOutputStore.getState();
+  const set = before.set;
   if (!s) {
     set({ platform: null, ...EMPTY_OUTPUTS });
     return;
   }
+  const crumb = outputCrumb(before, s);
   set({ platform: provider?.platform ?? null, ...s });
+  if (crumb) logger.breadcrumb('outputs', 'output changed', crumb);
+}
+
+/** Where the sound comes out changed (a pick in the Devices picker, a
+ *  headset plugged in, the system's own picker): only the kinds, never a
+ *  device's name or id. Nothing for the first snapshot of an engine. */
+export function outputCrumb(
+  before: { platform: string | null; currentId: string | null; currentKind: string | null },
+  next: OutputSnapshot,
+): { from: string | null; to: string | null; platform: string } | null {
+  if (!before.platform) return null;
+  if (before.currentId === next.currentId && before.currentKind === next.currentKind) return null;
+  return { from: before.currentKind, to: next.currentKind, platform: before.platform };
 }
 
 /** Called by the player once its engine exists, and again if it changes

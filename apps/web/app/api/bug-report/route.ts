@@ -12,7 +12,7 @@ import { fromError, jsonError } from "@/lib/upsertTrack";
 import { withRequestLog } from '@/lib/logger/withRequestLog';
 import { LOG_RETENTION_MS } from "@/lib/logger/retention";
 import { scrubClientEntries, scrubServerEntry, scrubText } from "@/lib/logger/sanitize";
-import { formatTimeline, selectTimeline } from "@/lib/reports/timeline";
+import { formatSteps, formatTimeline, selectSteps, selectTimeline } from "@/lib/reports/timeline";
 import { entriesForReporter } from "@/lib/reports/reporterEntries";
 import {
   codeFields,
@@ -279,6 +279,10 @@ export const POST = withRequestLog('bug-report', async (request: NextRequest) =>
       selectTimeline({ client: client.current, server, reportedAt: reportedAtMs, maxLines: 25 }),
     );
     const seenBeforeText = formatSeenBefore(server, history);
+    // "What did they just do": the last steps (pages, overlays, playback,
+    // downloads, the connection) as short lines, ahead of the error-weighted
+    // Evidence. The same lines the triage prompt gets.
+    const stepsText = formatSteps(selectSteps(client.current, reportedAtMs));
 
     const whatBroke = triage?.summary || note || "(no note)";
     // Footer carries severity/area/confidence (when triaged) plus an
@@ -304,6 +308,7 @@ export const POST = withRequestLog('bug-report', async (request: NextRequest) =>
       field("Version", reportVersionLabel(client.context)),
       { name: "Where", value: formatContextCompact(client.context), inline: false },
       ...(perf ? [field("Perf", perfLine(perf))] : []),
+      ...codeFields("Steps", stepsText, 1),
     ];
     const afterEvidence: EmbedFieldT[] = [
       field("Seen before", seenBeforeText),

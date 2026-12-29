@@ -54,7 +54,7 @@ export function CarlistSheet({
   onJoin: () => void;
 }) {
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
-  useBackDismiss(open, close);
+  useBackDismiss(open, close, 'carlist');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

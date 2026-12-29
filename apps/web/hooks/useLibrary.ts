@@ -562,7 +562,7 @@ export function useExecuteCreatePlaylist() {
     onSuccess: (playlist) => {
       const prev = qc.getQueryData<Playlist[]>(QK.playlists) ?? [];
       qc.setQueryData(QK.playlists, [playlist, ...prev]);
-      logger.breadcrumb('library', 'playlist.create', { id: playlist.id, name: playlist.name });
+      logger.breadcrumb('library', 'playlist.create', { id: playlist.id });
     },
   });
 }

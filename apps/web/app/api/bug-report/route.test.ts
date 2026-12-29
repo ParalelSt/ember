@@ -895,3 +895,50 @@ describe('POST /api/bug-report: outage reports across a server restart', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('POST /api/bug-report: Steps', () => {
+  const crumb = (ago: number, category: string, message: string, data?: unknown) => ({
+    ts: Date.now() - ago, kind: 'breadcrumb' as const, level: 'info' as const, category, message, sessionId: 's1', ...(data ? { data } : {}),
+  });
+
+  it('lists the last steps before Evidence, skips noise, and report.json keeps every crumb', async () => {
+    const current = [
+      crumb(9000, 'route', '/link/:id'),
+      crumb(8000, 'console', 'noisy warning'),
+      crumb(7000, 'route', '/album/:id', { id: 'MPREb_abc' }),
+      crumb(6000, 'overlay', 'open', { name: 'now playing' }),
+      crumb(5000, 'playback', 'skip next', { reason: 'user', trackId: 'youtube:a' }),
+      crumb(4000, 'offline', 'download.start', { id: 'p1', tracks: 12 }),
+      crumb(3000, 'network', 'connection server-down', { from: 'online', ms: 10 }),
+      crumb(2000, 'ui', 'click', { label: 'Play', route: '/album/:id' }),
+      crumb(1000, 'lifecycle', 'hidden'),
+    ];
+    const res = await POST(request({ client: snapshot({ current }) }), undefined as never);
+    expect(res.status).toBe(200);
+    const embed = postedEmbed(fetchMock);
+    const names = embed.fields.map((f) => f.name);
+    expect(names.indexOf('Steps')).toBeGreaterThan(-1);
+    expect(names.indexOf('Steps')).toBeLessThan(names.indexOf('Evidence'));
+    const steps = embed.fields.find((f) => f.name === 'Steps')!.value;
+    expect(steps.length).toBeLessThanOrEqual(1024);
+    for (const s of ['page /link/:id', 'page /album/:id id=MPREb_abc', 'overlay open name=now playing',
+      'playback skip next reason=user', 'offline download.start id=p1 tracks=12', 'network connection server-down', 'lifecycle hidden']) {
+      expect(steps).toContain(s);
+    }
+    expect(steps).not.toContain('noisy warning');
+    expect(steps).not.toContain('click');
+
+    const report = JSON.parse(await (postedForm(fetchMock).get('files[0]') as File).text());
+    const messages = report.client.current.map((e: { message: string }) => e.message);
+    expect(messages).toEqual(expect.arrayContaining(['download.start', 'connection server-down', 'hidden', 'noisy warning']));
+  });
+
+  it('feeds the same steps to the triage prompt', async () => {
+    const { buildDigest } = await import('@/lib/ai/triage');
+    const current = [crumb(2000, 'route', '/album/:id', { id: 'MPREb_abc' }), crumb(1000, 'overlay', 'open', { name: 'queue' })];
+    const digest = buildDigest({ note: '', client: snapshot({ current }), server: [], userAgent: 'x', context: snapshot().context });
+    expect(digest).toContain('## Steps');
+    expect(digest).toContain('page /album/:id id=MPREb_abc');
+    expect(digest).toContain('overlay open name=queue');
+  });
+});

@@ -30,6 +30,7 @@ import {
 } from '@/lib/offlineNative';
 
 import { isUnavailable } from '@/lib/playback/queueNav';
+import { noteDownloadEnd } from '@/lib/logger/crumbs';
 
 /** Pin id for the Liked songs pseudo-playlist. A playlist's own pin id is
  *  its PocketBase id as-is. */
@@ -518,6 +519,7 @@ export async function downloadPlaylist(playlist: Playlist, tracks: Track[]): Pro
     });
     return { saved: completed.length - keptCopies, failed };
   } catch (e) {
+    noteDownloadEnd(playlist.id, e);
     store.failDownload(playlist.id);
     if ((e as Error)?.name === 'AbortError') {
       // Partial state intentionally left for resume. Rejecting (not

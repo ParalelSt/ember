@@ -372,16 +372,25 @@ Server-side error logs live at `logs/errors-YYYY-MM-DD.jsonl` (gitignored, auto-
 #### What a report contains
 
 - **State when reported**: a snapshot of what the app was doing right then: app version, shell (web/capacitor/tauri), route, the current track and queue position, online/offline, the active playback backend, and (best-effort) storage quota. This is what "Where" summarizes in the Discord embed.
-- **Client log**: automatic breadcrumbs (route changes, aria-labelled button/link clicks, console errors/warnings, playback load/play/pause/seek events) plus any explicit `logger.error(...)` calls, for this session and the previous one.
+- **Client log**: automatic breadcrumbs plus any explicit `logger.error(...)` calls, for this session and the previous one, in a ring of 500 entries (console, cache and click crumbs each get a share of 100, 60 and 100, so a flood of one never pushes the steps out). The breadcrumbs:
+  - pages, as the shaped route (`/album/:id`) with the id only on a song, album, artist, playlist, mix or chart page; a QR sign-in token, an invite code or a session id in the path is never written down, on the device or anywhere after;
+  - aria-labelled button/link clicks and nav taps, console errors/warnings;
+  - overlays opening and closing (Now Playing, queue, lyrics, the search sheet, the carlist);
+  - playback: load, play, pause, ended, a new queue (its kind and length), every skip with its reason (`user`, `auto`, `error`) and the control (media keys, another device), shuffle and loop, the output changing (by kind: bluetooth, speaker, ...);
+  - downloads: start (and the storage estimate), finish with bytes, fail with a reason code, stop, remove, clear, pin mode;
+  - the connection: browser online/offline, Ember not reachable and back (with how long it lasted), as warnings, never errors;
+  - lifecycle: page hidden and visible (time away), app pause and resume, the reload for an update;
+  - searches: the query length and result counts, never the words. Failed api calls keep the query keys without their values.
+- **Steps**: the Discord embed lists the last 10 of those steps (pages, overlays, playback, downloads, connection, lifecycle; not console, cache, api or clicks) as short lines before Evidence, and the triage prompt gets the same list (`selectSteps` in `lib/reports/timeline.ts`).
 - **Server request log**: the last 5 minutes of server-side request errors and warnings (every API route logs its own outcome: see `withRequestLog`), each tagged with a request id. A client-side "api" error and the server-side entry for that same request share the id, so a report can be traced across the network boundary. Only the reporter's own: entries from other members' requests (and from requests nobody was signed in to) never go into someone's report, and server-wide entries logged outside any request (background jobs) come with their message only, no details (`lib/reports/reporterEntries.ts`).
 - **Native logs**: on the Android app, native-side failures (download/service errors) are forwarded into the client log as `native:<category>` entries, buffered on the native side until the report reads them so nothing is lost to a slow app start.
 - **Desktop log**: on the Tauri app, the shell's own log file (everything outside the WebView: audio engine, media controls, updater) is attached as `desktop.log`, and its tail is included in the AI prompt below.
 
 Privacy is unchanged by any of the above: click breadcrumbs only ever record a button/link's aria-label (never its visible text or the page around it). What's scrubbed, precisely:
 
-- The **client snapshot** (breadcrumbs, errors, "State when reported") is run through `lib/logger/sanitize.ts`'s `scrub()` on the device before it's sent: known-sensitive field names (password, token, cookie, authorization) are redacted, long strings are truncated.
+- The **client snapshot** (breadcrumbs, errors, "State when reported") is run through `lib/logger/sanitize.ts`'s `scrub()` on the device before it's sent: known-sensitive field names (password, token, cookie, authorization) are redacted, long strings are truncated. Paths are shaped on the device (`lib/logger/shape.ts`), so what sits in localStorage is already clean, and a previous session's archive from an older build is shaped again when it is read. The bug-report route then runs the same `scrubText()` patterns over every client entry too, including base64url runs (QR tokens, invite codes).
 - **Native log** entries forwarded from the Android app go through the same client snapshot, so the same rules apply to them.
-- The **desktop log tail** (Tauri) is free text from outside the WebView, so it's scrubbed differently: `scrubText()` runs each line through pattern matches for bearer tokens, cookie headers, `pb_auth` assignments, query-string values, and long hex/base64 blobs, right after it's read in `BugReportDialog.tsx`, before it's ever sent.
+- The **desktop log tail** (Tauri) is free text from outside the WebView, so it's scrubbed differently: `scrubText()` runs each line through pattern matches for bearer tokens, cookie headers, `pb_auth` assignments, query-string values, and long hex/base64/base64url blobs, right after it's read in `BugReportDialog.tsx`, before it's ever sent.
 - The **server request log window** attached to a report is also free text/data from disk, not the client's already-scrubbed snapshot: the route runs each entry's `message`, `data`, and `stack` through the same `scrubText()` before attaching it or handing it to triage. The one field left alone is `userId`: it's a PocketBase id the host's own instance already issued, not a secret, and it's useful for tracing a report back to an account.
 
 #### AI triage (optional)

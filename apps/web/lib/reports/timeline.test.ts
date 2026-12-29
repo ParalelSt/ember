@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, formatTimeline, extractStatus } from './timeline';
+import { buildTimeline, formatTimeline, extractStatus, formatSteps, selectSteps } from './timeline';
 import type { LogEntry, ServerLogEntry } from '../logger/types';
 
 const REPORTED_AT = 1_000_000;
@@ -273,5 +273,48 @@ describe('formatTimeline', () => {
     const text = formatTimeline(lines);
     expect(text).toContain('-3.0s');
     expect(text).toContain('reqId req-abcd');
+  });
+});
+
+describe('selectSteps', () => {
+  const at = 100_000;
+  const e = (ts: number, category: string, message: string, data?: unknown, kind: 'breadcrumb' | 'error' = 'breadcrumb') => ({
+    ts, kind, level: kind === 'error' ? 'error' as const : 'info' as const, category, message, sessionId: 's', ...(data ? { data } : {}),
+  });
+
+  it('keeps the last 10 steps, oldest first, with short data', () => {
+    const client = Array.from({ length: 15 }, (_, i) => e(at - (15 - i) * 1000, 'playback', `step ${i}`, { n: i }));
+    const lines = selectSteps(client, at);
+    expect(lines).toHaveLength(10);
+    expect(lines[0]).toBe('-10.0s  playback step 5 n=5');
+    expect(lines[9]).toBe('-1.0s  playback step 14 n=14');
+  });
+
+  it('leaves out errors, console, cache, api and clicks, but keeps nav taps', () => {
+    const lines = selectSteps([
+      e(at - 5000, 'console', 'warn'),
+      e(at - 4000, 'cache', 'prefetch'),
+      e(at - 3000, 'api', 'GET /x network error, retrying'),
+      e(at - 2500, 'ui', 'click', { label: 'Play' }),
+      e(at - 2000, 'ui', 'nav', { label: 'Library', to: '/library' }),
+      e(at - 1000, 'playback', 'the engine ended a track early', undefined, 'error'),
+    ], at);
+    expect(lines).toEqual(['-2.0s  ui nav label=Library to=/library']);
+  });
+
+  it('a run of the same step counts once; different ids are different steps', () => {
+    const lines = selectSteps([
+      e(at - 3000, 'route', '/album/:id', { id: 'a' }),
+      e(at - 2000, 'route', '/album/:id', { id: 'b' }),
+      e(at - 1500, 'lifecycle', 'hidden'),
+      e(at - 1000, 'lifecycle', 'hidden'),
+    ], at);
+    expect(lines).toEqual(['-3.0s  page /album/:id id=a', '-2.0s  page /album/:id id=b', '-1.5s  lifecycle hidden  (x2)']);
+  });
+
+  it('caps a long line, and says when there are none', () => {
+    const [line] = selectSteps([e(at - 1000, 'playback', 'x'.repeat(200))], at);
+    expect(line.length).toBeLessThanOrEqual(91);
+    expect(formatSteps([])).toBe('(no steps)');
   });
 });
