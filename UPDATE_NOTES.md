@@ -1,3 +1,8 @@
+# 0.7.65: Clearer times and faster pages
+
+**Host: run `./update.sh` as usual (no new packages, nothing new in
+`.env.local`).**
+
 # 0.7.64: New artist pages (android 0.4.41, ios 0.4.29, windows, macos, linux 0.4.34)
 
 **Host: run `./update.sh` as usual (no new packages, nothing new in

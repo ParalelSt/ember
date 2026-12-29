@@ -26,6 +26,17 @@ export type ChangelogScope = (typeof CHANGELOG_SCOPES)[number];
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: 'friends-times-and-faster-pages',
+    version: '0.7.65',
+    date: '2026-12-29',
+    title: 'Clearer times and faster pages',
+    summary: 'The friends row says when in hours and days, and pages you just had open come back at once.',
+    bullets: [
+      'Friends are listening to now says "3 hours ago" or "yesterday" instead of a big number of minutes.',
+      'Going back to a page you just had open shows it straight away.',
+    ],
+  },
+  {
     id: 'new-artist-pages',
     version: '0.7.64',
     date: '2026-12-27',
